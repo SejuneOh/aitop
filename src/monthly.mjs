@@ -228,7 +228,8 @@ export function foldInto(a, books, { lo, hi, complete = lo, now = Date.now(), ga
   a.holes = a.holes.filter(([, to]) => to >= keep);
   if (a.since < keep) a.since = keep;
   if (a.from < keep) a.from = keep;
-  if (a.from > a.through) a.from = addDays(a.through, 1);
+  // from 이 through 보다 뒤여도 깎지 않는다: 보관함 쪽에는 빠짐없이 센 날이 없다는 뜻이고, 다음 실행이 같은 경계를 써야
+  // 첫 실행과 다시 실행의 표가 같다 (#344, 기록이 모두 오늘 수정된 달 첫날에 through + 1 로 깎으면 오늘이 '완전'이 됐다).
   return 'folded';
 }
 

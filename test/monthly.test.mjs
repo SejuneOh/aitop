@@ -350,3 +350,28 @@ test('리포트는 처음에 1년치를 읽어 채우고(시간 상한이면 접
   assert.equal(buildMonthly(again.books, again.archive, { months: 12, now, viewLo: again.viewLo, liveLo: again.liveLo }).total.tokens, 31_000_000);
   assert.equal(again.archive.rev, a.rev, '접을 날이 없으면 쓰지 않는다');
 });
+
+test('#344 달 첫날: 기록이 모두 오늘 수정됐어도 첫 실행과 다시 실행이 이번 달을 같게 보고, 다음 날도 이어진다', () => {
+  const D1 = Date.parse('2026-12-01T17:00:00+09:00');
+  // 첫 실행(1년치 채우기): 남은 기록의 가장 오래된 수정일(오늘) 다음 날부터 빠짐없다고 본다.
+  const liveLo = '2026-12-02';
+  const books = [book({ '2026-11-28': day(50_000), '2026-11-30': day(300_000), '2026-12-01': day(1_000_000) })];
+  const a = m.emptyArchive();
+  assert.equal(m.foldInto(a, books, { lo: m.keepFrom(D1), hi: m.foldHi(D1), complete: liveLo, now: D1, gap: 'hole' }), 'folded');
+  assert.equal(a.from, liveLo, 'through 다음 날로 깎지 않는다');
+  const opts = { months: 12, now: D1, viewLo: m.keepFrom(D1) };
+  const first = buildMonthly(books, a, { ...opts, liveLo });
+  // 다시 실행: 30일 창만 읽고, 경계는 보관함의 from 이다 (collectMonthly 와 같은 규칙).
+  const lo30 = dayKey(D1 - 29 * 86400_000);
+  const again = buildMonthly(books, a, { ...opts, viewLo: lo30, liveLo: a.from > lo30 ? a.from : lo30 });
+  assert.equal(first.rows[0].status, 'partial');
+  assert.deepEqual(again.rows.map((x) => x.status), first.rows.map((x) => x.status));
+  assert.equal(again.total.tokens, first.total.tokens);
+  // 다음 날: 12-01 까지 접어도 12-01 은 여전히 일부, 12-02 부터는 빠짐없다.
+  const D2 = D1 + 86400_000;
+  assert.equal(m.foldInto(a, books, { lo: lo30, hi: m.foldHi(D2), complete: a.from, now: D2 }), 'folded');
+  assert.equal(a.from, liveLo);
+  const next = buildMonthly(books, a, { months: 12, now: D2, viewLo: dayKey(D2 - 29 * 86400_000), liveLo: a.from });
+  assert.equal(next.rows[0].status, 'partial', '12월 1일이 일부라 12월은 ~');
+  assert.equal(next.total.tokens, 1_350_000);
+});
