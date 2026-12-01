@@ -244,7 +244,7 @@ AI 코딩 에이전트를 위한 `top`. 내 PC 의 Claude Code · Codex CLI · A
 
 **Claude**
 
-- 값은 Anthropic 공식 가격표(https://platform.claude.com/docs/en/about-claude/pricing, 2026-11-27 확인) 기준이다.
+- 값은 Anthropic 공식 가격표(https://platform.claude.com/docs/en/about-claude/pricing, 2026-12-01 확인) 기준이다.
 - Haiku 5.5 는 프롬프트(입력 + 캐시 읽기 + 캐시 쓰기)가 10만 토큰을 넘는 요청을 그 요청 전체 긴 프롬프트 단가($0.50/$2.50)로 계산한다. 요청마다 따로 판정한다.
 - 모델 이름이 표와 똑같을 때만 가격을 매긴다.
 - 끝의 날짜(`-20250514`, Vertex 의 `@20250514`)와 `-latest`, Bedrock 의 앞 `anthropic.`·`global.anthropic.` 등과 끝 `-v1:0`, Claude Code 의 `[1m]` 은 떼고 본다.
@@ -256,16 +256,16 @@ AI 코딩 에이전트를 위한 `top`. 내 PC 의 Claude Code · Codex CLI · A
 
 **Codex**
 
-- OpenAI API 정가로 환산한다 (gpt-5.6-sol/terra/luna, gpt-5.5, gpt-5.4(-mini), gpt-5.3-codex, gpt-5.2, gpt-5.1-codex(-max, -mini), gpt-5(-mini, -codex), codex-mini, gpt-4o-mini).
-- 값은 OpenAI 공식 가격표(https://developers.openai.com/api/docs/pricing)와 모델별 문서(2026-11-18 확인) 기준이다.
+- OpenAI API 정가로 환산한다 (gpt-6.2-astra/sol, gpt-6.1-sol/terra, gpt-6-astra/sol/luna, gpt-5.6-sol/terra/luna, gpt-5.5, gpt-5.4(-mini), gpt-5.3-codex, gpt-5.2, gpt-5.1-codex(-max, -mini), gpt-5(-mini, -codex), codex-mini, gpt-4o-mini).
+- 값은 OpenAI 공식 가격표(https://developers.openai.com/api/docs/pricing)와 모델별 문서(2026-12-01 확인) 기준이다.
 - 세션 중 모델이 바뀌면 마지막 모델 가격으로 계산한다.
 - 모델 이름이 표와 똑같을 때(끝의 `-latest` 나 날짜는 떼고 본다)만 가격을 매기고, gpt-5.5-pro 처럼 앞부분만 같은 모델은 비용에서 빠진다.
 - 입력 272K 초과 요청의 긴 컨텍스트 단가(입력 2배·출력 1.5배)는 반영하지 않고 기본 단가로 계산한다.
-- gpt-5.6-sol 은 2026-11-30 까지의 프로모션 가격이다 (그 뒤 가격은 아직 공개되지 않았다).
+- gpt-5.6-sol 은 공식 가격표에 "2026-11-30 까지 프로모션"이라고 적혀 있지만, 2026-12-01 에도 같은 값($4 / $0.40 / $20)만 있고 그 뒤 가격은 없어 그 값으로 계산한다.
 
 **Antigravity CLI**
 
-- Google 공식 Gemini API 가격표(유료 등급 standard, https://ai.google.dev/gemini-api/docs/pricing, 2026-11-27 확인)로 호출마다 그 호출 시각의 가격으로 환산한다.
+- Google 공식 Gemini API 가격표(유료 등급 standard, https://aistudio.google.com/docs/pricing, 2026-12-01 확인)로 호출마다 그 호출 시각의 가격으로 환산한다.
 - gemini-4-argon·gemini-4-carbon 은 2026-12-01 부터, gemini-3.8-flash·gemini-3.6-flash 는 2027-01-01 부터 두 배 가격이다 (UTC 기준).
 - gemini-4-hydrogen, gemini-4-neon, gemini-3.5-flash-lite, gemini-3.1-flash-lite 도 표에 있다.
 - 모델 이름이 표와 똑같을 때만 가격을 매기고, 그 밖의 모델(gemini-3.5-flash, gemini-3-flash-preview 등)은 추측하지 않고 비용에서 뺀다.
