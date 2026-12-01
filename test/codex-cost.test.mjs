@@ -38,6 +38,25 @@ test('#163 새로 넣은 모델은 공식 가격표 값(입력, 캐시 입력, �
   }
 });
 
+test('#267 gpt-6 계열은 공식 가격표 값(입력, 캐시 입력, 출력)이고 서로 섞이지 않는다', () => {
+  const want = {
+    'gpt-6.2-astra': [8, 0.4, 40],
+    'gpt-6.2-sol': [2, 0.1, 10],
+    'gpt-6.1-sol': [2, 0.1, 10],
+    'gpt-6.1-terra': [1, 0.05, 5],
+    'gpt-6-astra': [10, 1, 50],
+    'gpt-6-sol': [2, 0.2, 10],
+    'gpt-6-luna': [0.1, 0.01, 0.5],
+  };
+  for (const [m, [input, cacheRead, output]] of Object.entries(want)) {
+    assert.deepEqual(openaiPrice(m), { input, cacheRead, output }, m);
+  }
+  // 프로모션이 끝났다고 적힌 뒤에도 가격표 값 그대로
+  assert.deepEqual(openaiPrice('gpt-5.6-sol'), { input: 4, cacheRead: 0.4, output: 20 });
+  for (const m of ['gpt-6', 'gpt-6.2', 'gpt-6-sol-mini', 'gpt-6.3-sol']) assert.equal(openaiPrice(m), null, m);
+  assert.deepEqual(openaiPrice('gpt-6-sol-2026-11-01'), { input: 2, cacheRead: 0.2, output: 10 });
+});
+
 test('#163 앞부분만 같은 다른 모델에는 가격을 매기지 않는다', () => {
   // 각자 자기 가격: 짧은 이름(gpt-5, gpt-5.1-codex, gpt-5.4)의 가격이 잡히지 않는다
   assert.equal(codexCost('gpt-5-mini', { output: 1e6 }).total, 2);

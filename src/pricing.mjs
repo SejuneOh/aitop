@@ -1,5 +1,5 @@
 // Claude API 정가 기준 환산 비용 (USD / 100만 토큰). 구독 요금제 사용분도 "API 로 썼다면" 기준으로 계산한다.
-// 출처: Anthropic 공식 가격표 https://platform.claude.com/docs/en/about-claude/pricing (2026-11-27 확인).
+// 출처: Anthropic 공식 가격표 https://platform.claude.com/docs/en/about-claude/pricing (2026-12-01 확인).
 // 캐시 읽기는 기본 입력가의 0.1배이고 표에 cacheRead 가 있는 모델만 다르다 (Fable·Mythos 5.1/5.2 는 0.025배, Opus·Sonnet 5.5 는 0.05배).
 // 캐시 쓰기는 5분 1.25배·1시간 2배.
 // long: 프롬프트가 over 토큰을 넘는 요청 전체에 쓰는 단가 (Haiku 5.5 는 10만 토큰 초과면 입력·출력·캐시 모두 5배).
@@ -32,7 +32,8 @@ const PRICES = {
 };
 
 // Gemini API 정가 (USD / 100만 토큰, 유료 등급 standard). Antigravity CLI(agy) 사용분을 "API 로 썼다면" 기준으로 계산한다.
-// 출처: Google 공식 가격표 https://ai.google.dev/gemini-api/docs/pricing (2026-11-27 확인). 긴 컨텍스트 구간은 따로 없다.
+// 출처: Google 공식 가격표 https://aistudio.google.com/docs/pricing (2026-12-01 확인, 예전 주소 ai.google.dev/gemini-api/docs/pricing 은 이리로 넘어간다).
+// 표의 모델은 긴 컨텍스트 구간이 따로 없다.
 // 출력에는 생각 토큰이 들어 있고, cacheRead 는 context caching 가격이다. 가격이 바뀌는 모델은 날짜순 목록이며,
 // from 은 그 가격이 시작되는 날(UTC 0시)이다.
 const GEMINI_PRICES = {
@@ -194,13 +195,21 @@ export function vecCost(tool, model, v, f, at = Date.now(), l = null) {
 
 // Codex(OpenAI) API 정가 기준 환산 비용 (USD / 100만 토큰). Claude 와 같이 "API 로 썼다면" 기준이다.
 // 출처: OpenAI 공식 가격표 https://developers.openai.com/api/docs/pricing 와 모델별 문서
-// https://developers.openai.com/api/docs/models/<모델 이름> (2026-11-18 확인, 표의 모든 모델이 공식 값과 같다).
+// https://developers.openai.com/api/docs/models/<모델 이름> (2026-12-01 확인, 표의 모든 모델이 공식 값과 같다).
 // cacheRead 는 cached input 가격이다. gpt-5.1-codex, gpt-5.1-codex-max, gpt-5-codex 는 가격표에는 없고 모델별 문서에만 있다
-// (세 모델 모두 지원 종료). gpt-5.6-sol 값은 2026-11-30 까지의 프로모션 가격이며, 그 뒤 가격은 2026-11-18 에도 공식 가격표에 없다.
-// 긴 컨텍스트 단가(입력 272K 초과 요청은 입력 2배·출력 1.5배, gpt-5.6-*, gpt-5.5, gpt-5.4)는 반영하지 않는다:
+// (세 모델 모두 지원 종료). gpt-5.6-sol 은 "2026-11-30 까지 프로모션 가격"이라고 적혀 있지만 2026-12-01 에도 공식 가격표가
+// 같은 값($4 / $0.40 / $20)을 보이고 그 뒤 가격은 없어서 그대로 둔다 (#267).
+// 긴 컨텍스트 단가(입력 272K 초과 요청은 입력 2배·출력 1.5배, gpt-6*, gpt-5.6-*, gpt-5.5, gpt-5.4)는 반영하지 않는다:
 // 세션 누적 토큰만으로는 요청마다 272K 를 넘었는지 알 수 없어서, 모두 기본 단가로 계산한다.
 // 컨텍스트 창은 Codex 기록의 model_context_window 를 그대로 쓰므로 WINDOWS 표에 넣지 않는다.
 const OPENAI_PRICES = {
+  'gpt-6.2-astra': { input: 8, cacheRead: 0.4, output: 40 },
+  'gpt-6.2-sol': { input: 2, cacheRead: 0.1, output: 10 },
+  'gpt-6.1-sol': { input: 2, cacheRead: 0.1, output: 10 },
+  'gpt-6.1-terra': { input: 1, cacheRead: 0.05, output: 5 },
+  'gpt-6-astra': { input: 10, cacheRead: 1, output: 50 },
+  'gpt-6-sol': { input: 2, cacheRead: 0.2, output: 10 },
+  'gpt-6-luna': { input: 0.1, cacheRead: 0.01, output: 0.5 },
   'gpt-5.6-sol': { input: 4, cacheRead: 0.4, output: 20 },
   'gpt-5.6-terra': { input: 2, cacheRead: 0.2, output: 12 },
   'gpt-5.6-luna': { input: 0.2, cacheRead: 0.02, output: 1.2 },
