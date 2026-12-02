@@ -74,6 +74,27 @@ test('파일의 theme·icons 가 화면 모듈을 불러오기 전에 반영된�
   assert.match(run(light, ['--help']), /^>_ai aitop/);
 });
 
+test('theme contrast·auto: 파일·환경 변수·옵션 모두 받고, --doctor 는 밝은 배경의 contrast 를 경고한다 (#368)', () => {
+  fx.transcript('e2ecfghc-1', [user('고대비'), assistant('hc1', [], usage(1000, 10))]);
+  const hc = configHome({ theme: 'contrast' }).xdg;
+  // 고대비 brand #8fdcff, 어두운 테마 brand #7dd3fc, 밝은 테마 brand #0862cb
+  const brand = { contrast: /143;220;255/, dark: /125;211;252/, light: /8;98;203/ };
+  assert.match(run(hc, ['--print-config']), /^theme +"contrast" +file$/m);
+  assert.match(run(hc, ['--once'], { FORCE_COLOR: '1' }), brand.contrast);
+  assert.match(run(hc, ['--once'], { FORCE_COLOR: '1', COLORFGBG: '0;15' }), brand.contrast, 'COLORFGBG 를 보지 않는다');
+  // auto 는 파일 값을 되돌려 COLORFGBG 로 고른다.
+  assert.match(run(hc, ['--print-config', '--theme', 'auto']), /^theme +auto +flag$/m);
+  assert.match(run(hc, ['--once', '--theme=auto'], { FORCE_COLOR: '1', COLORFGBG: '0;15' }), brand.light);
+  assert.match(run(hc, ['--once'], { FORCE_COLOR: '1', AITOP_THEME: 'auto' }), brand.dark);
+  assert.match(run(configHome({}).xdg, ['--once'], { FORCE_COLOR: '1', AITOP_THEME: 'contrast' }), brand.contrast);
+  // --doctor: contrast 인데 COLORFGBG 가 밝은 배경이면 한 줄 경고. 어두운 배경이면 없다.
+  assert.match(run(hc, ['--doctor'], { COLORFGBG: '0;15' }), /! 테마 +contrast 는 검은 배경용인데 COLORFGBG 가 밝은 배경을 알림/);
+  assert.match(run(hc, ['--doctor'], { COLORFGBG: '0;15', AITOP_LANG: 'en' }), /! theme +contrast is for a black background but COLORFGBG reports a light one/);
+  assert.doesNotMatch(run(hc, ['--doctor'], { COLORFGBG: '15;0' }), /COLORFGBG/);
+  assert.doesNotMatch(run(configHome({}).xdg, ['--doctor'], { COLORFGBG: '0;15' }), /COLORFGBG/);
+  assert.deepEqual(JSON.parse(run(hc, ['--doctor', '--json'], { COLORFGBG: '0;15' })).theme, { contrastOnLight: true });
+});
+
 test('색약 팔레트: --color-blind > AITOP_COLOR_BLIND > 파일 colorBlind, 밝기와 따로 고른다', () => {
   fx.transcript('e2ecfgcb-1', [user('색'), assistant('cb1', [], usage(1000, 10))]);
   const { xdg } = configHome({ colorBlind: true, theme: 'light' });

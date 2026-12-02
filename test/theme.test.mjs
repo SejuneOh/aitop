@@ -21,6 +21,17 @@ test('테마는 AITOP_THEME, COLORFGBG 배경색, 기본값 어두움 순으로 
   assert.equal(pickTheme({ COLORFGBG: 'x' }), 'dark');
 });
 
+test('contrast 는 COLORFGBG 를 보지 않고, auto 는 자동 판별이다 (#368)', () => {
+  assert.equal(pickTheme({ AITOP_THEME: 'contrast' }), 'contrast');
+  assert.equal(pickTheme({ AITOP_THEME: 'contrast', COLORFGBG: '0;15' }), 'contrast');
+  assert.equal(pickTheme({ AITOP_THEME: 'auto', COLORFGBG: '0;15' }), 'light');
+  assert.equal(pickTheme({ AITOP_THEME: 'auto' }), 'dark');
+  assert.equal(pickTheme({ AITOP_THEME: 'blue', COLORFGBG: '0;15' }), 'light');
+  assert.equal(paletteName('contrast', true), 'contrast', '고대비는 그 자체로 색약 안전');
+  assert.equal(paletteName('contrast', false), 'contrast');
+  assert.equal(paletteName('dark', true), 'dark-cb');
+});
+
 // WCAG 상대 휘도 대비
 const lum = (h) => {
   const [r, g, b] = [1, 3, 5].map((i) => parseInt(h.slice(i, i + 2), 16) / 255).map((c) => (c <= 0.03928 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4));
@@ -31,8 +42,8 @@ const contrast = (a, b) => {
   return (x + 0.05) / (y + 0.05);
 };
 
-// 터미널 배경: 어두운 테마는 Windows Terminal Campbell(#0c0c0c)과 검정, 밝은 테마는 흰색.
-const TERMINAL = { dark: ['#0c0c0c', '#000000'], light: ['#ffffff'] };
+// 터미널 배경: 어두운 테마는 Windows Terminal Campbell(#0c0c0c)과 검정, 밝은 테마는 흰색, 고대비는 검정과 Campbell.
+const TERMINAL = { dark: ['#0c0c0c', '#000000'], light: ['#ffffff'], contrast: ['#000000', '#0c0c0c'] };
 // 색약 팔레트(dark-cb, light-cb)는 이름 앞부분의 배경을 쓴다.
 const base = (name) => name.split('-')[0];
 const INFO = ['text', 'muted', 'info', 'idle', 'ended', 'busy', 'waiting', 'tool', 'team', 'alert', 'money', 'brand'];
@@ -94,6 +105,18 @@ for (const name of ['light', 'light-cb']) {
   });
 }
 
+test('contrast: 정보 글자는 모든 배경에서 7:1 이상, 테두리·장식도 3:1 이상이다 (#368)', () => {
+  const P = PALETTES.contrast;
+  assert.ok(P, 'contrast 팔레트');
+  const bgs = [...TERMINAL.contrast, P.rowSel, P.rowFocus, P.rowWaiting, P.bar];
+  const colors = [...INFO.map((k) => [k, P[k]]), ...Object.entries(P.tools)];
+  for (const bg of bgs) for (const [k, c] of colors) assert.ok(contrast(c, bg) >= 7, `${k} ${c} on ${bg}: ${contrast(c, bg).toFixed(2)}`);
+  for (const k of ['line', 'faint']) for (const bg of bgs) assert.ok(contrast(P[k], bg) >= 3, `${k} on ${bg}: ${contrast(P[k], bg).toFixed(2)}`);
+  assert.ok(contrast(P.busy, P.addBg) >= 7 && contrast(P.alert, P.delBg) >= 7, 'diff 의 + / - 줄');
+  assert.ok(contrast(P.text, P.addBg) >= 7 && contrast(P.text, P.delBg) >= 7, 'diff 배경 위 글자');
+  assert.ok(contrast(P.chipText, P.brand) >= 7 && contrast(P.chipText, P.muted) >= 7, '로고 칩, 키 칩');
+});
+
 test('모든 팔레트는 같은 색 이름을 가진다', () => {
   for (const P of Object.values(PALETTES)) {
     assert.deepEqual(Object.keys(P).sort(), Object.keys(PALETTES.dark).sort());
@@ -134,14 +157,15 @@ const seenGap = (a, b, kind) => {
 // 색으로 갈라야 하는 쌍: 대기 ↔ 돈, 도구 실행 ↔ 돈(같은 행의 STATUS·COST), 작업 중 ↔ 경고(게이지·diff 글자), 예산 주의 ↔ 경고, 대기 ↔ 예산 주의, diff 더한 줄 ↔ 지운 줄 배경.
 const MUST_DIFFER = [['waiting', 'money'], ['tool', 'money'], ['busy', 'alert'], [BUDGET_TOKEN.caution, BUDGET_TOKEN.warn], ['waiting', BUDGET_TOKEN.caution], ['addBg', 'delBg']];
 
-for (const name of ['dark-cb', 'light-cb']) {
+for (const name of ['dark-cb', 'light-cb', 'contrast']) {
   test(`${name}: 적록 색약(1형·2형) 시뮬레이션에서도 갈라야 하는 색 쌍이 구분된다`, () => {
     const P = PALETTES[name];
     for (const kind of ['deutan', 'protan']) {
       for (const [a, b] of MUST_DIFFER) assert.ok(seenGap(P[a], P[b], kind) >= 15, `${kind} ${a} ${P[a]} vs ${b} ${P[b]}: ΔE ${seenGap(P[a], P[b], kind).toFixed(1)}`);
     }
     // 이슈의 문제: 기본 팔레트에서 대기와 돈은 적록 색약에게 거의 같은 색이다. 색약 팔레트는 훨씬 멀어야 한다.
-    const plain = PALETTES[base(name)];
+    // contrast 는 따로 색약판이 없으므로 같은 어두운 배경의 기본 팔레트(dark)와 견준다.
+    const plain = PALETTES[name === 'contrast' ? 'dark' : base(name)];
     assert.ok(seenGap(P.waiting, P.money, 'deutan') > 3 * seenGap(plain.waiting, plain.money, 'deutan'));
   });
 }
@@ -176,7 +200,16 @@ test('aitop --theme light 는 밝은 팔레트로 그리고, 모르는 값은 �
   assert.match(run('--theme=dark').stdout, /38;2;230;232;238m/, '어두운 테마 글자색 #e6e8ee');
   const bad = run('--theme', 'blue');
   assert.equal(bad.status, 2);
-  assert.match(bad.stderr, /알 수 없는 옵션 --theme blue \(light 또는 dark\)/);
+  assert.match(bad.stderr, /알 수 없는 옵션 --theme blue \(auto, dark, light, contrast 중 하나\)/);
+  // 고대비 brand #8fdcff, 글자 #ffffff (#368). 색약 옵션을 함께 켜도 같은 팔레트다.
+  const hc = run('--theme', 'contrast');
+  assert.equal(hc.status, 0);
+  assert.match(hc.stdout, /38;2;143;220;255m/);
+  assert.match(run('--theme=contrast', '--color-blind').stdout, /38;2;143;220;255m/);
+  // --theme auto 는 물려받은 AITOP_THEME 를 덮고 COLORFGBG 로 고른다.
+  const auto = spawnSync(process.execPath, [BIN, '--once', '--theme', 'auto'], { env: { ...process.env, ...iso, FORCE_COLOR: '1', NO_COLOR: '', AITOP_THEME: 'contrast', COLORFGBG: '0;15' }, encoding: 'utf8' });
+  assert.equal(auto.status, 0);
+  assert.match(auto.stdout, /38;2;31;35;40m/, '밝은 테마 글자색');
   for (const args of [['--theme'], ['--theme='], ['--theme', '--all']]) {
     const r = run(...args);
     assert.equal(r.status, 2, args.join(' '));

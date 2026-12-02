@@ -77,6 +77,15 @@
 - `↑↓` select · `n` next session to check · `/` search · `s` sort · `g` group
 - `p` pin · `f` changed files · `v` artifacts (Enter views the source) · `a` waiting alerts on/off · `?` help · `q` quit
 
+**Themes**
+
+> `aitop --theme auto|dark|light|contrast`
+
+- `dark` for a dark terminal (default), `light` for a white one, `contrast` is high contrast for a black background: text at 7:1 or more, borders at 3:1 or more, and red-green color blind safe (`--color-blind` keeps the same palette).
+- `auto` (or no value) picks `dark` or `light` from `COLORFGBG`, and dark when that is unknown. Use it to undo a `theme` set in the config file.
+- Also `AITOP_THEME` and config `theme`. Order: option > `AITOP_THEME` > config file > `auto`.
+- aitop does not paint the screen background, so `contrast` is unreadable on a white terminal. `aitop --doctor` warns when `COLORFGBG` reports a light background.
+
 **Config file**
 
 - Settings can also go in `~/.config/aitop/config.json` (`%APPDATA%\aitop\config.json` on Windows).
