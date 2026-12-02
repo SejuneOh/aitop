@@ -375,3 +375,41 @@ test('#344 달 첫날: 기록이 모두 오늘 수정됐어도 첫 실행과 다
   assert.equal(next.rows[0].status, 'partial', '12월 1일이 일부라 12월은 ~');
   assert.equal(next.total.tokens, 1_350_000);
 });
+
+test('#354 from 이 through + 1 보다 뒤인 동안 접어도 같은 빈 구간이 holes 에 쌓이지 않는다', () => {
+  const D1 = Date.parse('2026-12-01T17:00:00+09:00');
+  const books = [book({ '2026-11-28': day(50_000), '2026-11-30': day(300_000), '2026-12-01': day(1_000_000) })];
+  const a = m.emptyArchive();
+  assert.equal(m.foldInto(a, books, { lo: m.keepFrom(D1), hi: m.foldHi(D1), complete: '2026-12-02', now: D1, gap: 'hole' }), 'folded');
+  for (let i = 1; i <= 3; i++) {
+    const now = D1 + i * 86400_000;
+    assert.equal(m.foldInto(a, books, { lo: dayKey(now - 29 * 86400_000), hi: m.foldHi(now), complete: a.from, now }), 'folded');
+  }
+  assert.equal(a.from, '2026-12-02');
+  assert.equal(a.through, '2026-12-02');
+  assert.deepEqual(a.holes, [['2026-11-30', '2026-12-01']]);
+  // 도구가 붙은 구간은 같은 도구 구간만 덮는다 (다른 도구가 빠진 날은 따로 적는다).
+  a.holes = [['2026-12-03', '2026-12-03', 'codex']];
+  const D5 = Date.parse('2026-12-05T12:00:00+09:00');
+  assert.equal(m.foldInto(a, books, { lo: '2026-11-01', hi: '2026-12-03', complete: '2026-11-05', now: D5, gap: 'hole', extraHoles: [['2026-12-03', '2026-12-03', 'agy']] }), 'folded');
+  assert.deepEqual(a.holes, [['2026-12-03', '2026-12-03', 'codex'], ['2026-12-03', '2026-12-03', 'agy']]);
+});
+
+test('#354 기록의 수정 시각이 모두 미래(시계 어긋남)여도 from 은 내일보다 뒤로 가지 않고 날이 지나면 회복된다', () => {
+  const D1 = Date.parse('2026-12-02T12:00:00+09:00');
+  const books = [book({ '2026-11-28': day(50_000), '2026-11-30': day(300_000) })];
+  const a = m.emptyArchive();
+  assert.equal(m.foldInto(a, books, { lo: m.keepFrom(D1), hi: m.foldHi(D1), complete: '2026-12-20', now: D1, gap: 'hole' }), 'folded');
+  assert.equal(a.from, '2026-12-03');
+  // 예전 버전이 미래 from 을 남겼어도 다음 접기에서 당겨지고, 미래 날이 holes 에 들지 않는다.
+  a.from = '2026-12-20';
+  const D3 = D1 + 2 * 86400_000;
+  assert.equal(m.foldInto(a, books, { lo: dayKey(D3 - 29 * 86400_000), hi: m.foldHi(D3), complete: a.from, now: D3 }), 'folded');
+  assert.equal(a.from, '2026-12-05');
+  assert.ok(a.holes.every(([, to]) => to <= dayKey(D3)), JSON.stringify(a.holes));
+  // 그 뒤로는 from 이 그대로라 날이 지나면 [from, through] 가 빠짐없이 센 날이 된다.
+  const D8 = D1 + 6 * 86400_000;
+  assert.equal(m.foldInto(a, books, { lo: dayKey(D8 - 29 * 86400_000), hi: m.foldHi(D8), complete: a.from, now: D8 }), 'folded');
+  assert.equal(a.from, '2026-12-05');
+  assert.equal(a.through, '2026-12-06');
+});
