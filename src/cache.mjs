@@ -54,9 +54,12 @@ const keyOf = (path, kind) => createHash('sha1').update(`${kind}\0${path}`).dige
 
 // 파일이 바뀌지 않고 뒤에만 붙었을 때(크기가 같거나 커졌고 inode 가 같을 때)만 캐시를 쓴다.
 // Codex 압축 기록(.jsonl.zst)은 뒤에 붙지 않으므로 크기와 수정 시각까지 같을 때만 쓴다 (zstd.mjs).
-export function loadCache(path, kind = '') {
+// stat: false 면 기록 파일을 stat 하지 않고 돌려준다. 부르는 쪽이 나중에 본 stat 으로 ino 를 견줘야 한다
+// (agy 앱 폴더는 /mnt/c 라 stat 이 느려, 장부가 서명을 볼 때의 stat 을 나눠 쓴다, #362).
+export function loadCache(path, kind = '', { stat = true } = {}) {
   try {
     const c = JSON.parse(readFileSync(join(DIR, keyOf(path, kind) + '.json'), 'utf8'));
+    if (!stat) return c.path === path ? c : null;
     const st = statSync(path);
     if (c.path !== path || c.ino !== st.ino || st.size < c.offset) return null;
     if (isZst(path) && (c.size !== st.size || c.mtime !== st.mtimeMs)) return null;

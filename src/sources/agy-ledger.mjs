@@ -10,8 +10,12 @@ import { loadCache, markDirty } from '../cache.mjs';
 import { dayKey, addSlot, addModel, recentDays } from './common.mjs';
 import { debugIo } from '../log.mjs';
 
-// 2: 사용량 벡터, 날짜 400일 보관 (#164).
+// 2: 사용량 벡터, 날짜 400일 보관 (#164). 끝까지 읽은 서명(sig)은 #362 에서 더했다 (없으면 다시 읽어 예전 캐시와 맞는다).
 const KIND = 'agy-ledger2';
+// 앱 폴더 기록마다 마지막으로 본 수정 시각·크기 (#362). 다시 켰을 때 첫 목록이 기록마다 stat 하지 않게 남긴다.
+const LIST_KIND = 'agy-app-list';
+// 수정 시각만 바뀌었을 때 목록 캐시를 다시 쓰는 최소 간격. 이름이 늘거나 줄면 바로 쓴다.
+const LIST_SAVE_MS = 5 * 60_000;
 const DAYS = 7;
 const LIST_TTL_MS = 30_000;
 // 한 번 갱신에서 TTL 이 끝난 앱 기록을 시간 한도와 상관없이 다시 확인하는 최소 개수 (#326).
@@ -44,7 +48,12 @@ export class AgyBook {
     this.failSig = null;
     // 마지막으로 끝까지 읽었을 때의 파일 수정 시각 (그 뒤에 쓴 호출만 빠졌을 수 있다).
     this.okAt = null;
-    const c = loadCache(path, KIND);
+    // 지금 장부(days·slots·idx)가 끝까지 읽은 상태인지. 덜 읽었거나 덜 쓰인 줄에서 멈췄으면 false 라 캐시에 서명을 남기지 않는다.
+    this.whole = true;
+    // 캐시에 남긴(또는 캐시에서 불러온) 서명. 끝까지 읽은 서명이 이것과 다르면 캐시를 다시 쓴다.
+    this.savedSig = null;
+    // 캐시를 불러올 때 기록 파일을 stat 하지 않는다 (/mnt/c 는 stat 이 느리다, #362). 처음 서명을 볼 때 그 stat 의 ino 로 견준다 (update).
+    const c = loadCache(path, KIND, { stat: false });
     if (c) {
       this.idx = c.idx ?? -1;
       this.model = c.model ?? null;
@@ -52,7 +61,16 @@ export class AgyBook {
       this.slots = c.slots ?? {};
       this.okAt = c.okAt ?? null;
       this.complete = true;
+      this.ino = c.ino;
+      // 마지막으로 끝까지 읽은 서명 (#362). 지금 서명이 같으면 열지 않고 확인을 마친다 (예전 캐시에는 없어 다시 읽는다).
+      this.sig = typeof c.sig === 'string' ? c.sig : null;
+      this.savedSig = this.sig;
     }
+  }
+
+  // 캐시를 남긴 뒤 기록 파일이 바뀌어 들어섰으면(ino 가 다름) 불러온 장부를 버리고 처음부터 읽는다.
+  dropCache() {
+    Object.assign(this, { idx: -1, model: null, days: {}, slots: {}, okAt: null, complete: false, sig: null, savedSig: null });
   }
 
   // 빠졌을 수 있는 첫날. 끝까지 읽은 적이 있으면 그때의 날, 없으면 파일이 생긴 날, 그것도 모르면 맨 처음부터.
@@ -80,6 +98,10 @@ export class AgyBook {
     this.lastSize = s?.st.size ?? 0;
     // 이번에 본 수정 시각. 앱 폴더 목록을 새로 만들 때 이 값으로 7일 판정을 해서 다시 stat 하지 않는다 (recentFiles).
     if (s) this.mtime = s.st.mtimeMs;
+    if (s && this.ino !== undefined) {
+      if (s.st.ino !== this.ino) this.dropCache();
+      this.ino = undefined;
+    }
     if (sig === null || sig === this.sig || sig === this.failSig) return;
     if (outOf(budget)) {
       budget.exhausted = true;
@@ -134,9 +156,12 @@ export class AgyBook {
       this.fail(sig);
       return;
     }
-    const changed = n.idx !== this.idx;
+    let changed = n.idx !== this.idx;
     Object.assign(this, n);
+    this.whole = result === 'done';
     if (result === 'done') {
+      // 끝까지 읽은 서명이 캐시에 남은 것과 다르면 캐시를 다시 쓴다 (다시 켰을 때 열지 않고 확인하게, #362).
+      if (sig !== this.savedSig) changed = true;
       this.sig = sig;
       this.complete = true;
       this.stale = false;
@@ -149,8 +174,11 @@ export class AgyBook {
     if (changed) markDirty(this.path, () => this.snapshot(), KIND);
   }
 
+  // sig: 장부가 끝까지 읽은 상태일 때만 그 서명을 남긴다. 덜 읽은 장부에 서명을 남기면 다시 켰을 때 남은 호출을 놓친다.
   snapshot() {
-    return { offset: 0, idx: this.idx, model: this.model, days: recentDays(this.days), slots: this.slots, okAt: this.okAt };
+    const sig = this.whole ? this.sig : null;
+    this.savedSig = sig;
+    return { offset: 0, idx: this.idx, model: this.model, days: recentDays(this.days), slots: this.slots, okAt: this.okAt, ...(sig ? { sig } : {}) };
   }
 }
 
@@ -173,6 +201,7 @@ const inApp = (p) => apps.has(dirname(p));
 function recentFiles(days = DAYS, roots = agyRoots(), budget) {
   if (listed.days === days && Date.now() - listed.at < LIST_TTL_MS) return listed.files;
   apps = new Set(roots.filter((r) => r.source === 'app').map((r) => join(r.dir, 'conversations')));
+  loadAppList();
   const cutoff = Date.now() - days * 86400_000;
   const exact = (budget?.deadline ?? Infinity) === Infinity;
   // 목록 차례대로 [경로, 수정 시각]. 수정 시각이 null 이면 아래에서 지난 값 또는 다시 stat 한 값으로 정한다.
@@ -218,10 +247,13 @@ function recentFiles(days = DAYS, roots = agyRoots(), budget) {
       else if (!app || exact || wals.has(p) || (book == null && prev == null) || (book != null && book < cutoff)) m = look(p);
       else if (book != null) {
         m = book;
-        known.set(p, { mtime: book, at: Date.now() });
+        known.set(p, { mtime: book, at: Date.now(), size: books.get(p).lastSize });
       } else {
         known.set(p, prev);
-        later.push(p);
+        // 지난 실행이 남긴 값(loadAppList)이 7일 안이면 그대로 목록에 넣는다. 그 기록의 장부 확인(sigStat)이 수정 시각을 새로 고친다.
+        // 다시 켜자마자 기록 수천 개를 다시 stat 하느라 장부 확인이 밀리지 않게 한다 (#362).
+        if (prev.mtime >= cutoff) m = prev.mtime;
+        else later.push(p);
       }
       order.push([p, m]);
     }
@@ -256,20 +288,69 @@ function recentFiles(days = DAYS, roots = agyRoots(), budget) {
       restat.set(later[i], m);
     }
   }
+  // 지난 실행이 남긴 수정 시각으로 7일 밖이라 본 기록 가운데 이번 실행에서 아직 다시 stat 하지 않은 것 (#362).
+  // aitop 이 꺼져 있는 동안 -wal 없이 다시 쓰였으면 목록에서 빠져 합계가 모자랄 수 있으니, 모두 다시 볼 때까지 확인 전(unverified)으로
+  // 알려 월별 보관함에 접지 않고, 다음 갱신에 목록을 다시 만든다. '집계 중' 은 아니다 (합계는 지난 실행과 같다, --line 도 값을 낸다).
+  const unseen = later.filter((p) => !restat.has(p) && known.get(p)?.at === 0).length;
+  if (unseen && budget) budget.unverified = true;
   const files = [];
   for (const [p, m0] of order) {
     const m = m0 ?? (restat.has(p) ? restat.get(p) : (known.get(p)?.mtime ?? null));
     if (m != null && m >= cutoff) files.push(p);
   }
   appMtimes = new Map([...known].filter(([p]) => inApp(p)));
+  saveAppList();
   appWals = wals;
-  // 미룬 이름이 있으면 다음 갱신에 목록을 다시 만든다 (LIST_TTL_MS 를 기다리지 않는다).
-  listed = { at: deferred ? 0 : Date.now(), files, days, unlisted: deferred };
+  // 미룬 이름이나 다시 보지 않은 지난 실행의 값이 있으면 다음 갱신에 목록을 다시 만든다 (LIST_TTL_MS 를 기다리지 않는다).
+  listed = { at: deferred || unseen ? 0 : Date.now(), files, days, unlisted: deferred };
   return files;
 }
 
-// 앱 폴더 기록마다 지난번 목록에서 쓴 수정 시각과 그것을 stat 으로 본 때 ({ mtime, at }).
+// 앱 폴더 기록마다 지난번 목록에서 쓴 수정 시각과 그것을 stat 으로 본 때 ({ mtime, at, size }).
 let appMtimes = new Map();
+// 목록 캐시를 불러온 앱 폴더, 마지막으로 캐시에 남긴 { 경로 → 'mtime:size' } 와 그 시각 (#362).
+let listLoaded = new Set();
+let listSaved = { at: 0, map: new Map() };
+
+// 지난 실행이 남긴 앱 폴더 목록(수정 시각·크기)을 불러온다 (폴더마다 실행에 한 번). 불러온 값은 지난번 목록에서 본 값처럼
+// 쓰여(recentFiles 의 prev), 처음 보는 이름으로 stat 하지 않고 시간이 남을 때 오래된 것부터 다시 stat 한다.
+// 본 때(at)는 0 이라 이번 실행에서 다시 stat 한 값보다 먼저 돌아온다.
+function loadAppList() {
+  for (const dir of apps) {
+    if (listLoaded.has(dir)) continue;
+    listLoaded.add(dir);
+    const c = loadCache(dir, LIST_KIND);
+    if (!c?.files || typeof c.files !== 'object') continue;
+    for (const [f, v] of Object.entries(c.files)) {
+      const p = join(dir, f);
+      if (!Array.isArray(v) || !Number.isFinite(v[0]) || appMtimes.has(p)) continue;
+      appMtimes.set(p, { mtime: v[0], at: 0, ...(Number.isFinite(v[1]) ? { size: v[1] } : {}) });
+      listSaved.map.set(p, `${v[0]}:${v[1] ?? ''}`);
+    }
+  }
+}
+
+// 목록이 바뀌었으면 캐시에 남긴다. 이름이 늘거나 줄면 바로, 수정 시각·크기만 바뀌었으면 LIST_SAVE_MS 마다 한 번.
+// 조금 늦은 수정 시각은 7일 판정의 경계에서만 쓰이고, 다시 stat 하거나 장부 확인이 고친다.
+function saveAppList() {
+  const cur = new Map([...appMtimes].map(([p, v]) => [p, `${v.mtime}:${v.size ?? ''}`]));
+  const same = (a, b) => a.size === b.size && [...a.keys()].every((k) => b.has(k));
+  const names = same(cur, listSaved.map);
+  if (names && [...cur].every(([k, v]) => listSaved.map.get(k) === v)) return;
+  if (names && Date.now() - listSaved.at < LIST_SAVE_MS) return;
+  listSaved = { at: Date.now(), map: cur };
+  for (const dir of apps) {
+    markDirty(
+      dir,
+      () => {
+        const files = {};
+        for (const [p, v] of appMtimes) if (dirname(p) === dir) files[basename(p)] = v.size != null ? [v.mtime, v.size] : [v.mtime];
+        return { offset: 0, files };
+      },
+      LIST_KIND,
+    );
+  }
+}
 // 지난번 목록에서 -wal 이 있던(쓰는 중인) 앱 기록 경로. 다시 확인 순서에서 앞에 둔다 (recheckApps).
 let appWals = new Set();
 
@@ -283,6 +364,11 @@ const books = new Map();
 // 캐시에서 막 불러와 아직 확인하지 않았거나 지난 확인이 덜 끝났으면 비어 있다.
 const settledNow = (b) => b.checkedAt != null;
 
+// 이번 실행에서 아직 확인(update)하지 않았지만, 캐시에 끝까지 읽은 서명이 있는 장부 (#362). 지난 실행이 끝까지 읽은 값이라
+// '집계 중' 으로 치지 않고 그 값을 보인다. 다만 꺼져 있는 동안 바뀌었을 수 있어 확인 전(unverified)으로 알려 월별 보관함에는 접지 않는다.
+// 한 번이라도 확인하면(seenSig 가 생김) 서명이 같으면 확인을 마치고, 다르면 다시 읽을 때까지 예전처럼 '집계 중' 이다.
+const cachedOnly = (b) => b.seenSig === undefined && b.sig != null;
+
 // 앱 기록의 확인을 마쳤을 때: 지금 서명까지 다 읽었거나 실패로 멈춰 둔 서명이면 TTL 을 시작하고, 아니면(덜 읽음·없음) 다음 갱신에 바로 본다.
 function settle(b, p, prev) {
   b.checkedAt = b.seenSig != null && (b.seenSig === b.sig || b.seenSig === b.failSig) ? settledAt(prev, p) : null;
@@ -292,6 +378,8 @@ function settle(b, p, prev) {
 // 쓰는 중인(-wal 이 있는) 기록 가운데 오래 확인하지 않은 BUSY_FIRST 개를 먼저 보고(오늘 합계·5분 칸에 바로 잡히게), 그다음은
 // 쓰는 중인지와 상관없이 가장 오래 확인하지 않은 것부터 본다. 한도를 넘으면 멈춘다 (다른 장부가 시간을 다 썼어도 적어도 MIN_APP_CHECKS 개는 본다).
 // 한도가 없으면(--once·--json·리포트) 모두 본다. 못 본 기록은 checkedAt 이 그대로라 다음 갱신에 앞쪽에 선다 (계속 밀리는 기록이 없다).
+// 이번 실행에서 확인을 마치지 못한 앱 기록이 남아 있으면 쓰는 중인 BUSY_FIRST 개만 다시 확인하고, 남은 시간은 첫 확인(checkApps)에 준다.
+// /mnt/c 에 기록이 수천 개면 TTL 재확인이 갱신 시간을 다 써서 첫 확인이 몇 분씩 밀렸다 (#362).
 // 확인한 기록의 경로를 돌려준다.
 function recheckApps(files, budget) {
   const now = Date.now();
@@ -299,7 +387,8 @@ function recheckApps(files, budget) {
   due.sort((x, y) => books.get(x).checkedAt - books.get(y).checkedAt || (x < y ? -1 : x > y ? 1 : 0));
   const first = due.filter(writing).slice(0, BUSY_FIRST);
   const picked = new Set(first);
-  const order = [...first, ...due.filter((p) => !picked.has(p))];
+  const waiting = files.some((p) => inApp(p) && books.get(p).checkedAt == null);
+  const order = waiting ? first : [...first, ...due.filter((p) => !picked.has(p))];
   const deadline = budget?.deadline ?? Infinity;
   const done = new Set();
   for (const p of order) {
@@ -318,9 +407,12 @@ function recheckApps(files, budget) {
 // 듣지 못했다. 그래서 갱신 한도의 시간(deadline)이 있으면 recheckApps 처럼 마지막으로 시도한 지 오래된 것부터 보고,
 // 시간이 지나면 멈춘다 (적어도 MIN_APP_CHECKS 개는 본다). 못 본 기록은 지난 값(크기·합계·5분 칸)을 쓰고 다음 갱신에 앞쪽에 선다.
 // 시간 한도가 없으면(--once·--json·리포트) 모두 본다.
+// 마지막으로 안 수정 시각(장부의 sigStat, 없으면 목록 값)이 늦은 것부터 본다. 오늘 쓴 기록부터 확인해 오늘 합계가 빨리 맞게 한다 (#362).
+// 같으면 오래 시도하지 않은 것부터.
 function checkApps(files, checked, budget) {
   const wait = files.filter((p) => inApp(p) && !checked.has(p) && books.get(p).checkedAt == null);
-  wait.sort((x, y) => (books.get(x).triedAt ?? 0) - (books.get(y).triedAt ?? 0) || (x < y ? -1 : x > y ? 1 : 0));
+  const known = (p) => books.get(p).mtime ?? appMtimes.get(p)?.mtime ?? 0;
+  wait.sort((x, y) => known(y) - known(x) || (books.get(x).triedAt ?? 0) - (books.get(y).triedAt ?? 0) || (x < y ? -1 : x > y ? 1 : 0));
   const deadline = budget?.deadline ?? Infinity;
   const done = new Set();
   for (const p of wait) {
@@ -361,7 +453,8 @@ export function collectAgyLedger({ budget, days = DAYS } = {}) {
   out.unsettled = 0;
   for (const p of files) {
     const b = books.get(p);
-    if (inApp(p) && !settledNow(b)) {
+    if (inApp(p) && !settledNow(b) && cachedOnly(b)) budget.unverified = true;
+    else if (inApp(p) && !settledNow(b)) {
       out.unsettled++;
       // 이번 실행에서 아직 확인을 마치지 못한 앱 기록은 지난 값(캐시에서 불러온 값일 수 있다)을 쓴다.
       // aitop 이 꺼져 있는 동안 바뀌었을 수 있으므로 읽기 한도 바닥으로 알려, 낡은 합계를 월별 보관함에 접지 않게 한다 (#356).
@@ -382,7 +475,8 @@ export function collectAgyLedger({ budget, days = DAYS } = {}) {
 // 테스트용: 기록을 연 횟수.
 let opens = 0;
 export const _test = {
-  reset: () => ((listed = { at: 0, files: [], days: 0 }), (appMtimes = new Map()), (appWals = new Set()), books.clear()),
+  // 다시 켠 것처럼 메모리를 비운다 (캐시는 그대로라 다음 목록이 캐시에서 불러온다).
+  reset: () => ((listed = { at: 0, files: [], days: 0 }), (appMtimes = new Map()), (appWals = new Set()), (listLoaded = new Set()), (listSaved = { at: 0, map: new Map() }), books.clear()),
   opens: () => opens,
   // 기록 하나의 장부 (확인 시각 checkedAt 등을 보거나 바꾼다).
   book: (p) => books.get(p),
