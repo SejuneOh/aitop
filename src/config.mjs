@@ -99,6 +99,8 @@ export function remoteOption(argv) {
 }
 
 const BOOL = ['true', 'false'];
+// --theme, AITOP_THEME, 설정 파일 theme 이 받는 값 (#368). bin 의 --theme 검사도 이 목록을 쓴다.
+export const THEME_VALUES = ['auto', 'dark', 'light', 'contrast'];
 // 기록 폴더 목록: 절대 경로(또는 ~ 로 시작) 문자열 배열, 1~16개.
 const pathList = (v) => Array.isArray(v) && v.length > 0 && v.length <= 16 && v.every(pathLike);
 // expect, envExpect: 둘 중 하나면 [a, b], 아니면 i18n 키. 문구는 쓸 때 지금 언어로 만든다.
@@ -108,7 +110,8 @@ const expectText = (x) => (Array.isArray(x) ? t('cfg.either', { a: x[0], b: x[1]
 // envProblem: 환경 변수 값이 잘못되면 무시하고 problems 에 남긴다 (--doctor, --print-config 가 보인다).
 // notify, onWaiting 은 응답 대기 알림(notify.mjs)이 쓴다. debug 는 디버그 로그(log.mjs)를 켠다. budgetDay 는 하루 예산(달러)으로, 헤더와 --json 의 예상 비용 경고(budget.mjs)가 쓴다.
 export const KEYS = {
-  theme: { ok: oneOf('light', 'dark'), expect: ['light', 'dark'], def: null, env: ['AITOP_THEME', (v) => (v === 'light' || v === 'dark' ? v : undefined)] },
+  // theme: auto 는 COLORFGBG 자동 판별(기본값 null 과 같다)로, 값은 null 로 바꿔 둔다 (norm). 설정 파일의 theme 을 옵션·환경 변수로 되돌릴 때 쓴다.
+  theme: { ok: oneOf(...THEME_VALUES), expect: 'cfg.theme', def: null, norm: (v) => (v === 'auto' ? null : v), env: ['AITOP_THEME', (v) => (THEME_VALUES.includes(v) ? v : undefined)] },
   icons: { ok: oneOf('plain', 'ascii'), expect: ['plain', 'ascii'], def: 'full', env: ['AITOP_ICONS', (v) => (v === 'plain' || v === 'ascii' ? v : undefined)] },
   bell: { ok: bool, expect: BOOL, def: false },
   showRequests: { ok: bool, expect: BOOL, def: false, env: ['AITOP_SHOW_REQUESTS', (v) => (v === '1' ? true : v === '0' ? false : undefined)] },
@@ -261,6 +264,7 @@ export function resolveConfig({ flags = {}, env = process.env, file } = {}) {
       if (values[key].source === 'file') problems.push(t('cfg.masked', { key, name: spec.masked }));
       values[key] = { value: false, source: 'env', env: spec.masked };
     }
+    if (spec.norm) values[key].value = spec.norm(values[key].value);
   }
   return { path: file.path, exists: file.exists, values, problems };
 }

@@ -15,6 +15,7 @@ import { busProblem, findNotifier, isWsl } from './notify.mjs';
 import { getLang, t as tr } from './i18n.mjs';
 import { candidateDirs, claudeDirs, codexHomes } from './sources/dirs.mjs';
 import { inflateZst, isRolloutName, isZst, plainName, zstdAvailable } from './zstd.mjs';
+import { lightBackground, pickTheme } from './ui/theme.mjs';
 
 const UNIT = { s: '초', m: '분', h: '시간', d: '일' };
 const ago = (ms) => fmtAgo(ms).replace(/[smhd]$/, (u) => UNIT[u]);
@@ -281,9 +282,10 @@ export function checkTools({ home = HOME, coworkRoots } = {}) {
     tools[r.tool] = r;
   }
   const con = consoleCheck();
+  const theme = themeCheck();
   // Windows 는 프로세스 목록 방식(PowerShell CIM)과 걸린 시간을 함께 보인다 (#195). 그 밖의 OS 는 예전 모양 그대로.
   const how = processMethod();
-  return { platform: platform(), processes: canListProcesses(), ...(how ? { processMethod: how } : {}), tools, notifier: notifierCheck(), ...(con ? { console: con } : {}) };
+  return { platform: platform(), processes: canListProcesses(), ...(how ? { processMethod: how } : {}), tools, notifier: notifierCheck(), ...(con ? { console: con } : {}), ...(theme ? { theme } : {}) };
 }
 
 // Windows 의 터미널이 구형 콘솔(conhost)로 보이는지. Windows Terminal(WT_SESSION), VS Code·WezTerm(TERM_PROGRAM),
@@ -293,6 +295,12 @@ export function consoleCheck({ platform: plat = platform(), env = process.env } 
   if (plat !== 'win32') return null;
   const modern = Boolean(env.WT_SESSION || env.TERM_PROGRAM || env.ConEmuANSI || env.TERM);
   return { legacy: !modern };
+}
+
+// 고대비 테마(contrast)는 검은 배경을 가정한다. COLORFGBG 가 밝은 배경을 알리면 글자가 안 보일 수 있다 (#368).
+// 문제가 있을 때만 { contrastOnLight: true }, 아니면 null.
+export function themeCheck(env = process.env) {
+  return pickTheme(env) === 'contrast' && lightBackground(env) ? { contrastOnLight: true } : null;
 }
 
 // 알림 도구와, notify-send 면 D-Bus 세션 버스를 찾을 수 있는지 (#250). 알림을 실제로 보내 보지는 않는다.
@@ -380,6 +388,7 @@ export function doctorText(result, version, now = Date.now(), lang = getLang()) 
     }
   }
   if ('notifier' in result) out.push('', notifierText(result.notifier, result.platform, lang));
+  if (result.theme?.contrastOnLight) out.push('', tr('doctor.contrastLight', null, o), `         → ${tr('doctor.contrastLightHint', null, o)}`);
   if (result.console?.legacy) out.push('', tr('doctor.legacyConsole', null, o), `         → ${tr('doctor.legacyConsoleHint', null, o)}`);
   // 설정 파일: 무시한 키와 값, 받지 않은 onWaiting 을 알린다.
   const cfg = result.config;

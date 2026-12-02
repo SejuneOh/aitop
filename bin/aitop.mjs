@@ -11,7 +11,7 @@ if (slAt >= 0 && (dashAt < 0 || slAt < dashAt)) {
 }
 
 const { readFileSync } = await import('node:fs');
-const { budgetDayOption, configJson, configPath, configText, parseRemote, readConfigFile, remoteOption, resolveConfig } = await import('../src/config.mjs');
+const { budgetDayOption, configJson, configPath, configText, parseRemote, readConfigFile, remoteOption, resolveConfig, THEME_VALUES } = await import('../src/config.mjs');
 const { langOption, pickLang, setLang, t } = await import('../src/i18n.mjs');
 const { notifyOptions } = await import('../src/notify.mjs');
 const { lineOption } = await import('../src/line.mjs');
@@ -20,7 +20,6 @@ const { suggest } = await import('../src/suggest.mjs');
 const { mask, setAmbiguous, stripControl } = await import('../src/text.mjs');
 
 const KNOWN = new Set(['-h', '--help', '-v', '--version', '--once', '--all', '--json', '--doctor', '--bell', '--show-requests', '--print-config', '--no-bell', '--no-all', '--no-show-requests', '--debug', '--no-debug', '--color-blind', '--no-color-blind']);
-const THEMES = ['light', 'dark'];
 // 잘못 친 옵션에 제안할 후보. KNOWN 의 긴 옵션과, 다른 모듈이 먼저 꺼내는 값 옵션을 합친다.
 const OPTIONS = [...[...KNOWN].filter((o) => o.startsWith('--')), '--theme', '--lang', '--notify', '--no-notify', '--on-waiting', '--no-on-waiting', '--budget-day', '--no-budget-day', '--line', '--line-width', '--report', '--by', '--days', '--months', '--since', '--plan', '--md', '--show-prompts', '--remote', '--no-remote', '--statusline'];
 const VERSION = JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf8')).version;
@@ -92,13 +91,15 @@ const flag = (name) => {
 const notifyFlag = cli.notify ? (cli.eventsSet ? cli.events : true) : notifyOptions(cliArgs, { notify: true }).notify ? undefined : false;
 // onWaiting 은 --on-waiting 이 뒤에 오면 그 명령, --no-on-waiting 이 뒤에 오면 null(끔), 둘 다 없으면 정하지 않은 것이다.
 const onWaitingFlag = cli.onWaiting ?? (notifyOptions(cliArgs, { onWaiting: 'x' }).onWaiting === null ? null : undefined);
-const config = resolveConfig({ flags: { theme: THEMES.includes(theme) ? theme : undefined, colorBlind: flag('color-blind'), bell: flag('bell'), showRequests: flag('show-requests'), all: flag('all'), debug: flag('debug'), notify: notifyFlag, onWaiting: onWaitingFlag, budgetDay: budget.value, lang: langOpt.value, remotes: remoteOpt.value }, file: cfgFile });
+const config = resolveConfig({ flags: { theme: THEME_VALUES.includes(theme) ? theme : undefined, colorBlind: flag('color-blind'), bell: flag('bell'), showRequests: flag('show-requests'), all: flag('all'), debug: flag('debug'), notify: notifyFlag, onWaiting: onWaitingFlag, budgetDay: budget.value, lang: langOpt.value, remotes: remoteOpt.value }, file: cfgFile });
 const opt = Object.fromEntries(Object.entries(config.values).map(([k, v]) => [k, v.value]));
 // 알림은 설정 파일 값(onWaiting 은 권한 검사를 통과한 것만)을 깔고 명령줄 옵션이 덮는다.
 const fromFile = (k) => (config.values[k].source === 'file' ? config.values[k].value : undefined);
 const alerts = notifyOptions(cliArgs, { notify: fromFile('notify'), onWaiting: fromFile('onWaiting') });
 // 화면 모듈과 표식 모듈은 불러올 때 테마·아이콘을 고르므로 그 전에 넘긴다.
+// auto(값 null)면 지운다: --theme auto 가 물려받은 AITOP_THEME 를 덮고 COLORFGBG 자동 판별로 가게 한다.
 if (opt.theme) process.env.AITOP_THEME = opt.theme;
+else delete process.env.AITOP_THEME;
 process.env.AITOP_COLOR_BLIND = opt.colorBlind ? '1' : '0';
 if (config.values.icons.source === 'file') process.env.AITOP_ICONS = opt.icons;
 // 폭이 모호한 기호를 2칸으로 셀지는 글자 폭 계산(text.mjs)이 쓴다. 화면 모듈은 그릴 때마다 이 값을 본다.
@@ -137,8 +138,8 @@ const unknown = [...args].filter((a) => !KNOWN.has(a)).map((a) => {
   const near = a.startsWith('-') ? suggest(a, OPTIONS) : null;
   return near ? `${a} ${t('cli.didYouMean', { opt: near })}` : a;
 });
-if (theme != null && !THEMES.includes(theme)) {
-  const near = suggest(theme, THEMES);
+if (theme != null && !THEME_VALUES.includes(theme)) {
+  const near = suggest(theme, THEME_VALUES);
   unknown.push(`--theme ${theme} ${near ? t('cli.didYouMean', { opt: `--theme ${near}` }) : t('cli.themeValues')}`);
 }
 if (unknown.length) {

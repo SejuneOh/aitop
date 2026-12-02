@@ -44,6 +44,21 @@ test('옵션 > 환경 변수 > 파일 > 기본값', () => {
   assert.equal(pick(resolve(body, { env: { AITOP_THEME: 'dark' } })).theme, 'dark@env');
 });
 
+test('theme 은 auto·dark·light·contrast 를 받고, auto 는 자동 판별(null)로 둔다 (#368)', () => {
+  assert.equal(pick(resolve({ theme: 'contrast' })).theme, 'contrast@file');
+  assert.equal(pick(resolve({ theme: 'auto' })).theme, 'null@file');
+  assert.deepEqual(resolve({ theme: 'auto' }).problems, []);
+  assert.equal(pick(resolve({}, { env: { AITOP_THEME: 'contrast' } })).theme, 'contrast@env');
+  // auto 는 아래 단계의 값을 되돌린다: 옵션 auto 가 환경 변수를, 환경 변수 auto 가 파일 값을 덮는다.
+  assert.equal(pick(resolve({ theme: 'contrast' }, { env: { AITOP_THEME: 'auto' } })).theme, 'null@env');
+  assert.equal(pick(resolve({ theme: 'light' }, { flags: { theme: 'auto' }, env: { AITOP_THEME: 'contrast' } })).theme, 'null@flag');
+  const bad = resolve({ theme: 'blue' });
+  assert.equal(bad.values.theme.source, 'default');
+  assert.ok(bad.problems.some((p) => /theme 값 "blue" .*auto, dark, light, contrast 중 하나/.test(p)), bad.problems.join('\n'));
+  assert.match(configText(resolve({ theme: 'auto' })), /^theme +auto +file$/m);
+  assert.match(configText(resolve({ theme: 'contrast' })), /^theme +"contrast" +file$/m);
+});
+
 test('잘못된 JSON 은 파일 전체를 무시하고 알린다', () => {
   const cfg = resolve('{ "theme": "light", ');
   assert.equal(cfg.exists, true);

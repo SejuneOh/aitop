@@ -1,13 +1,21 @@
 // 색: 팔레트, 색 코드, 테두리 글자. NO_COLOR 이면 색 코드를 넣지 않는다.
 // 팔레트는 불러올 때 한 번 고른다: AITOP_THEME(bin 의 --theme) → COLORFGBG 의 배경색 → 어두운 테마.
+// 테마는 dark(기본), light, contrast(검은 배경용 고대비) 세 가지다. auto(또는 값 없음)는 COLORFGBG 로 dark/light 를 고른다.
 
 export const NO_COLOR = Boolean(process.env.NO_COLOR);
 
+export const THEMES = ['dark', 'light', 'contrast'];
+
 // COLORFGBG 는 "글자;배경" 색 번호다. 배경이 7(밝은 회색) 이나 9~15(밝은 색) 면 밝은 배경으로 본다.
-export function pickTheme(env = process.env) {
-  if (env.AITOP_THEME === 'light' || env.AITOP_THEME === 'dark') return env.AITOP_THEME;
+export function lightBackground(env = process.env) {
   const bg = Number(String(env.COLORFGBG ?? '').split(';').pop());
-  return Number.isInteger(bg) && (bg === 7 || (bg >= 9 && bg <= 15)) ? 'light' : 'dark';
+  return Number.isInteger(bg) && (bg === 7 || (bg >= 9 && bg <= 15));
+}
+
+// contrast 는 검은 배경을 가정하므로 COLORFGBG 를 보지 않는다. 밝은 배경이면 --doctor 가 경고한다 (doctor.mjs themeCheck).
+export function pickTheme(env = process.env) {
+  if (THEMES.includes(env.AITOP_THEME)) return env.AITOP_THEME;
+  return lightBackground(env) ? 'light' : 'dark';
 }
 
 // 정보를 담은 글자색(text, muted, info, 상태색)은 터미널 배경, 선택 행, 대기 행, 배경 띠 어디에서도 4.5:1 이상이다.
@@ -99,14 +107,45 @@ const LIGHT_CB = {
   delBg: '#ffe8d6',
 };
 
+// 검은 배경용 고대비 (#368). 저시력, 밝은 곳, 화면 공유처럼 대비가 더 필요할 때 쓴다.
+// 정보 글자는 검은 배경, 선택 행, 대기 행, 배경 띠 어디에서도 7:1 이상(WCAG AAA), 테두리·장식(line, faint)도 3:1 이상이다.
+// 처음부터 적록 색약 안전 색(Okabe-Ito 계열을 더 밝게)으로 만들어 색약 옵션을 켜도 이 팔레트를 그대로 쓴다.
+// 대기(노랑) ↔ 돈(옅은 파랑), 작업 중·diff 더한 줄(청록·파랑) ↔ 경고·diff 지운 줄(주홍·주황), 예산 주의(자주) ↔ 경고(주홍).
+// 위계 비율(text/muted 1.33, muted/info 1.35)과 색약 ΔE(tool/money, busy/alert 의 protan 16)는 규칙에 여유가 작다. 색을 바꾸면 함께 다시 잰다.
+const CONTRAST = {
+  text: '#ffffff',
+  muted: '#dce0e6',
+  info: '#bcc2cc',
+  faint: '#7a8090',
+  line: '#6b7080',
+  rowSel: '#1c2029',
+  rowFocus: '#1a2540',
+  rowWaiting: '#211e00',
+  bar: '#13161c',
+  brand: '#8fdcff',
+  busy: '#4fe3bb',
+  waiting: '#f5e94a',
+  tool: '#80cfff',
+  team: '#f5b0d8',
+  idle: '#dce0e6',
+  ended: '#bcc2cc',
+  alert: '#ffa488',
+  money: '#dde3ff',
+  addBg: '#0a2a3a',
+  delBg: '#3a1c08',
+  tools: { claude: '#f5ae90', codex: '#6ff0dc', gemini: '#a8c8ff' },
+  chipText: '#000000',
+};
+
 // AITOP_COLOR_BLIND=1 (bin 의 --color-blind, 설정 파일 colorBlind) 이면 배경에 맞는 색약 팔레트를 쓴다.
 // 밝기(light/dark)와 색약 여부는 따로 고른다. 그래야 COLORFGBG 자동 판별을 색약 팔레트에서도 그대로 쓴다.
+// contrast 는 그 자체로 색약 안전하므로 색약 옵션과 함께여도 contrast 하나다.
 export const pickColorBlind = (env = process.env) => env.AITOP_COLOR_BLIND === '1';
-export const paletteName = (theme, colorBlind) => (colorBlind ? `${theme}-cb` : theme);
+export const paletteName = (theme, colorBlind) => (colorBlind && theme !== 'contrast' ? `${theme}-cb` : theme);
 
 export const THEME = pickTheme();
 export const COLOR_BLIND = pickColorBlind();
-export const PALETTES = { dark: DARK, light: LIGHT, 'dark-cb': DARK_CB, 'light-cb': LIGHT_CB };
+export const PALETTES = { dark: DARK, light: LIGHT, contrast: CONTRAST, 'dark-cb': DARK_CB, 'light-cb': LIGHT_CB };
 // Claude Desktop Cowork(#304) 세션은 claude 와 같은 색이다.
 for (const p of Object.values(PALETTES)) p.tools = { ...p.tools, cowork: p.tools.claude };
 export const PALETTE = PALETTES[paletteName(THEME, COLOR_BLIND)];

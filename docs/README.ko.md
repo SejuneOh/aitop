@@ -1017,10 +1017,20 @@ Claude Desktop 의 에이전트 모드(Cowork) 세션도 표에 보인다. TOOL 
 
 - 설치된 버전.
 
-> `aitop --theme light`
+> `aitop --theme contrast`
 
-- `--theme light|dark`: 밝은 배경 / 어두운 배경 색.
-- 없으면 `AITOP_THEME` 환경변수, 설정 파일의 `theme`, 그다음 `COLORFGBG` 로 고르고, 모르면 어두운 배경.
+- `--theme auto|dark|light|contrast`: 색 테마 3가지와 자동 판별.
+
+| 값 | 뜻 |
+|---|---|
+| `dark` | 어두운 배경 (기본) |
+| `light` | 흰 배경 |
+| `contrast` | 검은 배경용 고대비. 정보 글자 대비 7:1 이상, 테두리·장식 3:1 이상, 적록 색약 안전 색 |
+| `auto` | `COLORFGBG` 로 `dark`·`light` 를 고르고, 모르면 `dark`. 값을 주지 않은 것과 같다 |
+
+- 순서: 옵션 > `AITOP_THEME` 환경변수 > 설정 파일의 `theme` > `auto`. 설정 파일의 `theme` 을 이번 실행만 되돌릴 때 `--theme auto` 를 쓴다.
+- aitop 는 화면 바탕을 칠하지 않으므로 `contrast` 는 흰 배경 터미널에서 글자가 안 보인다. `COLORFGBG` 가 밝은 배경이면 `aitop --doctor` 가 경고한다.
+- `contrast` 는 `--color-blind` 와 함께 켜도 같은 팔레트를 쓴다.
 
 > `aitop --color-blind`
 
@@ -1080,7 +1090,7 @@ Claude Desktop 의 에이전트 모드(Cowork) 세션도 표에 보인다. TOOL 
 
 | 키 | 값 | 같은 옵션·환경 변수 |
 |---|---|---|
-| `theme` | `light` · `dark` | `--theme`, `AITOP_THEME` |
+| `theme` | `auto` · `dark` · `light` · `contrast` | `--theme`, `AITOP_THEME` |
 | `colorBlind` | true · false | `--color-blind` · `--no-color-blind`, `AITOP_COLOR_BLIND=1`·`0` |
 | `icons` | `plain` · `ascii` | `AITOP_ICONS` |
 | `bell` | true · false | `--bell` · `--no-bell` |
@@ -1154,6 +1164,7 @@ CLI 기록 형식이 바뀌어 값이 비어 보일 때 쓴다.
 | 예산 주의 | 분홍 | 자주 `#e8a0c8` · `#9a3d76` | `예상 $45` (경고는 `예상 $60!`) |
 
 - 밝기(`--theme`)와는 따로 고르므로 `COLORFGBG` 자동 판별도 그대로 쓴다.
+- 고대비 테마(`--theme contrast`)는 처음부터 색약 안전 색이라, 색약 옵션을 켜도 같은 팔레트를 쓴다.
 - 글자 대비 규칙(배경·선택 행·대기 행·띠 위 4.5:1 이상)은 기본 팔레트와 같다.
 - 청황 색약(3형)용 팔레트는 아직 없다.
 
@@ -1235,7 +1246,7 @@ end)
 
 - Linux·WSL·macOS·Windows 를 지원하고, macOS 는 `ps`·`lsof` 를 2초에 한 번, Windows 는 PowerShell 을 5초에 한 번 부른다.
 - Windows 네이티브는 Windows Terminal 을 권장한다. 아래 세부 참고.
-- 배경색 자동 판별은 `COLORFGBG` 에 기대는데 Windows Terminal 은 이 값을 넣지 않는다. 밝은 배경의 Windows Terminal 에서는 `aitop --theme light` 로 실행한다.
+- 배경색 자동 판별은 `COLORFGBG` 에 기대는데 Windows Terminal 은 이 값을 넣지 않는다. 밝은 배경의 Windows Terminal 에서는 `aitop --theme light` 로 실행한다. 같은 까닭으로 흰 배경에서 `contrast` 를 골라도 `--doctor` 경고가 나오지 않으니, `contrast` 는 검은 배경에서만 쓴다.
 - 세션 파일 형식은 각 CLI 의 내부 형식이라, CLI 업데이트로 바뀌면 `src/sources/` 의 해당 파일을 고쳐야 한다.
 - 컨텍스트 창 크기는 기록에 없어서 모델별 표(`src/pricing.mjs`)로 정한다. 표에 없는 모델은 200k 를 넘으면 1M 으로 가정한다.
 - 같은 폴더에서 codex 를 여러 개 띄우면, 최근에 바뀐 세션 파일부터 순서대로 짝짓는다.
