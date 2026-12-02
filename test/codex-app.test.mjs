@@ -3,7 +3,8 @@
 // procsOf·startOf·filesOf 를 바꿔 끼워 실제 프로세스 없이 돈다.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtempSync, mkdirSync, writeFileSync, utimesSync } from 'node:fs';
+import { mkdtempSync, mkdirSync, writeFileSync, utimesSync, readFileSync, statSync } from 'node:fs';
+import { createHash } from 'node:crypto';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
 import { makeClaudeHome } from './fixture.mjs';
@@ -15,10 +16,11 @@ process.env.CODEX_HOME = join(root, 'codex');
 const { collectCodex, originOf, NO_PROC_LIVE_MS } = await import('../src/sources/codex.mjs');
 const { toJson } = await import('../src/json.mjs');
 const { detail } = await import('../src/ui/detail.mjs');
+const { CACHE_DIR, flushCache } = await import('../src/cache.mjs');
 
 const MIN = 60_000;
 
-function rollout(name, ageMs, meta) {
+function rollout(name, ageMs, meta, extra = []) {
   const d = new Date(Date.now() - ageMs);
   const dir = join(process.env.CODEX_HOME, 'sessions', String(d.getFullYear()), String(d.getMonth() + 1).padStart(2, '0'), String(d.getDate()).padStart(2, '0'));
   mkdirSync(dir, { recursive: true });
@@ -26,6 +28,7 @@ function rollout(name, ageMs, meta) {
   const rows = [
     { type: 'session_meta', payload: { id: name, timestamp: d.toISOString(), cwd: '/work/same', ...meta } },
     { timestamp: d.toISOString(), type: 'event_msg', payload: { type: 'token_count', info: { total_token_usage: { input_tokens: 1000, cached_input_tokens: 0, output_tokens: 50, total_tokens: 1050 }, last_token_usage: { total_tokens: 900 }, model_context_window: 258400 } } },
+    ...extra,
   ];
   writeFileSync(path, rows.map((r) => JSON.stringify(r)).join('\n') + '\n');
   const t = (Date.now() - ageMs) / 1000;
@@ -43,12 +46,29 @@ const paths = {
   // NO_PROC_LIVE_MS 보다 오래 쉬었다.
   stale: rollout('stale', NO_PROC_LIVE_MS + 10 * MIN, APP),
   cli: rollout('cli', 1 * MIN, { source: 'cli', originator: 'codex_cli_rs' }),
+  // 다른 폴더에서 가장 최근에 쓰인 앱 세션. CLI 프로세스가 가져가면 안 된다.
+  solo: rollout('solo', MIN / 2, { ...APP, cwd: '/work/solo' }),
+  // originator·source 를 담기 전 캐시가 남은 앱 세션 (캐시 옮기기).
+  migr: rollout('migr', 1 * MIN, APP),
+  // 첫 줄(session_meta)에 source 가 없는 예전 CLI 기록. 뒤 줄의 "source" 를 읽으면 안 된다.
+  migr2: rollout('migr2', 1 * MIN, {}, [{ type: 'response_item', payload: { source: 'vscode', originator: 'Codex Desktop' } }]),
+  // 서브에이전트 기록의 source 는 객체다.
+  sub: rollout('sub', 1 * MIN, { source: { subagent: { thread_spawn: { parent_thread_id: 'x' } } }, originator: 'codex_cli_rs' }),
 };
 
+// 예전 형식의 캐시: originator·source 칸이 없고 기록 끝까지 읽은 것으로 되어 있다.
+const cacheFile = (path) => join(CACHE_DIR, createHash('sha1').update(`\0${path}`).digest('hex') + '.json');
+mkdirSync(CACHE_DIR, { recursive: true });
+for (const name of ['migr', 'migr2', 'sub']) {
+  const st = statSync(paths[name]);
+  writeFileSync(cacheFile(paths[name]), JSON.stringify({ path: paths[name], ino: st.ino, offset: st.size, pending: [], id: name, cwd: '/work/same', startedAt: Date.now() - MIN }));
+}
+
 const SERVER = { pid: 9001, argv: ['/opt/codex/codex', 'app-server', '--listen', 'stdio://'], cwd: '/' };
-const run = ({ serverAgo = 3 * MIN, filesOf = () => null } = {}) => {
+const run = ({ serverAgo = 3 * MIN, filesOf = () => null, others = [] } = {}) => {
   const since = Date.now() - serverAgo;
-  const rows = collectCodex({ showEnded: true, canList: () => true, procsOf: () => [SERVER], startOf: (pid) => (pid === SERVER.pid ? since : null), filesOf });
+  const starts = new Map([[SERVER.pid, since], ...others.map((p) => [p.pid, Date.now() - p.ago])]);
+  const rows = collectCodex({ showEnded: true, canList: () => true, procsOf: () => [SERVER, ...others], startOf: (pid) => starts.get(pid) ?? null, filesOf });
   return Object.fromEntries(rows.map((r) => [r.id, r]));
 };
 
@@ -123,4 +143,45 @@ test('--json 과 상세 패널에 출처(origin·originator)가 보인다', () =
   assert.match(text(r.app1), /interactive · 앱 \(Codex Desktop\)/);
   assert.match(text(r.ide), /interactive · IDE · pid 9001/);
   assert.match(text(r.cli), /interactive · CLI/);
+});
+
+test('isCodexAppServer 는 하위 명령 자리만 본다 (옵션 값·-- 뒤 지시 글은 아니다)', () => {
+  assert.equal(isCodexAppServer(['codex', '-c', 'model=x', 'app-server']), true);
+  assert.equal(isCodexAppServer(['codex', '--', 'app-server']), false);
+  assert.equal(isCodexAppServer(['codex', 'exec', 'app-server']), false);
+  assert.equal(isCodexAppServer(['codex', '-c', 'app-server']), false);
+});
+
+test('CLI 프로세스(작업 폴더 짝짓기)는 같은 폴더의 앱 세션을 가져가지 않고 첫 입력 전 줄로 남는다', () => {
+  const CLI = { pid: 9002, argv: ['/usr/bin/codex'], cwd: '/work/solo', ago: 90_000 };
+  const r = run({ others: [CLI] });
+  assert.equal(r.solo.live, true);
+  assert.equal(r.solo.pid, SERVER.pid);
+  assert.ok(r['pid-9002'], '첫 입력 전 줄');
+});
+
+test('작업 폴더를 모르는 CLI 프로세스(Windows, 시작 시각 짝짓기)도 앱·IDE 세션을 가져가지 않는다', () => {
+  const CLI = { pid: 9003, argv: ['/usr/bin/codex'], cwd: null, cwdUnknown: true, ago: 90_000 };
+  const r = run({ others: [CLI] });
+  for (const id of ['solo', 'app1', 'app2', 'ide']) assert.notEqual(r[id].pid, CLI.pid, id);
+  assert.equal(r.solo.pid, SERVER.pid);
+});
+
+test('app-server 의 열린 파일 목록을 얻었는데 rollout 이 없으면 수정 시각으로 짐작하지 않는다', () => {
+  const r = run({ filesOf: (pid) => (pid === SERVER.pid ? ['/dev/null'] : null) });
+  for (const id of ['app1', 'app2', 'ide', 'solo']) assert.equal(r[id].live, false, id);
+});
+
+test('originator 가 없는 예전 캐시는 첫 줄에서 채우고 캐시에 다시 쓴다', () => {
+  const r = run();
+  assert.equal(r.migr.origin, 'app');
+  assert.equal(r.migr.originator, 'Codex Desktop');
+  // 첫 줄에 source 가 없으면 뒤 줄의 값을 쓰지 않는다.
+  assert.equal(r.migr2.origin, 'cli');
+  assert.equal(r.migr2.originator, null);
+  flushCache();
+  const saved = JSON.parse(readFileSync(cacheFile(paths.migr), 'utf8'));
+  assert.equal(saved.originator, 'Codex Desktop');
+  assert.equal(saved.source, 'vscode');
+  assert.equal(JSON.parse(readFileSync(cacheFile(paths.sub), 'utf8')).source, 'subagent');
 });

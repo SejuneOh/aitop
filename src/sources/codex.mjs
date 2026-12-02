@@ -109,7 +109,24 @@ const headStr = (key, text) => {
   }
 };
 
-// session_meta 첫 줄은 지침 글 때문에 길 수 있어 JSON 전체 대신 앞부분의 cwd·originator·source 만 찾는다.
+// 첫 줄(session_meta)에서만 originator·source 를 읽는다. 다 들어왔으면 JSON 으로 읽고,
+// HEAD_BYTES 를 넘는 긴 줄은 잘린 첫 줄 글에서 찾는다.
+function firstLineMeta(text) {
+  const nl = text.indexOf('\n');
+  const line = nl >= 0 ? text.slice(0, nl) : text;
+  if (nl >= 0) {
+    try {
+      const x = JSON.parse(line);
+      if (x?.type !== 'session_meta') return { originator: null, source: null };
+      const p = x.payload ?? {};
+      return { originator: typeof p.originator === 'string' ? p.originator : null, source: sourceName(p.source) };
+    } catch {}
+  }
+  if (!line.includes('"session_meta"')) return { originator: null, source: null };
+  return { originator: headStr('originator', line), source: headStr('source', line) ?? (/"source":\{"subagent"/.test(line) ? 'subagent' : null) };
+}
+
+// session_meta 첫 줄은 지침 글 때문에 길 수 있어 앞부분만 읽는다. cwd 는 예전처럼 앞부분 어디서든(turn_context 포함) 찾는다.
 function headMeta(path) {
   if (cwdByPath.has(path)) return cwdByPath.get(path);
   const meta = { cwd: null, originator: null, source: null };
@@ -119,8 +136,7 @@ function headMeta(path) {
       headBuf ??= Buffer.alloc(HEAD_BYTES);
       const text = headBuf.toString('utf8', 0, readSync(fd, headBuf, 0, HEAD_BYTES, 0));
       meta.cwd = headStr('cwd', text);
-      meta.originator = headStr('originator', text);
-      meta.source = headStr('source', text) ?? (/"source":\{"subagent"/.test(text) ? 'subagent' : null);
+      Object.assign(meta, firstLineMeta(text));
     } finally {
       closeSync(fd);
     }
@@ -196,7 +212,8 @@ function latestFor(dirs, cwd, since, taken) {
       } catch {
         continue;
       }
-      if (m >= since && (!best || m > best.mtime) && headCwd(p) === cwd) best = { path: p, mtime: m };
+      // CLI 프로세스에는 CLI 세션만 준다. 앱·IDE 세션은 app-server 의 것이다 (#306).
+      if (m >= since && (!best || m > best.mtime) && headCwd(p) === cwd && originOf(headMeta(p)) === 'cli') best = { path: p, mtime: m };
     }
   }
   for (const p of cwdByPath.keys()) if (!listed.has(p)) cwdByPath.delete(p);
@@ -261,11 +278,13 @@ function newState(path) {
     st.tail.offset = c.offset;
     for (const k of SAVED) if (k in c) st[k] = c[k];
     st.pending = new Map(c.pending ?? []);
-    // originator·source 를 담기 전의 캐시는 session_meta 를 다시 읽지 않으므로 기록 앞부분에서 채운다 (#306).
+    // originator·source 를 담기 전의 캐시는 session_meta 를 다시 읽지 않으므로 기록 첫 줄에서 채운다 (#306).
+    // 채운 값을 캐시에 다시 써서 다음 실행부터는 앞부분을 다시 읽지 않는다.
     if (!('originator' in c)) {
       const m = headMeta(path);
       st.originator = m.originator;
       st.source = m.source;
+      markDirty(path, () => snapshot(st));
     }
   }
   return st;
@@ -475,10 +494,11 @@ export function collectCodex({ showEnded, budget, filesOf = openFiles, startOf =
   const servers = [];
   for (const p of procs) {
     if (isCodexAppServer(p.argv ?? [])) {
-      let held = 0;
-      for (const f of filesOf(p.pid) ?? []) if (isRollout(f) && !liveByPath.has(f) && claim(f, p.pid)) held++;
-      // 열린 파일을 모르거나(Linux 밖, 권한 없음) 하나도 없으면 아래에서 수정 시각으로 짐작한다.
-      if (!held) servers.push(p);
+      const opened = filesOf(p.pid);
+      // 열린 파일을 모르면(Linux 밖, 권한 없음) 아래에서 수정 시각으로 짐작한다. 목록을 얻었으면 그대로 믿는다:
+      // rollout 이 하나도 없으면 불러 둔 세션이 없는 것이다.
+      if (opened == null) servers.push(p);
+      else for (const f of opened) if (isRollout(f) && !liveByPath.has(f)) claim(f, p.pid);
       continue;
     }
     const opened = filesOf(p.pid)?.find((f) => isRollout(f) && !liveByPath.has(f));
@@ -493,8 +513,10 @@ export function collectCodex({ showEnded, budget, filesOf = openFiles, startOf =
     if (p.cwdUnknown) anyCwd.push(p.pid);
     else slots.set(p.cwd, [...(slots.get(p.cwd) ?? []), p.pid]);
   }
+  // CLI 프로세스(작업 폴더·시작 시각 짝짓기)에는 CLI 세션만 준다. 앱·IDE 세션은 app-server 의 것이다 (#306).
+  const cliOnly = (f) => originOf(states.get(f.path) ?? {}) === 'cli';
   for (const f of files) {
-    if (liveByPath.has(f.path) || isZst(f.path)) continue;
+    if (liveByPath.has(f.path) || isZst(f.path) || !cliOnly(f)) continue;
     const free = slots.get(states.get(f.path).cwd);
     const i = free?.findIndex((pid) => {
       const since = startOf(pid);
@@ -504,7 +526,7 @@ export function collectCodex({ showEnded, budget, filesOf = openFiles, startOf =
   }
   // 작업 폴더를 모르는 프로세스(Windows)는 폴더와 상관없이 시작 시각으로만 짝짓는다 (pairByStart).
   if (anyCwd.length) {
-    const free = files.filter((f) => !liveByPath.has(f.path) && !isZst(f.path));
+    const free = files.filter((f) => !liveByPath.has(f.path) && !isZst(f.path) && cliOnly(f));
     for (const [path, pid] of pairByStart(anyCwd, free, (p) => states.get(p)?.startedAt, startOf)) liveByPath.set(path, pid);
   }
 
@@ -517,7 +539,7 @@ export function collectCodex({ showEnded, budget, filesOf = openFiles, startOf =
     }
   }
 
-  // 열린 파일로 짝짓지 못한 app-server 가 살아 있으면, 짝 없는 앱·IDE 세션(origin 이 cli 가 아닌 것) 가운데
+  // 열린 파일을 모르는 app-server 가 살아 있으면, 짝 없는 앱·IDE 세션(origin 이 cli 가 아닌 것) 가운데
   // 그 프로세스가 뜬 뒤에 쓰였고 NO_PROC_LIVE_MS 안에 바뀐 것을 실행 중으로 본다 (pid 는 그 프로세스).
   // 어느 세션을 불러 두었는지 남는 파일이 없어(종료도 기록하지 않는다) 수정 시각으로 짐작한다.
   if (servers.length) {
