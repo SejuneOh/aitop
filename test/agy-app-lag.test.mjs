@@ -70,6 +70,9 @@ const total = (out) => out.days.flatMap((d) => Object.values(d)).reduce((a, x) =
 const slotSum = (out) => out.slots.flatMap((s) => Object.values(s)).reduce((a, x) => a + (x.cost ?? 0) + (x.n ?? 0), 0);
 // 시간 한도가 이미 끝난 갱신 (실시간 화면에서 다른 장부가 시간을 다 쓴 경우). 바이트 한도는 넉넉하다.
 const tight = () => createBudget(24 * 1024 * 1024, 0);
+// 시간 한도가 1분 전에 끝난 갱신. WSL 에서는 시계가 가끔 뒤로 맞춰져 '지금 끝난' 한도가 잠깐 남은 것으로 보일 수 있어,
+// 한 갱신의 상한을 세는 테스트는 이것을 쓴다.
+const past = () => ({ ...tight(), deadline: Date.now() - 60_000 });
 
 test('확인 시각을 흩는 값은 경로로 정해지고 0~0.9*TTL 에 고루 퍼진다', () => {
   const j = ids.map((id) => ttlJitter(join(app, 'conversations', `${id}.db`)));
@@ -258,14 +261,14 @@ test(`장부: 처음 보는 앱 기록 ${N}개도 시간 한도가 끝난 갱신
   const want = colds.reduce((a, _, i) => a + 1000 + i, 0) + already;
   ledgerTest.reset();
   // 첫 갱신은 목록을 만들며 처음 보는 이름마다 한 번 stat 한다. 그 뒤 갱신부터 센다.
-  let b = tight();
+  let b = past();
   collectAgyLedger({ budget: b });
   assert.equal(b.exhausted, true);
   const done = () => colds.filter((id) => ledgerTest.book(conv(id))?.complete).length;
   let ticks = 0;
   let out;
   while (done() < N && ticks < 3 * N) {
-    b = tight();
+    b = past();
     const before = ledgerTest.updates();
     const { value, calls: c } = count(() => collectAgyLedger({ budget: b }));
     out = value;
@@ -284,4 +287,26 @@ test(`장부: 처음 보는 앱 기록 ${N}개도 시간 한도가 끝난 갱신
   assert.equal(total(out), want);
   assert.equal(out.pending, 0);
   for (const id of colds) rmSync(conv(id));
+});
+
+test(`장부: 처음 보는 앱 기록 이름 ${N}개도 시간 한도가 끝난 목록 1회에는 몇 개만 stat 하고, 이어 가면 모두 목록에 든다 (#356)`, { skip: noSqlite }, () => {
+  ledgerTest.reset();
+  // 앞 테스트가 더한 기록까지 모두.
+  const want = [...collectAgyLedger({ budget: createBudget() }).paths].sort();
+  assert.ok(want.length >= N);
+  ledgerTest.reset();
+  const dbStats = (c) => c.filter((x) => x.name === 'statSync' && x.path.endsWith('.db')).length;
+  let ticks = 0;
+  let out;
+  do {
+    const b = past();
+    const { value, calls: c } = count(() => collectAgyLedger({ budget: b }));
+    out = value;
+    ticks++;
+    // 처음 보는 이름 16개(목록 stat 과 새 장부의 캐시 확인), 옛 기록 돌려 보기 4개, 장부 확인 8개(각 stat 두어 번), 여유.
+    assert.ok(dbStats(c) <= 16 * 2 + 4 + 8 * 2 + 4, `갱신 ${ticks}: 앱 폴더 .db stat ${dbStats(c)}회`);
+    if (out.paths.length < want.length) assert.equal(b.exhausted, true, '목록이 덜 끝났으면 읽기 한도 바닥으로 알린다');
+  } while (out.paths.length < want.length && ticks < want.length);
+  assert.ok(ticks > 1, '한 번에 모두 stat 하지 않았다');
+  assert.deepEqual([...out.paths].sort(), want, `${ticks}번 갱신 뒤 모든 기록이 목록에 든다`);
 });

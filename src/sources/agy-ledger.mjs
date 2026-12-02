@@ -17,6 +17,8 @@ const LIST_TTL_MS = 30_000;
 // 한 번 갱신에서 TTL 이 끝난 앱 기록을 시간 한도와 상관없이 다시 확인하는 최소 개수 (#326).
 // 다른 장부가 시간을 다 써도 확인이 조금씩은 앞으로 가게 한다.
 const MIN_APP_CHECKS = 4;
+// 한 번 갱신에서 처음 보는 앱 기록 이름을 시간 한도와 상관없이 stat 하는 최소 개수 (#356). 목록이 조금씩은 앞으로 가게 한다.
+const MIN_LIST_STATS = 16;
 // 그 가운데 쓰는 중이라 앞당겨 보는 기록의 최대 수. 나머지 몫은 오래 확인하지 않은 순서라 -wal 이 많아도 굶는 기록이 없다.
 const BUSY_FIRST = 2;
 
@@ -181,6 +183,8 @@ function recentFiles(days = DAYS, roots = agyRoots(), budget) {
   const wals = new Set();
   // 지난 값으로 판정해 두고 시간이 남으면 다시 stat 할 앱 기록.
   const later = [];
+  // 시간 한도가 있을 때 처음 보는 앱 기록 이름. 한도 안에서만 stat 하고 나머지는 다음 갱신으로 미룬다 (#356).
+  const unknown = [];
   const look = (p) => {
     try {
       const st = statSync(p);
@@ -211,7 +215,8 @@ function recentFiles(days = DAYS, roots = agyRoots(), budget) {
       const book = app ? books.get(p)?.mtime : undefined;
       const prev = app ? appMtimes.get(p) : undefined;
       let m = null;
-      if (!app || exact || wals.has(p) || (book == null && prev == null) || (book != null && book < cutoff)) m = look(p);
+      if (app && !exact && !wals.has(p) && book == null && prev == null) unknown.push(p);
+      else if (!app || exact || wals.has(p) || (book == null && prev == null) || (book != null && book < cutoff)) m = look(p);
       else if (book != null) {
         m = book;
         known.set(p, { mtime: book, at: Date.now() });
@@ -224,6 +229,24 @@ function recentFiles(days = DAYS, roots = agyRoots(), budget) {
   }
   // 다시 stat 하지 못한 옛 기록은 지난 값, 다시 stat 한 기록은 그 결과로 정한다 (사라졌으면 뺀다).
   const restat = new Map();
+  // 처음 보는 앱 기록 이름은 갱신 시간 한도 안에서만 stat 한다 (적어도 MIN_LIST_STATS 개).
+  // WSL 의 /mnt/c 앱 폴더에는 이름이 수천 개라, 첫 목록에서 모두 stat 하면 첫 화면이 10초 넘게 늦었다 (#356).
+  // 미룬 이름은 아직 모르는 기록으로 둔다 (최근 기록 목록에 넣지 않고, 수정 시각도 남기지 않는다). 목록이 덜 끝났으니
+  // 읽기 한도 바닥(exhausted)으로 알리고 다음 갱신에 목록을 다시 만든다. stat 한 이름은 다음 목록부터 아는 이름이라
+  // 남은 이름이 차례로 줄어 굶는 이름이 없다.
+  let deferred = 0;
+  if (unknown.length) {
+    const deadline = budget?.deadline ?? Infinity;
+    for (let i = 0; i < unknown.length; i++) {
+      if (i >= MIN_LIST_STATS && Date.now() >= deadline) {
+        deferred = unknown.length - i;
+        for (const p of unknown.slice(i)) restat.set(p, null);
+        break;
+      }
+      restat.set(unknown[i], look(unknown[i]));
+    }
+    if (deferred && budget) budget.exhausted = true;
+  }
   if (later.length) {
     later.sort((x, y) => known.get(x).at - known.get(y).at || (x < y ? -1 : x > y ? 1 : 0));
     const deadline = budget?.deadline ?? Infinity;
@@ -241,7 +264,8 @@ function recentFiles(days = DAYS, roots = agyRoots(), budget) {
   }
   appMtimes = new Map([...known].filter(([p]) => inApp(p)));
   appWals = wals;
-  listed = { at: Date.now(), files, days };
+  // 미룬 이름이 있으면 다음 갱신에 목록을 다시 만든다 (LIST_TTL_MS 를 기다리지 않는다).
+  listed = { at: deferred ? 0 : Date.now(), files, days };
   return files;
 }
 
