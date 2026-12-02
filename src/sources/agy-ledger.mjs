@@ -69,6 +69,7 @@ export class AgyBook {
   }
 
   update(budget) {
+    updates++;
     // 서명을 본 stat 하나를 크기·수정 시각에도 나눠 쓴다 (따로 stat 하지 않는다, #326).
     const s = sigStat(this.path);
     const sig = s?.sig ?? null;
@@ -182,8 +183,10 @@ function recentFiles(days = DAYS, roots = agyRoots(), budget) {
   const later = [];
   const look = (p) => {
     try {
-      const m = statSync(p).mtimeMs;
-      known.set(p, { mtime: m, at: Date.now() });
+      const st = statSync(p);
+      const m = st.mtimeMs;
+      // 크기도 남긴다. 아직 한 번도 확인하지 못한 앱 기록의 '집계 중' 진행률에 쓴다 (collectAgyLedger).
+      known.set(p, { mtime: m, at: Date.now(), size: st.size });
       return m;
     } catch {
       return null;
@@ -283,6 +286,30 @@ function recheckApps(files, budget) {
   return done;
 }
 
+// 확인(stat·헤더 읽기)이 아직 끝나지 않은(checkedAt 이 없는) 앱 기록을 확인한다. 확인한 기록의 경로를 돌려준다.
+// WSL 의 /mnt/c 앱 폴더에 7일 안의 기록이 수천 개 있으면, 이것들을 갱신마다 모두 sigStat 하느라 화면이 20초씩 멈추고 q 도
+// 듣지 못했다. 그래서 갱신 한도의 시간(deadline)이 있으면 recheckApps 처럼 마지막으로 시도한 지 오래된 것부터 보고,
+// 시간이 지나면 멈춘다 (적어도 MIN_APP_CHECKS 개는 본다). 못 본 기록은 지난 값(크기·합계·5분 칸)을 쓰고 다음 갱신에 앞쪽에 선다.
+// 시간 한도가 없으면(--once·--json·리포트) 모두 본다.
+function checkApps(files, checked, budget) {
+  const wait = files.filter((p) => inApp(p) && !checked.has(p) && books.get(p).checkedAt == null);
+  wait.sort((x, y) => (books.get(x).triedAt ?? 0) - (books.get(y).triedAt ?? 0) || (x < y ? -1 : x > y ? 1 : 0));
+  const deadline = budget?.deadline ?? Infinity;
+  const done = new Set();
+  for (const p of wait) {
+    if (done.size >= MIN_APP_CHECKS && Date.now() >= deadline) break;
+    const b = books.get(p);
+    const prev = b.checkedAt;
+    b.triedAt = ++tries;
+    b.update(budget);
+    settle(b, p, prev);
+    done.add(p);
+  }
+  return done;
+}
+// 앱 기록을 확인한 차례 (dueApps 가 오래 시도하지 않은 것부터 고를 때 쓴다).
+let tries = 0;
+
 // 대화마다 날짜별 합계(days)와 5분 칸(slots), 처음 읽기가 덜 끝난 기록의 크기(pending)·전체 크기(size),
 // 기록마다 마지막 갱신이 실패했으면 빠졌을 수 있는 첫날(stale, 아니면 null).
 // node:sqlite 를 못 쓰는 Node 에서는 비어 있다 (agy 는 프로세스만 보인다).
@@ -294,19 +321,21 @@ export function collectAgyLedger({ budget, days = DAYS } = {}) {
   for (const p of books.keys()) if (!keep.has(p)) books.delete(p);
   for (const p of files) if (!books.has(p)) books.set(p, new AgyBook(p));
   const checked = recheckApps(files, budget);
+  // CLI 폴더의 기록은 예전처럼 갱신마다 모두 본다 (읽기 한도에 걸리면 update 가 stat 뒤에 멈춘다).
+  for (const p of files) if (!inApp(p) && !checked.has(p)) books.get(p).update(budget);
+  // 앱 폴더(/mnt/c 일 수 있음)의 기록은 지금 서명까지 다 읽었거나(sig), 실패로 멈춰 둔 서명(failSig)이면
+  // TTL 안에서는 다시 stat·열기를 하지 않고 지난 값을 쓴다. 읽기 한도에 걸려 덜 읽었으면 다음 갱신에 이어 읽는다 (checkApps).
+  // TTL 이 끝났어도 이번 갱신의 확인(recheckApps)에 들지 못했으면 지난 값을 쓰고 다음 갱신에 확인한다 (#326).
+  // 이미 다 읽은 기록의 확인이 밀린 것이라 읽기 한도 바닥(exhausted)으로 치지 않는다 ('집계 중' 진행 줄이 뜨지 않는다).
+  const tried = checkApps(files, checked, budget);
   for (const p of files) {
     const b = books.get(p);
-    // 앱 폴더(/mnt/c 일 수 있음)의 기록은 지금 서명까지 다 읽었거나(sig), 실패로 멈춰 둔 서명(failSig)이면
-    // TTL 안에서는 다시 stat·열기를 하지 않고 지난 값을 쓴다. 읽기 한도에 걸려 덜 읽었으면 다음 갱신에 바로 이어 읽는다.
-    // TTL 이 끝났어도 이번 갱신의 확인(recheckApps)에 들지 못했으면 지난 값을 쓰고 다음 갱신에 확인한다 (#326).
-    // 이미 다 읽은 기록의 확인이 밀린 것이라 읽기 한도 바닥(exhausted)으로 치지 않는다 ('집계 중' 진행 줄이 뜨지 않는다).
-    const app = inApp(p);
-    if (!checked.has(p) && !(app && b.checkedAt != null)) {
-      const prev = b.checkedAt;
-      b.update(budget);
-      if (app) settle(b, p, prev);
+    if (inApp(p) && !checked.has(p) && !tried.has(p) && b.checkedAt == null && (!b.complete || b.checkedAt === null)) {
+      // 이번 갱신에 확인하지 못한 앱 기록. 덜 읽었거나 지난 확인이 끝나지 않았으면 읽기 한도 바닥으로 알려
+      // '집계 중' 진행 줄과 빠른 다음 갱신이 이어지게 한다.
+      budget.exhausted = true;
     }
-    const size = b.lastSize ?? 0;
+    const size = b.lastSize ?? appMtimes.get(p)?.size ?? 0;
     out.size += size;
     if (!b.complete) out.pending += size;
     // 실패한 기록은 빠졌을 수 있는 첫날, 아니면 null.
@@ -320,9 +349,12 @@ export function collectAgyLedger({ budget, days = DAYS } = {}) {
 
 // 테스트용: 기록을 연 횟수.
 let opens = 0;
+// 테스트용: 장부 확인(sigStat) 횟수.
+let updates = 0;
 export const _test = {
   reset: () => ((listed = { at: 0, files: [], days: 0 }), (appMtimes = new Map()), (appWals = new Set()), books.clear()),
   opens: () => opens,
+  updates: () => updates,
   // 기록 하나의 장부 (확인 시각 checkedAt 등을 보거나 바꾼다).
   book: (p) => books.get(p),
   // 앱 폴더 기록의 TTL 이 지난 것을 흉내 낸다.

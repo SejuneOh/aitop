@@ -245,3 +245,43 @@ test('장부: 쓰는 중인(-wal 이 있는) 기록이 많아도 앞당기는 �
   assert.ok(ticks <= 6, `-wal 없는 기록을 ${ticks}번째 갱신에 확인했다`);
   for (const p of busy) rmSync(`${p}-wal`);
 });
+
+test(`장부: 처음 보는 앱 기록 ${N}개도 시간 한도가 끝난 갱신 1회에는 몇 개만 확인하고, 이어 가면 모두 읽는다 (WSL /mnt/c 멈춤)`, { skip: noSqlite }, () => {
+  // 앞 테스트가 바꾼 기록까지 포함한 지금 합계.
+  ledgerTest.reset();
+  const already = total(collectAgyLedger({ budget: createBudget() }));
+  // 캐시가 없는 새 기록 N개 (aitop 을 막 켰을 때 아직 끝까지 읽지 못한 기록들).
+  const colds = Array.from({ length: N }, (_, i) => `cold-${String(i).padStart(4, '0')}`);
+  colds.forEach((id, i) => fx.makeConversation(app, id, [{ input: 1000 + i, output: 0 }]));
+  colds.forEach(pin);
+  const conv = (id) => join(app, 'conversations', `${id}.db`);
+  const want = colds.reduce((a, _, i) => a + 1000 + i, 0) + already;
+  ledgerTest.reset();
+  // 첫 갱신은 목록을 만들며 처음 보는 이름마다 한 번 stat 한다. 그 뒤 갱신부터 센다.
+  let b = tight();
+  collectAgyLedger({ budget: b });
+  assert.equal(b.exhausted, true);
+  const done = () => colds.filter((id) => ledgerTest.book(conv(id))?.complete).length;
+  let ticks = 0;
+  let out;
+  while (done() < N && ticks < 3 * N) {
+    b = tight();
+    const before = ledgerTest.updates();
+    const { value, calls: c } = count(() => collectAgyLedger({ budget: b }));
+    out = value;
+    ticks++;
+    const checks = ledgerTest.updates() - before;
+    // TTL 확인(recheckApps) 몫 4개와 처음 확인 몫 4개.
+    assert.ok(checks <= 4 + 4, `갱신 ${ticks}: 장부 확인 ${checks}회`);
+    assert.ok(c.length <= 80, `갱신 ${ticks}: 앱 폴더 조회 ${c.length}회`);
+    if (done() < N) {
+      assert.equal(b.exhausted, true, '덜 읽은 기록이 남으면 읽기 한도 바닥으로 알린다');
+      assert.ok(out.pending > 0, "'집계 중' 진행 줄이 남는다");
+    }
+  }
+  assert.equal(done(), N, `${ticks}번 갱신 뒤 모든 기록을 읽었다`);
+  out = collectAgyLedger({ budget: createBudget() });
+  assert.equal(total(out), want);
+  assert.equal(out.pending, 0);
+  for (const id of colds) rmSync(conv(id));
+});
