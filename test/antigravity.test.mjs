@@ -844,3 +844,20 @@ test('swarm: 조정자 줄이 최근 500줄 밖으로 밀려도 id 로 따로 �
   assert.equal(out[0].tokens.subCount, 2);
   assert.equal(out[0].tokens.total, 103);
 });
+
+test('swarm: 조정자가 이틀 전에 바뀌었어도 워커가 방금 바뀌었으면 묶음째 보인다 (#353)', { skip: noSqlite }, () => {
+  const now = Date.now();
+  // 조정자가 500줄 밖이라 따로 읽는 경우와, 목록 안에 있는 경우를 함께 본다.
+  const pad = Array.from({ length: 500 }, (_, i) => ({ id: `pad-${i}`, modified: ts(now - 2 * 86400_000 + 60_000 + i), ws: ['file:///work/pad'] }));
+  for (const extra of [pad, []]) {
+    const swarm = [
+      { id: 'swr-coord', title: '오래된 조정자', modified: ts(now - 2 * 86400_000), tokens: 100, group: 'swr-coord' },
+      { id: 'swr-fix-1', modified: ts(now - 5000), agent: 'fix-1', tokens: 1, group: 'swr-coord' },
+    ];
+    for (const r of swarm) makeConversation(r.id, [{ input: r.tokens, output: 0 }]);
+    makeSummaries([...swarm.map(({ tokens, ...r }) => ({ ws: ['file:///work/swarm'], ...r })), ...extra]);
+    const out = swarmTops();
+    assert.deepEqual(out.map((s) => s.id), ['swr-coord']);
+    assert.equal(out[0].tokens.subCount, 1);
+  }
+});

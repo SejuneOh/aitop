@@ -631,6 +631,7 @@ function readSummaries(root = AGY_ROOT, source = 'cli') {
     // 목록 안 워커의 group_id 가 가리키는 조정자 줄이 500줄 밖으로 밀렸으면 그 줄만 id 로 따로 읽는다 (#353).
     // 읽지 않으면 워커가 묶이지 않고 최상위로 흩어진다. 읽는 수는 MISSING_COORD_LIMIT 개로 막는다.
     // 더한 줄은 목록 안의 어느 줄보다 오래됐으므로 뒤에 붙여 최근 순서를 지킨다.
+    // 목록이 최근 순이라, 상한에 걸리면 가장 최근 줄이 가리키는 조정자부터 남는다.
     if (cols.has('group_id')) {
       const have = new Set(raw.map((r) => r.id));
       const missing = [...new Set(raw.filter((r) => !r.parent && r.grp && !have.has(r.grp)).map((r) => r.grp))].slice(0, MISSING_COORD_LIMIT);
@@ -971,7 +972,10 @@ export function collectAgy({ showEnded, budget, roots = agyRoots() }) {
   const out = [];
   // 살아 있는 대화부터 읽어 읽기 한도가 오래된 기록에 먼저 쓰이지 않게 한다.
   // 부모가 목록에 없는 서브에이전트(목록 상한 밖)는 혼자 최상위로 본다.
-  const tops = rows.filter((r) => rootOf(r.id, byId) === r.id && (live.has(r.id) || (showEnded && Date.now() - (r.updatedAt ?? 0) < RECENT_MS)));
+  // 최근에 바뀌었는지는 묶음 전체(대표와 그 아래 서브에이전트·워커) 가운데 가장 늦은 시각으로 본다 (#353).
+  // 오래된 조정자 아래 워커가 방금 바뀌었으면 묶음째 보인다 (조정자 시각만 보면 묶음 전체가 숨는다).
+  const latestOf = (r) => Math.max(r.updatedAt ?? 0, ...(children.get(r.id) ?? []).map((c) => c.updatedAt ?? 0));
+  const tops = rows.filter((r) => rootOf(r.id, byId) === r.id && (live.has(r.id) || (showEnded && Date.now() - latestOf(r) < RECENT_MS)));
   tops.sort((a, b) => Number(live.has(b.id)) - Number(live.has(a.id)));
   for (const r of tops) {
     const isLive = live.has(r.id);
