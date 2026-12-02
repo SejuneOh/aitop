@@ -99,7 +99,8 @@ const HELP_KO = `{logo} aitop - 터미널에서 Claude Code · Codex · Antigrav
   aitop --show-requests  응답 대기 요청 전체를 상세 패널·--json 에 보인다 (AITOP_SHOW_REQUESTS=1). 비밀값 가림은 최선일 뿐이라 명령 속 비밀값이 보일 수 있다
   aitop --budget-day <달러>  하루 예산. 헤더에 오늘 $12.30/$50 처럼 보이고, 오늘 끝 예상 비용(오늘 + 최근 속도 × 자정까지, 늘 API 환산)이
                    80% 를 넘으면 '예상 $45', 100% 를 넘으면 '예상 $60!' 로 알린다 (AITOP_BUDGET_DAY, 설정 파일 budgetDay)
-  aitop --theme light|dark  밝은 배경 / 어두운 배경 색 (없으면 COLORFGBG 로 고른다)
+  aitop --theme auto|dark|light|contrast  색 테마. dark 어두운 배경, light 흰 배경, contrast 검은 배경용 고대비(글자 대비 7:1 이상, 색약 안전 포함)
+                   auto(기본)는 COLORFGBG 로 dark·light 를 고른다 (AITOP_THEME, 설정 파일 theme). contrast 는 흰 배경에서 글자가 안 보인다
   aitop --color-blind  적록 색약용 색. 응답 대기·돈·경고·diff 를 노랑·파랑 계열로 가른다 (AITOP_COLOR_BLIND=1, 설정 파일 colorBlind). --theme 과 함께 쓴다
   aitop --lang ko|en  화면·--help·--doctor·오류 문구의 언어 (AITOP_LANG, 설정 파일 lang, 없으면 LC_ALL·LC_MESSAGES·LANG 이 ko 로 시작할 때 한국어)
   aitop --no-bell · --no-all · --no-show-requests · --no-notify · --no-on-waiting · --no-budget-day · --no-debug · --no-color-blind · --no-remote  설정 파일에서 켠 값을 이번 실행만 끈다
@@ -172,7 +173,8 @@ const HELP_EN = `{logo} aitop - watch Claude Code, Codex, Antigravity and Gemini
   aitop --show-requests  show full waiting requests in the detail panel and --json (AITOP_SHOW_REQUESTS=1). Secret masking is best effort, so secrets in commands may show
   aitop --budget-day <usd>  daily budget. The header shows today $12.30/$50, and it warns when the projected end-of-day cost (today + recent rate until midnight, always API cost)
                    passes 80%, and in the warning color with ! past 100% (AITOP_BUDGET_DAY, config budgetDay)
-  aitop --theme light|dark  colors for a light or dark background (picked from COLORFGBG if not set)
+  aitop --theme auto|dark|light|contrast  color theme. dark for a dark background, light for a white one, contrast is high contrast for a black background
+                   (text at 7:1 or more, color blind safe). auto (default) picks dark or light from COLORFGBG (AITOP_THEME, config theme). contrast is unreadable on a white background
   aitop --color-blind  red-green color blind palette. Waiting, money, warnings and diffs use yellow and blue (AITOP_COLOR_BLIND=1, config colorBlind). Works with --theme
   aitop --lang ko|en  language for the screen, --help, --doctor and error messages (AITOP_LANG, config lang, else Korean when LC_ALL, LC_MESSAGES or LANG starts with ko)
   aitop --no-bell · --no-all · --no-show-requests · --no-notify · --no-on-waiting · --no-budget-day · --no-debug · --no-color-blind · --no-remote  turn off a config file setting for this run
@@ -250,9 +252,9 @@ export const STRINGS = {
 
     'cli.unknown': '알 수 없는 옵션 {opts}',
     'cli.didYouMean': '(혹시 {opt}?)',
-    'cli.themeValues': '(light 또는 dark)',
+    'cli.themeValues': '(auto, dark, light, contrast 중 하나)',
     'cli.seeHelp': '전체 옵션은 aitop --help',
-    'cli.themeMissing': '--theme 값이 없습니다 (light 또는 dark)',
+    'cli.themeMissing': '--theme 값이 없습니다 (auto, dark, light, contrast 중 하나)',
     'cli.unhandled': '처리되지 않은 오류로 끝냅니다 ({why})',
     'cli.logOff': '디버그 로그를 열 수 없어 끕니다 ({path})',
     'cli.notifyLiveOnly': '--notify, --on-waiting 은 실시간 화면에서만 동작한다 (--once·--json·--doctor·파이프 출력에서는 무시)',
@@ -367,6 +369,7 @@ export const STRINGS = {
     'cfg.notMine': '파일 소유자가 현재 사용자가 아님',
     'cfg.shared': '그룹·다른 사용자가 쓸 수 있음 (mode {mode})',
     'cfg.either': '{a} 또는 {b}',
+    'cfg.theme': 'auto, dark, light, contrast 중 하나',
     'cfg.command': '실행할 명령 문자열',
     'cfg.notify': 'true, false 또는 waiting·done·context 배열',
     'cfg.positive': '0 보다 큰 수',
@@ -418,6 +421,8 @@ export const STRINGS = {
     'doctor.busMissing': 'DBUS_SESSION_BUS_ADDRESS 없음',
     'doctor.busSocket': '{path} 소켓 없음',
     'doctor.busHint': '데스크톱 세션 안에서 실행하거나 사용자 D-Bus(systemctl --user, dbus-launch)를 켠다. 대신 --on-waiting 으로 다른 알림 명령을 부를 수 있다',
+    'doctor.contrastLight': '! 테마    contrast 는 검은 배경용인데 COLORFGBG 가 밝은 배경을 알림 · 글자가 안 보일 수 있음',
+    'doctor.contrastLightHint': '흰 배경 터미널이면 --theme light 나 auto 를 쓴다',
     'doctor.legacyConsole': '! 터미널  구형 콘솔(conhost)로 보임 · ▕█░ 막대와 점자 글자(⠋, 로고)가 네모로 보일 수 있음',
     'doctor.legacyConsoleHint': 'Windows Terminal 을 권장한다. 이 콘솔을 쓴다면 AITOP_AMBIGUOUS=wide(표·막대를 ASCII 로)나 NO_COLOR(진행 막대를 [#.] 로)로 실행한다',
     'doctor.config': '{mark} 설정   {state}{path}',
@@ -814,9 +819,9 @@ export const STRINGS = {
 
     'cli.unknown': 'unknown option {opts}',
     'cli.didYouMean': '(did you mean {opt}?)',
-    'cli.themeValues': '(light or dark)',
+    'cli.themeValues': '(one of auto, dark, light, contrast)',
     'cli.seeHelp': 'all options: aitop --help',
-    'cli.themeMissing': '--theme needs a value (light or dark)',
+    'cli.themeMissing': '--theme needs a value (one of auto, dark, light, contrast)',
     'cli.unhandled': 'stopping on an unhandled error ({why})',
     'cli.logOff': 'cannot open the debug log, turning it off ({path})',
     'cli.notifyLiveOnly': '--notify and --on-waiting only work on the live screen (ignored with --once, --json, --doctor and piped output)',
@@ -929,6 +934,7 @@ export const STRINGS = {
     'cfg.notMine': 'file is not owned by the current user',
     'cfg.shared': 'group or other users can write it (mode {mode})',
     'cfg.either': '{a} or {b}',
+    'cfg.theme': 'one of auto, dark, light, contrast',
     'cfg.command': 'a command string',
     'cfg.notify': 'true, false or a list of waiting, done, context',
     'cfg.positive': 'a number above 0',
@@ -980,6 +986,8 @@ export const STRINGS = {
     'doctor.busMissing': 'DBUS_SESSION_BUS_ADDRESS not set',
     'doctor.busSocket': 'no socket at {path}',
     'doctor.busHint': 'run inside a desktop session or start a user D-Bus (systemctl --user, dbus-launch). Or call another notifier with --on-waiting',
+    'doctor.contrastLight': '! theme   contrast is for a black background but COLORFGBG reports a light one · text may be unreadable',
+    'doctor.contrastLightHint': 'on a white terminal, use --theme light or auto',
     'doctor.legacyConsole': '! console legacy console (conhost) · ▕█░ bars and braille (⠋, logo) may show as boxes',
     'doctor.legacyConsoleHint': 'Windows Terminal is recommended. In this console, run with AITOP_AMBIGUOUS=wide (ASCII tables and bars) or NO_COLOR (progress bar as [#.])',
     'doctor.config': '{mark} config {state}{path}',

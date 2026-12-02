@@ -67,5 +67,9 @@ test('--theme 잘못된 값도 같은 방식: 가까우면 제안, 아니면 허
   assert.equal(near.stderr, 'aitop: 알 수 없는 옵션 --theme lihgt (혹시 --theme light?)\naitop: 전체 옵션은 aitop --help\n');
   const far = run(['--theme=blue'], 'en');
   assert.equal(far.status, 2);
-  assert.equal(far.stderr, 'aitop: unknown option --theme blue (light or dark)\naitop: all options: aitop --help\n');
+  assert.equal(far.stderr, 'aitop: unknown option --theme blue (one of auto, dark, light, contrast)\naitop: all options: aitop --help\n');
+  // 새 값 contrast 도 제안한다 (#368).
+  const typo = run(['--theme', 'contrst'], 'ko');
+  assert.equal(typo.status, 2);
+  assert.equal(typo.stderr, 'aitop: 알 수 없는 옵션 --theme contrst (혹시 --theme contrast?)\naitop: 전체 옵션은 aitop --help\n');
 });
