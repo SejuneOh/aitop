@@ -1,0 +1,228 @@
+// 다시 켰을 때 Antigravity 앱 기록을 모두 다시 열지 않는지 본다 (#362).
+// 장부 캐시에 끝까지 읽은 서명과 앱 폴더 목록(수정 시각·크기)을 남기고, 다시 켜면 서명이 같은 기록은 열지 않고 확인을 마친다.
+// WSL 의 /mnt/c 처럼 기록 열기가 느린 것을 흉내 내려고, 앱 폴더 기록을 immutable 로 여는 데 시간을 들인다.
+import { test, after } from 'node:test';
+import assert from 'node:assert/strict';
+import fs, { mkdtempSync, mkdirSync, realpathSync, rmSync, utimesSync } from 'node:fs';
+import { syncBuiltinESMExports } from 'node:module';
+import { join, sep } from 'node:path';
+import { tmpdir } from 'node:os';
+import { pathToFileURL } from 'node:url';
+
+const N = 150;
+// 앱 기록 하나를 여는 데 드는 시간 (ms). N 개를 모두 열면 --line 의 시간 상한(1.5초)을 넘는다.
+const OPEN_MS = 20;
+const base = realpathSync(mkdtempSync(join(tmpdir(), 'aitop-agy-restart-')));
+const home = join(base, 'home');
+const cli = join(home, '.gemini', 'antigravity-cli');
+const app = join(home, '.gemini', 'antigravity');
+for (const d of [cli, app]) mkdirSync(join(d, 'conversations'), { recursive: true });
+process.env.AITOP_AGY_HOME = cli;
+process.env.AITOP_AGY_APP_HOME = app;
+process.env.XDG_CACHE_HOME = join(base, 'cache');
+process.env.CLAUDE_CONFIG_DIR = join(base, 'claude-empty');
+process.env.CODEX_HOME = join(base, 'codex-missing');
+process.env.GEMINI_HOME = join(base, 'gemini-missing');
+process.env.AITOP_COWORK_HOME = 'off';
+
+// 앱 폴더 기록을 immutable(file: 주소)로 열 때만 OPEN_MS 를 쓴다. 가짜 기록을 만드는 쪽(보통 경로)은 느리게 하지 않는다.
+const appUrl = pathToFileURL(app).href;
+let slow = false;
+const realGet = process.getBuiltinModule;
+process.getBuiltinModule = function (name, ...rest) {
+  const m = realGet.call(this, name, ...rest);
+  if (name !== 'node:sqlite' || !m?.DatabaseSync) return m;
+  class SlowDb extends m.DatabaseSync {
+    constructor(p, ...more) {
+      if (slow && String(p).startsWith(appUrl + '/')) {
+        const end = Date.now() + OPEN_MS;
+        while (Date.now() < end);
+      }
+      super(p, ...more);
+    }
+  }
+  return { ...m, DatabaseSync: SlowDb };
+};
+
+// 앱 폴더 안 경로에 대한 파일 조회를 센다 (agy-app-lag.test.mjs 와 같은 방법).
+let counting = false;
+const calls = [];
+for (const name of ['openSync', 'readFileSync', 'readdirSync', 'statSync', 'existsSync', 'lstatSync']) {
+  const orig = fs[name];
+  fs[name] = function (p, ...rest) {
+    const s = String(p?.href ?? p);
+    if (counting && (s === app || s.startsWith(app + sep))) calls.push({ name, path: s });
+    return orig.call(this, p, ...rest);
+  };
+}
+syncBuiltinESMExports();
+function count(fn) {
+  calls.length = 0;
+  counting = true;
+  try {
+    return { value: fn(), calls: [...calls] };
+  } finally {
+    counting = false;
+  }
+}
+
+const { loadSqlite } = await import('../src/sqlite.mjs');
+const fx = await import('./agy-fixture.mjs');
+const { collectAgyLedger, _test: ledgerTest } = await import('../src/sources/agy-ledger.mjs');
+const { createBudget } = await import('../src/tail.mjs');
+const { flushCache } = await import('../src/cache.mjs');
+const { collectLedger } = await import('../src/sources/claude-ledger.mjs');
+const { collectLine, CAP_MS } = await import('../src/line.mjs');
+
+after(() => rmSync(base, { recursive: true, force: true }));
+
+const noSqlite = !loadSqlite() && 'agy 기록을 immutable 로 열 수 없는 Node (22.15 미만)';
+const now = Date.now();
+const ids = Array.from({ length: N }, (_, i) => `rs-${String(i).padStart(4, '0')}`);
+const conv = (id) => join(app, 'conversations', `${id}.db`);
+// 7일 밖의 옛 기록 (목록 캐시에는 남고 장부에는 없다).
+const olds = Array.from({ length: 20 }, (_, i) => `old-${String(i).padStart(2, '0')}`);
+const oldAt = now / 1000 - 8 * 86400;
+// 수정 시각을 한 5분 칸 안에 고정한다 (agy-app-lag.test.mjs 와 같은 까닭).
+const fixedAt = (Math.floor(now / 300_000) * 300_000 - 600_000 + 60_000) / 1000;
+const pin = (id) => utimesSync(conv(id), fixedAt, fixedAt);
+if (loadSqlite()) {
+  ids.forEach((id, i) => fx.makeConversation(app, id, [{ input: i + 1, output: 1 }]));
+  ids.forEach(pin);
+  for (const id of olds) {
+    fx.makeConversation(app, id, [{ input: 1, output: 1 }]);
+    utimesSync(conv(id), oldAt, oldAt);
+  }
+  fx.makeSummaries(cli, []);
+  fx.makeSummaries(app, ids.map((id, i) => ({ id, title: id, modified: fx.ts(now - 3600_000 - i * 1000), ws: ['file:///w/app'] })));
+}
+
+const dbStats = (c) => c.filter((x) => x.name === 'statSync' && x.path.endsWith('.db')).length;
+const total = (out) => out.days.flatMap((d) => Object.values(d)).reduce((a, x) => a + (x.tokens ?? 0), 0);
+// 시간 한도가 1분 전에 끝난 갱신 (agy-app-lag.test.mjs 의 past 와 같다).
+const past = () => ({ ...createBudget(24 * 1024 * 1024, 0), deadline: Date.now() - 60_000 });
+// 실시간 화면의 장부 몫과 비슷한 한도 (1초).
+const screen = () => createBudget(24 * 1024 * 1024, 1000);
+
+// 한도 없이 모두 읽고 캐시에 남긴 뒤, 다시 켠 것처럼 메모리를 비운다.
+function warm() {
+  slow = false;
+  ledgerTest.reset();
+  const out = collectAgyLedger({ budget: createBudget() });
+  flushCache();
+  ledgerTest.reset();
+  slow = true;
+  return out;
+}
+
+after(() => (slow = false));
+
+test('다시 켰을 때 바뀌지 않은 앱 기록은 열지 않고 첫 갱신에 확인을 마쳐, 집계 중이 아니고 월별 보관함에 접을 수 있다 (#362)', { skip: noSqlite }, () => {
+  const want = total(warm());
+  assert.equal(want, (N * (N + 1)) / 2 + N);
+  const opens = ledgerTest.opens();
+  const b = screen();
+  const { value: out, calls: c } = count(() => collectAgyLedger({ budget: b }));
+  assert.equal(ledgerTest.opens() - opens, 0, '서명이 같은 기록은 열지 않는다');
+  assert.equal(out.unlisted, 0, '목록은 캐시에서 불러와 미루는 이름이 없다');
+  assert.equal(out.unsettled, 0, '첫 갱신에 모두 확인을 마친다');
+  assert.equal(b.exhausted, false);
+  assert.equal(out.pending, 0);
+  assert.equal(total(out), want);
+  // 기록마다 서명 확인의 stat 하나와 옛 기록 다시 보기만 한다 (목록 stat·장부 캐시를 불러올 때의 stat 이 없다).
+  assert.ok(dbStats(c) <= N + olds.length + 8, `앱 폴더 .db stat ${dbStats(c)}회`);
+
+  // 7일 장부 전체로도: 집계 중이 아니고 한도도 남아, 월별 보관함에 접는 조건(collectLedger)을 채운다.
+  ledgerTest.reset();
+  const b2 = screen();
+  const usage = collectLedger({ budget: b2, fold: false });
+  assert.equal(ledgerTest.opens() - opens, 0);
+  assert.equal(usage.loading, null);
+  assert.equal(b2.exhausted, false);
+});
+
+test('다시 켰을 때 갱신 한도가 이미 끝나도 한 번에 몇 개만 확인하고, 이어 가면 열지 않고 모두 확인한다 (#356 의 한도 유지)', { skip: noSqlite }, () => {
+  warm();
+  const opens = ledgerTest.opens();
+  let ticks = 0;
+  let out;
+  do {
+    const b = past();
+    const r = count(() => collectAgyLedger({ budget: b }));
+    out = r.value;
+    ticks++;
+    // 옛 기록 돌려 보기 4개, 장부 확인 4개(각 stat 두어 번), 여유.
+    assert.ok(dbStats(r.calls) <= 4 + 4 * 2 + 4, `갱신 ${ticks}: 앱 폴더 .db stat ${dbStats(r.calls)}회`);
+    assert.equal(out.unlisted, 0);
+    if (out.unsettled) assert.equal(b.exhausted, true, '확인 전인 기록이 남으면 접지 않는다');
+    if (out.unsettled) continue;
+    if (!b.exhausted) break;
+  } while (ticks < N);
+  assert.equal(out.unsettled, 0);
+  assert.ok(ticks <= Math.ceil(N / 4) + 1, `갱신 ${ticks}번`);
+  assert.equal(ledgerTest.opens() - opens, 0, '서명이 같은 기록은 열지 않는다');
+});
+
+test('꺼져 있는 동안 바뀐 앱 기록은 다시 열어 읽고, 읽기 전에는 다 읽었다고 하지 않는다 (#362)', { skip: noSqlite }, () => {
+  warm();
+  // 확인 순서로 맨 뒤인 기록에 호출이 더해졌다.
+  const id = ids.at(-1);
+  slow = false;
+  fx.makeConversation(app, id, [{ input: 100_000, output: 0 }]);
+  pin(id);
+  slow = true;
+  const opens = ledgerTest.opens();
+  let ticks = 0;
+  let out;
+  do {
+    const b = past();
+    out = collectAgyLedger({ budget: b });
+    ticks++;
+    if (ledgerTest.book(conv(id))?.checkedAt == null) assert.equal(b.exhausted, true, `갱신 ${ticks}: 바뀐 기록을 읽기 전인데 다 읽었다고 한다`);
+  } while ((out.unsettled || ledgerTest.book(conv(id))?.checkedAt == null) && ticks < 3 * N);
+  assert.equal(ledgerTest.opens() - opens, 1, '바뀐 기록 하나만 연다');
+  assert.equal(total(out), (N * (N + 1)) / 2 + N + 100_000);
+
+  // 읽은 서명도 캐시에 남아, 다시 켜면 그 기록도 열지 않는다.
+  flushCache();
+  ledgerTest.reset();
+  const o2 = ledgerTest.opens();
+  const b = screen();
+  out = collectAgyLedger({ budget: b });
+  assert.equal(ledgerTest.opens() - o2, 0);
+  assert.equal(out.unsettled, 0);
+  assert.equal(total(out), (N * (N + 1)) / 2 + N + 100_000);
+});
+
+test('꺼져 있는 동안 -wal 없이 다시 쓰인 옛 기록은 목록 캐시의 수정 시각이 7일 밖이어도 다시 stat 해 찾고, 그전에는 접지 않는다 (#362)', { skip: noSqlite }, () => {
+  const before = total(warm());
+  const id = olds.at(-1);
+  slow = false;
+  fx.makeConversation(app, id, [{ input: 5000, output: 0 }]);
+  pin(id);
+  slow = true;
+  let ticks = 0;
+  let out;
+  let b;
+  do {
+    b = past();
+    out = collectAgyLedger({ budget: b });
+    ticks++;
+    if (!out.paths.includes(conv(id))) assert.equal(b.exhausted, true, `갱신 ${ticks}: 다시 쓰인 옛 기록을 찾기 전인데 다 읽었다고 한다`);
+  } while ((b.exhausted || out.unsettled) && ticks < 3 * N);
+  assert.ok(out.paths.includes(conv(id)));
+  assert.equal(total(out), before + 1 + 1 + 5000);
+  // 다음 테스트를 위해 다시 7일 밖으로 둔다.
+  utimesSync(conv(id), oldAt, oldAt);
+});
+
+test('--line: 캐시가 있고 기록이 그대로면 앱 기록을 열지 않고 시간 상한 안에 값을 낸다 (#362)', { skip: noSqlite }, async () => {
+  warm();
+  const opens = ledgerTest.opens();
+  const t0 = Date.now();
+  const v = await collectLine({ capMs: CAP_MS });
+  const ms = Date.now() - t0;
+  assert.notEqual(v, null, '집계 중이라 값을 내지 못했다');
+  assert.ok(ms < CAP_MS + 500, `${ms}ms`);
+  assert.equal(ledgerTest.opens() - opens, 0);
+});
