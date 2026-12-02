@@ -386,7 +386,8 @@ export async function collectReport({ days = DEFAULT_DAYS, span = null, maxMs = 
     const r = span ? collectSpan({ budget, now, days: span }) : collectDaily({ budget, now, days });
     const spent = Date.now() - start;
     // 다 읽었으면 지난 날을 월별 보관함에 접는다 (화면을 띄우지 않고 리포트만 쓰는 사용자도 보관함이 이어지게).
-    if (!budget.exhausted) {
+    // 캐시 값만 보인 agy 앱 기록(unverified, #362)이 남았으면 다 읽은 것이 아니다. 확인할 때까지 이어 읽는다.
+    if (!budget.exhausted && !budget.unverified) {
       const out = done(r.books, false);
       if (!span) await foldDaily(out.books, now, days, by === 'project');
       return out;

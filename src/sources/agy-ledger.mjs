@@ -289,10 +289,10 @@ function recentFiles(days = DAYS, roots = agyRoots(), budget) {
     }
   }
   // 지난 실행이 남긴 수정 시각으로 7일 밖이라 본 기록 가운데 이번 실행에서 아직 다시 stat 하지 않은 것 (#362).
-  // aitop 이 꺼져 있는 동안 -wal 없이 다시 쓰였으면 목록에서 빠져 합계가 모자랄 수 있으니, 모두 다시 볼 때까지 읽기 한도 바닥으로
-  // 알려 월별 보관함에 접지 않고, 다음 갱신에 목록을 다시 만든다 ('집계 중' 진행 줄에는 넣지 않는다: 합계는 지난 실행과 같다).
+  // aitop 이 꺼져 있는 동안 -wal 없이 다시 쓰였으면 목록에서 빠져 합계가 모자랄 수 있으니, 모두 다시 볼 때까지 확인 전(unverified)으로
+  // 알려 월별 보관함에 접지 않고, 다음 갱신에 목록을 다시 만든다. '집계 중' 은 아니다 (합계는 지난 실행과 같다, --line 도 값을 낸다).
   const unseen = later.filter((p) => !restat.has(p) && known.get(p)?.at === 0).length;
-  if (unseen && budget) budget.exhausted = true;
+  if (unseen && budget) budget.unverified = true;
   const files = [];
   for (const [p, m0] of order) {
     const m = m0 ?? (restat.has(p) ? restat.get(p) : (known.get(p)?.mtime ?? null));
@@ -364,6 +364,11 @@ const books = new Map();
 // 캐시에서 막 불러와 아직 확인하지 않았거나 지난 확인이 덜 끝났으면 비어 있다.
 const settledNow = (b) => b.checkedAt != null;
 
+// 이번 실행에서 아직 확인(update)하지 않았지만, 캐시에 끝까지 읽은 서명이 있는 장부 (#362). 지난 실행이 끝까지 읽은 값이라
+// '집계 중' 으로 치지 않고 그 값을 보인다. 다만 꺼져 있는 동안 바뀌었을 수 있어 확인 전(unverified)으로 알려 월별 보관함에는 접지 않는다.
+// 한 번이라도 확인하면(seenSig 가 생김) 서명이 같으면 확인을 마치고, 다르면 다시 읽을 때까지 예전처럼 '집계 중' 이다.
+const cachedOnly = (b) => b.seenSig === undefined && b.sig != null;
+
 // 앱 기록의 확인을 마쳤을 때: 지금 서명까지 다 읽었거나 실패로 멈춰 둔 서명이면 TTL 을 시작하고, 아니면(덜 읽음·없음) 다음 갱신에 바로 본다.
 function settle(b, p, prev) {
   b.checkedAt = b.seenSig != null && (b.seenSig === b.sig || b.seenSig === b.failSig) ? settledAt(prev, p) : null;
@@ -373,6 +378,8 @@ function settle(b, p, prev) {
 // 쓰는 중인(-wal 이 있는) 기록 가운데 오래 확인하지 않은 BUSY_FIRST 개를 먼저 보고(오늘 합계·5분 칸에 바로 잡히게), 그다음은
 // 쓰는 중인지와 상관없이 가장 오래 확인하지 않은 것부터 본다. 한도를 넘으면 멈춘다 (다른 장부가 시간을 다 썼어도 적어도 MIN_APP_CHECKS 개는 본다).
 // 한도가 없으면(--once·--json·리포트) 모두 본다. 못 본 기록은 checkedAt 이 그대로라 다음 갱신에 앞쪽에 선다 (계속 밀리는 기록이 없다).
+// 이번 실행에서 확인을 마치지 못한 앱 기록이 남아 있으면 쓰는 중인 BUSY_FIRST 개만 다시 확인하고, 남은 시간은 첫 확인(checkApps)에 준다.
+// /mnt/c 에 기록이 수천 개면 TTL 재확인이 갱신 시간을 다 써서 첫 확인이 몇 분씩 밀렸다 (#362).
 // 확인한 기록의 경로를 돌려준다.
 function recheckApps(files, budget) {
   const now = Date.now();
@@ -380,7 +387,8 @@ function recheckApps(files, budget) {
   due.sort((x, y) => books.get(x).checkedAt - books.get(y).checkedAt || (x < y ? -1 : x > y ? 1 : 0));
   const first = due.filter(writing).slice(0, BUSY_FIRST);
   const picked = new Set(first);
-  const order = [...first, ...due.filter((p) => !picked.has(p))];
+  const waiting = files.some((p) => inApp(p) && books.get(p).checkedAt == null);
+  const order = waiting ? first : [...first, ...due.filter((p) => !picked.has(p))];
   const deadline = budget?.deadline ?? Infinity;
   const done = new Set();
   for (const p of order) {
@@ -399,9 +407,12 @@ function recheckApps(files, budget) {
 // 듣지 못했다. 그래서 갱신 한도의 시간(deadline)이 있으면 recheckApps 처럼 마지막으로 시도한 지 오래된 것부터 보고,
 // 시간이 지나면 멈춘다 (적어도 MIN_APP_CHECKS 개는 본다). 못 본 기록은 지난 값(크기·합계·5분 칸)을 쓰고 다음 갱신에 앞쪽에 선다.
 // 시간 한도가 없으면(--once·--json·리포트) 모두 본다.
+// 마지막으로 안 수정 시각(장부의 sigStat, 없으면 목록 값)이 늦은 것부터 본다. 오늘 쓴 기록부터 확인해 오늘 합계가 빨리 맞게 한다 (#362).
+// 같으면 오래 시도하지 않은 것부터.
 function checkApps(files, checked, budget) {
   const wait = files.filter((p) => inApp(p) && !checked.has(p) && books.get(p).checkedAt == null);
-  wait.sort((x, y) => (books.get(x).triedAt ?? 0) - (books.get(y).triedAt ?? 0) || (x < y ? -1 : x > y ? 1 : 0));
+  const known = (p) => books.get(p).mtime ?? appMtimes.get(p)?.mtime ?? 0;
+  wait.sort((x, y) => known(y) - known(x) || (books.get(x).triedAt ?? 0) - (books.get(y).triedAt ?? 0) || (x < y ? -1 : x > y ? 1 : 0));
   const deadline = budget?.deadline ?? Infinity;
   const done = new Set();
   for (const p of wait) {
@@ -442,7 +453,8 @@ export function collectAgyLedger({ budget, days = DAYS } = {}) {
   out.unsettled = 0;
   for (const p of files) {
     const b = books.get(p);
-    if (inApp(p) && !settledNow(b)) {
+    if (inApp(p) && !settledNow(b) && cachedOnly(b)) budget.unverified = true;
+    else if (inApp(p) && !settledNow(b)) {
       out.unsettled++;
       // 이번 실행에서 아직 확인을 마치지 못한 앱 기록은 지난 값(캐시에서 불러온 값일 수 있다)을 쓴다.
       // aitop 이 꺼져 있는 동안 바뀌었을 수 있으므로 읽기 한도 바닥으로 알려, 낡은 합계를 월별 보관함에 접지 않게 한다 (#356).

@@ -248,7 +248,8 @@ function foldLedger(books, now) {
 export function collectLedger({ budget, now = Date.now(), fold = true } = {}) {
   const g = gather({ budget, now });
   const { pending, size, waiting, count } = g;
-  if (fold && !budget?.exhausted && !pending && !waiting) foldLedger(g.books, now);
+  // 캐시 값으로 보이지만 이번 실행에서 아직 확인하지 않은 agy 앱 기록이 있으면(unverified) 접지 않는다 (#362).
+  if (fold && !budget?.exhausted && !budget?.unverified && !pending && !waiting) foldLedger(g.books, now);
   const books = g.books.map((b) => b.days);
   const slots = g.slots;
   const sum = (keys) => {
