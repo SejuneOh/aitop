@@ -184,6 +184,7 @@ export function foldInto(a, books, { lo, hi, complete = lo, now = Date.now(), ga
   if (complete < lo) complete = lo;
   // 시계가 어긋나 기록의 수정 시각이 모두 미래면 complete 가 미래로 온다. 내일보다 뒤로는 두지 않는다 (#354):
   // 내일이면 오늘까지 '일부' 라 #344 의 달 첫날 표시는 그대로고, 날이 지나면 회복된다.
+  // 어긋남이 이어져 1년치 채우기마다 미래 liveLo 가 오면 [through + 1, 오늘] 이 '일부' 로 적히는 것은 의도다 (지워졌을 수 있는 날이고, 겹친 날은 다시 적지 않는다).
   const tomorrow = addDays(dayKey(now), 1);
   if (complete > tomorrow) complete = tomorrow;
   if (hi < lo) return 'none';
