@@ -70,6 +70,9 @@ export function toJson(data, version = null, opts = {}) {
       entrypoint: s.entrypoint ?? null,
       // 기록이 온 곳. Antigravity(tool 'gemini' 이고 기록이 있는 세션)만 'cli'(agy CLI) 또는 'app'(데스크톱 앱), 나머지는 null (#303).
       source: s.source ?? null,
+      // Codex 세션이 열린 곳 (#306): 'app'(Codex 앱) · 'ide'(VS Code 등 확장) · 'cli', originator 는 기록의 원래 값. Codex 밖은 null.
+      origin: s.origin ?? null,
+      originator: s.originator ?? null,
       auto: Boolean(s.auto),
       pid: s.pid ?? null,
       live: Boolean(s.live),

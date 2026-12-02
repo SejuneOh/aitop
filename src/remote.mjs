@@ -72,6 +72,7 @@ const STATUSES = new Set(['waiting', 'busy', 'shell', 'live', 'idle', 'ended']);
 const MEMBER_STATUSES = new Set(['busy', 'idle', 'waiting', 'done']);
 const STOP_KINDS = new Set(['auth', 'network', 'api']);
 const SOURCES = new Set(['cli', 'app']);
+const ORIGINS = new Set(['app', 'ide', 'cli']);
 
 export function cleanStr(v, max = STR_MAX) {
   if (typeof v !== 'string') return null;
@@ -189,6 +190,9 @@ export function cleanSession(raw, host) {
     kind: cleanStr(o.kind, 40),
     entrypoint: cleanStr(o.entrypoint, 40),
     source: SOURCES.has(o.source) ? o.source : null,
+    // Codex 세션이 열린 곳과 originator 원래 값 (#306).
+    origin: ORIGINS.has(o.origin) ? o.origin : null,
+    originator: cleanStr(o.originator, 40),
     auto: o.auto === true,
     live: o.live === true,
     status,

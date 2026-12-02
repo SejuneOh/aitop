@@ -180,9 +180,39 @@ export function findProcesses(match) {
 // Windows 목록기를 쓰는 동안(테스트가 끼운 것 포함)은 Windows 규칙으로 읽는다.
 const base = (p) => exeName(p, win ? 'win32' : process.platform);
 
-// `codex` 는 node 스크립트(…/bin/codex.js)이거나 네이티브 바이너리(codex-*)로 뜬다.
+// Codex 가 띄우는 보조 실행 파일. 같은 바이너리를 이 이름(arg0 링크)으로 다시 부르는 것이라 세션이 아니다 (#306).
+// 예: codex-linux-sandbox (Linux 샌드박스), codex-windows-sandbox-setup·codex-command-runner (Windows 샌드박스).
+const CODEX_HELPER = /sandbox|^codex-(command-runner|execve-wrapper|responses-api-proxy)$/;
+
+// `codex` 는 node 스크립트(…/bin/codex.js)이거나 네이티브 바이너리(codex-<플랫폼>, 예: codex-aarch64-apple-darwin)로 뜬다.
+const isCodexExe = (a) => {
+  const b = base(a);
+  return /^codex(\.js)?$/.test(b) || (/^codex-[\w-]+$/.test(b) && !CODEX_HELPER.test(b));
+};
+
 export function isCodex(argv) {
-  return argv.slice(0, 2).some((a) => /^codex(\.js)?$/.test(base(a)) || /^codex-[\w-]+$/.test(base(a)));
+  return argv.slice(0, 2).some(isCodexExe);
+}
+
+// 값을 따로 받는 codex 전역 옵션 (-c key=value 등). 하위 명령 자리를 셀 때 그 값은 건너뛴다.
+const CODEX_VALUE_FLAGS = new Set(['-c', '--config', '--enable', '--disable', '-p', '--profile', '-m', '--model', '-C', '--cd', '-s', '--sandbox', '-a', '--ask-for-approval', '-i', '--image', '--add-dir', '--local-provider']);
+
+// Codex 앱(ChatGPT Desktop)·VS Code 확장이 띄우는 `codex app-server`. 한 프로세스가 여러 세션을 돌리고,
+// 프로세스의 작업 폴더는 세션 폴더와 상관이 없다 (#306).
+// 실행 파일(codex, node …/codex.js) 뒤 옵션이 아닌 첫 인자가 app-server 일 때만 맞다. `--` 뒤는 지시 글이라 하위 명령이 아니다.
+export function isCodexAppServer(argv) {
+  const at = argv.slice(0, 2).findIndex(isCodexExe);
+  if (at < 0) return false;
+  for (let i = at + 1; i < argv.length; i++) {
+    const a = argv[i];
+    if (a === '--') return false;
+    if (a.startsWith('-')) {
+      if (CODEX_VALUE_FLAGS.has(a)) i++;
+      continue;
+    }
+    return a === 'app-server';
+  }
+  return false;
 }
 
 export function isGemini(argv) {
