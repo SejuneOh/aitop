@@ -705,14 +705,14 @@ test('swarm: 부모 id 가 있는 워커는 지금처럼 부모 아래 붙는다
   assert.equal(out[0].tokens.total, 130);
 });
 
-test('swarm: 부모 id 없이 group_id 가 같은 줄은 대표 하나 아래로 모이고, 합계는 한 번씩만 센다 (#334)', { skip: noSqlite }, () => {
+test('swarm: 부모 id 없이 group_id 가 조정자 id 와 같은 줄은 조정자 아래로 모이고, 합계는 한 번씩만 센다 (#334)', { skip: noSqlite }, () => {
   const now = Date.now();
-  // id 가 group_id 와 같은 줄이 없으면: 에이전트 이름이 빈 줄(조정자)을 먼저 고른다. 워커가 더 일찍 끝나도 조정자가 대표다.
+  // 조정자 대화의 id 가 group_id 다. 워커가 더 일찍 끝나도 조정자가 대표다.
   swarmCase([
-    { id: 'swg-coord', title: '조정자', modified: ts(now - 1000), tokens: 100, group: 'swg-g' },
-    { id: 'swg-fix-1', modified: ts(now - 9000), agent: 'fix-1', tokens: 1, group: 'swg-g' },
-    { id: 'swg-fix-2', modified: ts(now - 8000), agent: 'fix-2', tokens: 2, group: 'swg-g' },
-    { id: 'swg-verifier', modified: ts(now - 7000), agent: 'verifier', tokens: 4, group: 'swg-g' },
+    { id: 'swg-coord', title: '조정자', modified: ts(now - 1000), tokens: 100, group: 'swg-coord' },
+    { id: 'swg-fix-1', modified: ts(now - 9000), agent: 'fix-1', tokens: 1, group: 'swg-coord' },
+    { id: 'swg-fix-2', modified: ts(now - 8000), agent: 'fix-2', tokens: 2, group: 'swg-coord' },
+    { id: 'swg-verifier', modified: ts(now - 7000), agent: 'verifier', tokens: 4, group: 'swg-coord' },
     { id: 'swg-other', title: '다른 대화', modified: ts(now - 6000), tokens: 1000 },
   ]);
   let out = swarmTops();
@@ -723,15 +723,28 @@ test('swarm: 부모 id 없이 group_id 가 같은 줄은 대표 하나 아래로
   assert.equal(c.tokens.total, 107);
   assert.equal(out.find((s) => s.id === 'swg-other').tokens.subCount, 0);
 
-  // id 가 group_id 와 같은 줄이 있으면 그 줄이 대표다 (이름·시각과 상관없이).
+  // 조정자 줄의 group_id 가 비어 있어도, 이름·시각과 상관없이 id 가 group_id 와 같은 줄이 대표다.
   swarmCase([
     { id: 'swg-a', modified: ts(now - 9000), tokens: 1, group: 'swg-b' },
-    { id: 'swg-b', modified: ts(now - 1000), agent: 'monitor', tokens: 2, group: 'swg-b' },
+    { id: 'swg-b', modified: ts(now - 1000), agent: 'monitor', tokens: 2, group: '' },
   ]);
   out = swarmTops();
   assert.deepEqual(out.map((s) => s.id), ['swg-b']);
   assert.equal(out[0].tokens.subCount, 1);
   assert.equal(out[0].tokens.total, 3);
+});
+
+test('swarm: id 가 group_id 와 같은 줄이 없으면 group_id 를 같이 써도 모두 최상위로 남는다 (#334)', { skip: noSqlite }, () => {
+  const now = Date.now();
+  // group_id 의 뜻이 확인되지 않았으므로(작업 폴더 같은 다른 뜻일 수 있다) 조정자 없이는 접지 않는다.
+  swarmCase([
+    { id: 'swn-1', title: '대화 1', modified: ts(now - 3000), tokens: 1, group: 'swn-g' },
+    { id: 'swn-2', title: '대화 2', modified: ts(now - 2000), agent: 'fix-1', tokens: 2, group: 'swn-g' },
+    { id: 'swn-3', title: '대화 3', modified: ts(now - 1000), agent: 'fix-2', tokens: 4, group: 'swn-g' },
+  ]);
+  const out = swarmTops();
+  assert.deepEqual(out.map((s) => s.id).sort(), ['swn-1', 'swn-2', 'swn-3']);
+  assert.ok(out.every((s) => s.tokens.subCount === 0));
 });
 
 test('swarm: group_id 열이 없는 예전 기록도 목록을 읽는다 (#334)', { skip: noSqlite }, () => {
@@ -750,11 +763,11 @@ test('swarm: group_id 열이 없는 예전 기록도 목록을 읽는다 (#334)'
 test('swarm: 부모 id 와 group_id 가 어긋나면 부모가 이긴다 (#334)', { skip: noSqlite }, () => {
   const now = Date.now();
   swarmCase([
-    { id: 'swd-coord', title: '조정자', modified: ts(now - 5000), tokens: 100, group: 'swd-g' },
-    { id: 'swd-fix-1', modified: ts(now - 4000), agent: 'fix-1', tokens: 1, group: 'swd-g' },
+    { id: 'swd-coord', title: '조정자', modified: ts(now - 5000), tokens: 100, group: 'swd-coord' },
+    { id: 'swd-fix-1', modified: ts(now - 4000), agent: 'fix-1', tokens: 1, group: 'swd-coord' },
     { id: 'swd-other', title: '다른 부모', modified: ts(now - 3000), tokens: 1000 },
-    // group 은 swd-g 지만 부모는 swd-other 다.
-    { id: 'swd-stray', modified: ts(now - 2000), agent: 'fix-2', parent: 'swd-other', tokens: 10, group: 'swd-g' },
+    // group 은 swd-coord 지만 부모는 swd-other 다.
+    { id: 'swd-stray', modified: ts(now - 2000), agent: 'fix-2', parent: 'swd-other', tokens: 10, group: 'swd-coord' },
   ]);
   const out = swarmTops();
   assert.deepEqual(out.map((s) => s.id).sort(), ['swd-coord', 'swd-other']);

@@ -643,26 +643,21 @@ function readSummaries(root = AGY_ROOT, source = 'cli') {
 
 // swarm 워커 묶기 (#334, 미리 보기). 공식 문서는 `/swarm` 이 지금 대화를 조정자로 바꾸고 워커마다 대화를 따로 만든다고만 한다.
 // 워커가 어느 열을 채우는지는 실제 기록으로 확인하지 못했다. 그래서 부모 id 가 있으면 지금처럼 부모를 따르고(부모가 이긴다),
-// 부모 id 가 비었는데 group_id 가 같은 줄이 둘 이상이면 그 묶음을 대표 하나 아래 서브에이전트로 붙인다.
-// 대표 고르기 (결정적):
-// 1. id 가 group_id 와 같은 줄이 목록에 있으면 그 줄 (부모가 있어도 된다. 대표 자신의 부모 사슬은 그대로 따른다).
-// 2. 없으면 부모 id 가 빈 줄 가운데 에이전트 이름이 빈 줄(조정자는 보통 대화이고 워커는 @fix-1 같은 이름이 있다)을 먼저,
-//    그다음 마지막 수정 시각이 가장 이른 줄, 같으면 id 가 작은 줄.
-// 묶인 줄은 parent 에 대표 id 를 넣어 rootOf·matchLive·appLive·collectAgy 가 기존 서브에이전트와 똑같이 다룬다.
-// 대표의 부모 사슬에 그 줄이 들어 있으면 고리가 생기므로 그 줄은 그대로 둔다. battle·winner 는 다루지 않는다.
+// 부모 id 가 비었는데 group_id 가 있는 줄은 id 가 그 group_id 와 같은 줄(조정자 대화)이 목록에 있을 때만 그 아래 서브에이전트로 붙인다.
+// 그런 줄이 없으면 묶음의 줄을 모두 지금처럼 최상위로 둔다. group_id 가 swarm 말고 다른 뜻(작업 폴더 등)으로 채워져도
+// 상관없는 대화를 한 줄 아래 접어 숨기지 않기 위해서다. 조정자 자신의 부모 사슬은 그대로 따른다.
+// 묶인 줄은 parent 에 조정자 id 를 넣어 rootOf·matchLive·appLive·collectAgy 가 기존 서브에이전트와 똑같이 다룬다.
+// 조정자의 부모 사슬에 그 줄이 들어 있으면 고리가 생기므로 그 줄은 그대로 둔다. battle·winner 는 다루지 않는다.
 export function groupRows(rows) {
   const groups = new Map();
   for (const r of rows) if (!r.parent && r.grp) groups.set(r.grp, [...(groups.get(r.grp) ?? []), r]);
   if (!groups.size) return rows;
   const byId = new Map(rows.map((r) => [r.id, r]));
-  const at = (r) => r.updatedAt ?? Infinity;
   for (const [gid, members] of groups) {
-    const self = byId.get(gid);
-    if (!self && members.length < 2) continue;
-    const rep =
-      self ??
-      [...members].sort((a, b) => Number(Boolean(a.agent)) - Number(Boolean(b.agent)) || at(a) - at(b) || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0))[0];
-    // 대표의 부모 사슬 (고리 막기용). 원래 부모 id 만 따라간다.
+    const rep = byId.get(gid);
+    if (!rep) continue;
+    // 조정자의 부모 사슬 (고리 막기용). 원래 부모 id 와 앞선 묶음이 이 함수에서 바꿔 넣은 부모를 함께 따라간다.
+    // 바꿔 넣은 부모까지 따라가야 묶음이 서로 엇갈려도 고리가 생기지 않는다.
     const chain = new Set();
     for (let cur = rep, i = 0; cur && i < 10; i++, cur = byId.get(cur.parent)) chain.add(cur.id);
     for (const r of members) if (r !== rep && !chain.has(r.id)) r.parent = rep.id;
