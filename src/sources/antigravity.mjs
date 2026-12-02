@@ -617,14 +617,20 @@ function readSummaries(root = AGY_ROOT, source = 'cli') {
   try {
     db = openReadOnly(path);
     if (!db) return [];
-    const rows = db
-      .prepare(
-        `select conversation_id id, title, step_count steps, last_modified_time modified, workspace_uris ws, status,
-                agent_name agent, parent_conversation_id parent, not_fully_idle busy, killed
-           from conversation_summaries order by last_modified_time desc limit 500`,
-      )
-      .all()
-      .map((r) => ({ ...r, cwd: cwdOf(r.ws), updatedAt: parseTime(r.modified), running: r.status === RUNNING || Boolean(r.busy), root, source }));
+    // group_id 는 새 기록에만 있는 열이다. 없는 열을 고르면 select 전체가 실패해 목록이 통째로 비므로, 있을 때만 고른다.
+    // 열 확인은 서명이 바뀌어 다시 읽을 때만 한다 (서명이 같으면 위에서 지난 목록을 쓴다).
+    const cols = new Set(db.prepare('pragma table_info(conversation_summaries)').all().map((c) => c.name));
+    const group = cols.has('group_id') ? 'group_id' : "''";
+    const rows = groupRows(
+      db
+        .prepare(
+          `select conversation_id id, title, step_count steps, last_modified_time modified, workspace_uris ws, status,
+                  agent_name agent, parent_conversation_id parent, not_fully_idle busy, killed, ${group} grp
+             from conversation_summaries order by last_modified_time desc limit 500`,
+        )
+        .all()
+        .map((r) => ({ ...r, cwd: cwdOf(r.ws), updatedAt: parseTime(r.modified), running: r.status === RUNNING || Boolean(r.busy), root, source })),
+    );
     if (sigOf(path, false) === mainSig) summaryCache.set(root, (summaries = { sig, rows }));
   } catch (e) {
     debugIo('agy', 'conversation_summaries read failed', e, path);
@@ -633,6 +639,30 @@ function readSummaries(root = AGY_ROOT, source = 'cli') {
     db?.close();
   }
   return summaries.rows;
+}
+
+// swarm 워커 묶기 (#334, 미리 보기). 공식 문서는 `/swarm` 이 지금 대화를 조정자로 바꾸고 워커마다 대화를 따로 만든다고만 한다.
+// 워커가 어느 열을 채우는지는 실제 기록으로 확인하지 못했다. 그래서 부모 id 가 있으면 지금처럼 부모를 따르고(부모가 이긴다),
+// 부모 id 가 비었는데 group_id 가 있는 줄은 id 가 그 group_id 와 같은 줄(조정자 대화)이 목록에 있을 때만 그 아래 서브에이전트로 붙인다.
+// 그런 줄이 없으면 묶음의 줄을 모두 지금처럼 최상위로 둔다. group_id 가 swarm 말고 다른 뜻(작업 폴더 등)으로 채워져도
+// 상관없는 대화를 한 줄 아래 접어 숨기지 않기 위해서다. 조정자 자신의 부모 사슬은 그대로 따른다.
+// 묶인 줄은 parent 에 조정자 id 를 넣어 rootOf·matchLive·appLive·collectAgy 가 기존 서브에이전트와 똑같이 다룬다.
+// 조정자의 부모 사슬에 그 줄이 들어 있으면 고리가 생기므로 그 줄은 그대로 둔다. battle·winner 는 다루지 않는다.
+export function groupRows(rows) {
+  const groups = new Map();
+  for (const r of rows) if (!r.parent && r.grp) groups.set(r.grp, [...(groups.get(r.grp) ?? []), r]);
+  if (!groups.size) return rows;
+  const byId = new Map(rows.map((r) => [r.id, r]));
+  for (const [gid, members] of groups) {
+    const rep = byId.get(gid);
+    if (!rep) continue;
+    // 조정자의 부모 사슬 (고리 막기용). 원래 부모 id 와 앞선 묶음이 이 함수에서 바꿔 넣은 부모를 함께 따라간다.
+    // 바꿔 넣은 부모까지 따라가야 묶음이 서로 엇갈려도 고리가 생기지 않는다.
+    const chain = new Set();
+    for (let cur = rep, i = 0; cur && i < 10; i++, cur = byId.get(cur.parent)) chain.add(cur.id);
+    for (const r of members) if (r !== rep && !chain.has(r.id)) r.parent = rep.id;
+  }
+  return rows;
 }
 
 // 열린 파일 경로에서 대화 id 를 꺼낸다 (presence/<id>.lock, conversations/<id>.db[-wal|-shm]).

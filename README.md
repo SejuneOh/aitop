@@ -147,6 +147,7 @@ Subagents show as `├─` rows under their session, on the live screen.
 - A dim `stalled?` appears when a working subagent's log has not changed for 3 minutes. It is only a guess.
 - While it runs a tool that can be slow, the limit is 10 minutes.
 - When an Antigravity subagent waits for your approval, its parent row waits too, as `<agent>: <tool>`.
+- Antigravity `/swarm` workers (conversations like `@fix-1`, `@verifier`) show under the coordinator as subagents, with their cost added. A parent id wins; without one, a row is grouped only when a conversation whose id equals its `group_id` (the coordinator) is listed. Preview: based on the official docs, not yet checked against real swarm logs.
 - A `claude -p` run started from a Claude session (by its process, or from `~/.claude/jobs/<id>/` once ended) shows as a `-p` row under that session, with its cost added; one with no parent (cron) stays on top marked `auto` and never counts as waiting for you.
 - If the parent session stays open for more than 24 hours, `claude -p` runs that ended before that are left out of its total.
 

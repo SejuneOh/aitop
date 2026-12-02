@@ -76,15 +76,20 @@ export function setStep(root, id, idx, s) {
 
 export const kinds = (g) => g.events.map((e) => `${e.kind}:${e.text}`);
 
+// 줄에 group 이 하나라도 있으면 새 기록처럼 group_id 열을 더한다 (없으면 group_id 열이 없는 예전 모양).
 export function makeSummaries(root, rows) {
+  const grouped = rows.some((r) => 'group' in r);
   const db = new (sqlite().DatabaseSync)(join(root, 'conversation_summaries.db'));
   db.exec(`drop table if exists conversation_summaries;
     create table conversation_summaries (conversation_id text primary key, title text not null default '', step_count integer not null default 0,
       last_modified_time datetime not null, workspace_uris text not null, status text not null default '', agent_name text not null default '',
       parent_conversation_id text not null default '', nesting_depth integer not null default 0, not_fully_idle numeric not null default false,
-      killed numeric not null default false)`);
-  const ins = db.prepare('insert into conversation_summaries values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)');
-  for (const r of rows) ins.run(r.id, r.title ?? '', r.steps ?? 1, r.modified, JSON.stringify(r.ws ?? []), r.status ?? 'CASCADE_RUN_STATUS_IDLE', r.agent ?? '', r.parent ?? '', r.parent ? 1 : 0, r.busy ? 1 : 0, 0);
+      killed numeric not null default false${grouped ? ", group_id text not null default ''" : ''})`);
+  const ins = db.prepare(`insert into conversation_summaries values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?${grouped ? ', ?' : ''})`);
+  for (const r of rows) {
+    const v = [r.id, r.title ?? '', r.steps ?? 1, r.modified, JSON.stringify(r.ws ?? []), r.status ?? 'CASCADE_RUN_STATUS_IDLE', r.agent ?? '', r.parent ?? '', r.parent ? 1 : 0, r.busy ? 1 : 0, 0];
+    ins.run(...v, ...(grouped ? [r.group ?? ''] : []));
+  }
   db.close();
 }
 
