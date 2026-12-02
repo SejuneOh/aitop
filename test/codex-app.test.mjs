@@ -212,6 +212,24 @@ test('isCodexAppServer: 값을 받지 않는 알려진 옵션 뒤 인자는 하�
   assert.equal(isCodexAppServer(['codex', '--remote', 'app-server']), false);
 });
 
+test('isCodexAppServer: 목록에 없는 옵션 바로 뒤가 알려진 하위 명령이면 값으로 건너뛰지 않는다 (#363)', () => {
+  assert.equal(isCodexAppServer(['codex', '--new-flag', 'exec', 'app-server']), false);
+  assert.equal(isCodexAppServer(['codex', '--new-flag', 'e', 'app-server']), false);
+  assert.equal(isCodexAppServer(['codex', '-z', 'resume', 'app-server']), false);
+  assert.equal(isCodexAppServer(['node', '/x/bin/codex.js', '--new-flag', 'mcp-server', 'app-server']), false);
+  assert.equal(isCodexAppServer(['codex', '--new-flag', 'cloud-tasks', 'app-server']), false);
+  // 기존 판정은 그대로다.
+  assert.equal(isCodexAppServer(['codex', 'app-server']), true);
+  assert.equal(isCodexAppServer(['codex', '-c', 'x', 'app-server']), true);
+  assert.equal(isCodexAppServer(['codex', '--new-opt', 'x', 'app-server']), true);
+  assert.equal(isCodexAppServer(['codex', '--new-flag', 'app-server']), true);
+  assert.equal(isCodexAppServer(['codex', '--search', 'app-server']), true);
+  assert.equal(isCodexAppServer(['codex', '--', 'app-server']), false);
+  assert.equal(isCodexAppServer(['codex', 'exec', 'app-server']), false);
+  assert.equal(isCodexAppServer(['codex', '-c', 'app-server']), false);
+  assert.equal(isCodexAppServer(['codex', '--full-auto', 'exec', 'app-server']), false);
+});
+
 test('app-server 가 없으면 CLI 프로세스(작업 폴더 짝짓기)는 resume 한 앱 세션과 짝짓는다 (#352)', () => {
   const CLI = { pid: 9004, argv: ['/usr/bin/codex', 'resume'], cwd: '/work/resumed', ago: 20_000 };
   const r = run({ server: false, others: [CLI] });

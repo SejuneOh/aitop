@@ -328,13 +328,15 @@ test('장부: 캐시에서 불러온 앱 기록이 꺼져 있는 동안 바뀌�
     const b = past();
     out = collectAgyLedger({ budget: b });
     ticks++;
-    // 바뀐 기록을 아직 확인하지 않아 캐시의 낡은 합계를 쓰는 동안은 월별 보관함에 접으면 안 된다 (exhausted 이거나 pending).
-    if (total(out) !== real) assert.ok(b.exhausted || out.pending > 0, `갱신 ${ticks}: 낡은 합계인데 다 읽었다고 한다`);
+    // 바뀐 기록을 아직 확인하지 않아 캐시의 낡은 합계를 쓰는 동안은 월별 보관함에 접으면 안 된다 (exhausted·unverified 이거나 pending).
+    if (total(out) !== real) assert.ok(b.exhausted || b.unverified || out.pending > 0, `갱신 ${ticks}: 낡은 합계인데 다 읽었다고 한다`);
   } while ((total(out) !== real || ledgerTest.book(last)?.checkedAt == null) && ticks < 3 * N);
   assert.equal(total(out), real);
 });
 
 test("장부: 앱 기록 이름을 다 목록에 넣고 확인할 때까지 7일 장부는 '집계 중'(loading)이다 (#356)", { skip: noSqlite }, () => {
+  // 캐시가 없는 첫 실행 (캐시가 있으면 지난 값으로 바로 보인다, #362).
+  rmSync(process.env.XDG_CACHE_HOME, { recursive: true, force: true });
   ledgerTest.reset();
   let ticks = 0;
   let usage;
