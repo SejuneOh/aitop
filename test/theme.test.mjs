@@ -192,7 +192,7 @@ test('비용 상위에는 ▲, 컨텍스트 85% 이상에는 ! 를 붙인다 (�
 test('aitop --theme light 는 밝은 팔레트로 그리고, 모르는 값은 오류', () => {
   // 이 PC 의 기록·설정을 읽지 않고 캐시(요약 파일 포함)도 임시 폴더에 쓰게 한다.
   const root = mkdtempSync(join(tmpdir(), 'aitop-theme-'));
-  const iso = { CLAUDE_CONFIG_DIR: join(root, 'claude'), CODEX_HOME: join(root, 'codex'), AITOP_AGY_HOME: join(root, 'agy'), XDG_CACHE_HOME: join(root, 'cache'), XDG_CONFIG_HOME: join(root, 'config'), XDG_STATE_HOME: join(root, 'state') };
+  const iso = { CLAUDE_CONFIG_DIR: join(root, 'claude'), CODEX_HOME: join(root, 'codex'), AITOP_AGY_HOME: join(root, 'agy'), GEMINI_HOME: join(root, 'gemini'), XDG_CACHE_HOME: join(root, 'cache'), XDG_CONFIG_HOME: join(root, 'config'), XDG_STATE_HOME: join(root, 'state') };
   const run = (...a) => spawnSync(process.execPath, [BIN, '--once', ...a], { env: { ...process.env, ...iso, FORCE_COLOR: '1', NO_COLOR: '' }, encoding: 'utf8' });
   const light = run('--theme', 'light');
   assert.equal(light.status, 0);
@@ -201,11 +201,11 @@ test('aitop --theme light 는 밝은 팔레트로 그리고, 모르는 값은 �
   const bad = run('--theme', 'blue');
   assert.equal(bad.status, 2);
   assert.match(bad.stderr, /알 수 없는 옵션 --theme blue \(auto, dark, light, contrast 중 하나\)/);
-  // 고대비 brand #8fdcff, 글자 #ffffff (#368). 색약 옵션을 함께 켜도 같은 팔레트다.
+  // 고대비 글자 #ffffff (#368). brand 는 빈 화면에서 로고 칩 배경으로만 나올 수 있어 늘 나오는 글자색으로 본다. 색약 옵션을 함께 켜도 같은 팔레트다.
   const hc = run('--theme', 'contrast');
   assert.equal(hc.status, 0);
-  assert.match(hc.stdout, /38;2;143;220;255m/);
-  assert.match(run('--theme=contrast', '--color-blind').stdout, /38;2;143;220;255m/);
+  assert.match(hc.stdout, /38;2;255;255;255m/, '고대비 글자색 #ffffff');
+  assert.match(run('--theme=contrast', '--color-blind').stdout, /38;2;255;255;255m/, '색약 옵션과 함께여도 고대비 글자색');
   // --theme auto 는 물려받은 AITOP_THEME 를 덮고 COLORFGBG 로 고른다.
   const auto = spawnSync(process.execPath, [BIN, '--once', '--theme', 'auto'], { env: { ...process.env, ...iso, FORCE_COLOR: '1', NO_COLOR: '', AITOP_THEME: 'contrast', COLORFGBG: '0;15' }, encoding: 'utf8' });
   assert.equal(auto.status, 0);
