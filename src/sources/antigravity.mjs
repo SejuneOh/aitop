@@ -605,6 +605,9 @@ export function cwdOf(workspaceUris, { wsl = null } = {}) {
 // 읽는 동안 agy 가 쓰면 결과를 버리고 지난번 목록을 쓴다 (한 번 갱신 동안 세션이 사라져 보이지 않게).
 // 기록 폴더마다 따로 둔다. 줄마다 root(기록 폴더)와 source('cli'|'app')를 붙인다.
 const summaryCache = new Map();
+// 대화 목록을 읽는 최대 줄 수, 그리고 그 밖으로 밀린 조정자 줄을 따로 읽는 최대 수 (#353).
+const SUMMARY_LIMIT = 500;
+const MISSING_COORD_LIMIT = 50;
 
 function readSummaries(root = AGY_ROOT, source = 'cli') {
   const path = join(root, 'conversation_summaries.db');
@@ -621,16 +624,22 @@ function readSummaries(root = AGY_ROOT, source = 'cli') {
     // 열 확인은 서명이 바뀌어 다시 읽을 때만 한다 (서명이 같으면 위에서 지난 목록을 쓴다).
     const cols = new Set(db.prepare('pragma table_info(conversation_summaries)').all().map((c) => c.name));
     const group = cols.has('group_id') ? 'group_id' : "''";
-    const rows = groupRows(
-      db
-        .prepare(
-          `select conversation_id id, title, step_count steps, last_modified_time modified, workspace_uris ws, status,
+    const select = `select conversation_id id, title, step_count steps, last_modified_time modified, workspace_uris ws, status,
                   agent_name agent, parent_conversation_id parent, not_fully_idle busy, killed, ${group} grp
-             from conversation_summaries order by last_modified_time desc limit 500`,
-        )
-        .all()
-        .map((r) => ({ ...r, cwd: cwdOf(r.ws), updatedAt: parseTime(r.modified), running: r.status === RUNNING || Boolean(r.busy), root, source })),
-    );
+             from conversation_summaries`;
+    const raw = db.prepare(`${select} order by last_modified_time desc limit ${SUMMARY_LIMIT}`).all();
+    // 목록 안 워커의 group_id 가 가리키는 조정자 줄이 500줄 밖으로 밀렸으면 그 줄만 id 로 따로 읽는다 (#353).
+    // 읽지 않으면 워커가 묶이지 않고 최상위로 흩어진다. 읽는 수는 MISSING_COORD_LIMIT 개로 막는다.
+    // 더한 줄은 목록 안의 어느 줄보다 오래됐으므로 뒤에 붙여 최근 순서를 지킨다.
+    // 목록이 최근 순이라, 상한에 걸리면 가장 최근 줄이 가리키는 조정자부터 남는다.
+    if (cols.has('group_id')) {
+      const have = new Set(raw.map((r) => r.id));
+      const missing = [...new Set(raw.filter((r) => !r.parent && r.grp && !have.has(r.grp)).map((r) => r.grp))].slice(0, MISSING_COORD_LIMIT);
+      if (missing.length) {
+        raw.push(...db.prepare(`${select} where conversation_id in (${missing.map(() => '?').join(', ')}) order by last_modified_time desc`).all(...missing));
+      }
+    }
+    const rows = groupRows(raw.map((r) => ({ ...r, cwd: cwdOf(r.ws), updatedAt: parseTime(r.modified), running: r.status === RUNNING || Boolean(r.busy), root, source })));
     if (sigOf(path, false) === mainSig) summaryCache.set(root, (summaries = { sig, rows }));
   } catch (e) {
     debugIo('agy', 'conversation_summaries read failed', e, path);
@@ -686,6 +695,8 @@ export function matchLive(procs, rows, filesOf = openFiles, dir = AGY_ROOT) {
   const byId = new Map(rows.map((r) => [r.id, r]));
   const live = new Map();
   const loose = [];
+  // 묶음마다 워커 프로세스로 더 흡수할 수 있는 남은 수 (guessByCwd).
+  const spare = new Map();
   for (const p of procs) {
     const files = filesOf(p.pid);
     const ids = (files ?? []).flatMap((f) => dirs.map((d) => idFromPath(f, d))).filter((id) => id && byId.has(id));
@@ -697,11 +708,45 @@ export function matchLive(procs, rows, filesOf = openFiles, dir = AGY_ROOT) {
       continue;
     }
     // /proc 이 없으면 같은 작업 폴더에서 가장 최근에 바뀐 대화를 고른다.
-    const guess = files === null ? rows.find((r) => !r.parent && r.source !== 'app' && r.cwd === p.cwd && !live.has(r.id)) : null;
-    if (guess) live.set(guess.id, p.pid);
-    else loose.push(p);
+    if (files === null) {
+      const guess = guessByCwd(p, rows, byId, live, spare);
+      if (guess === ABSORBED) continue;
+      if (guess) {
+        live.set(guess, p.pid);
+        continue;
+      }
+    }
+    loose.push(p);
   }
   return { live, loose };
+}
+
+// swarm 워커가 agy 프로세스를 따로 띄우는지는 공개 문서로 확인하지 못했다 (#353). 문서는 `/swarm` 이 워커마다 대화를
+// 따로 만든다고만 한다. 따로 띄운다면 그 프로세스는 /proc 없는 OS 에서 작업 폴더로만 짐작되는데, 묶인 워커(group_id 로
+// parent 가 채워진 줄)를 후보에서 빼면 이미 끝난 다른 최상위 대화를 잡는다. 그래서 짐작은 다음 규칙을 따른다.
+// 1. 같은 작업 폴더의 줄을 최근 순서로 본다. 최상위 줄은 그 자신, 묶인 워커는 그 조정자 묶음(rootOf)이 후보다.
+//    group_id 없이 부모 id 만 있는 서브에이전트는 지금처럼 건너뛴다.
+// 2. 후보 묶음이 아직 짝이 없으면 그 묶음에 프로세스를 준다.
+// 3. 이미 짝이 있으면, 그 묶음에 실행 중인 묶인 워커 수만큼만 프로세스를 더 흡수한다 (워커 프로세스로 본다, 행은 늘지 않는다).
+//    다 차면 다음 줄로 넘어간다. 워커가 실행 중이 아니면 흡수하지 않으므로 워커가 프로세스를 따로 띄우지 않는 경우에도
+//    같은 폴더의 다른 세션을 끝난 워커 묶음에 빼앗기지 않는다.
+const ABSORBED = Symbol('absorbed');
+const isGroupedWorker = (r) => Boolean(r.parent && r.grp && r.parent === r.grp && r.id !== r.grp);
+
+function guessByCwd(p, rows, byId, live, spare) {
+  for (const r of rows) {
+    if (r.source === 'app' || r.cwd !== p.cwd) continue;
+    const worker = isGroupedWorker(r);
+    if (r.parent && !worker) continue;
+    const key = worker ? rootOf(r.id, byId) : r.id;
+    if (!live.has(key)) return key;
+    if (!spare.has(key)) spare.set(key, rows.filter((w) => w.source !== 'app' && w.running && isGroupedWorker(w) && rootOf(w.id, byId) === key).length);
+    if (spare.get(key) > 0) {
+      spare.set(key, spare.get(key) - 1);
+      return ABSORBED;
+    }
+  }
+  return null;
 }
 
 // wait: 이 서브에이전트가 허락을 기다리는 도구 (subWait 가 정한다). 기다리면 상태를 'waiting' 으로 두고 무엇을 기다리는지 보인다.
@@ -927,7 +972,10 @@ export function collectAgy({ showEnded, budget, roots = agyRoots() }) {
   const out = [];
   // 살아 있는 대화부터 읽어 읽기 한도가 오래된 기록에 먼저 쓰이지 않게 한다.
   // 부모가 목록에 없는 서브에이전트(목록 상한 밖)는 혼자 최상위로 본다.
-  const tops = rows.filter((r) => rootOf(r.id, byId) === r.id && (live.has(r.id) || (showEnded && Date.now() - (r.updatedAt ?? 0) < RECENT_MS)));
+  // 최근에 바뀌었는지는 묶음 전체(대표와 그 아래 서브에이전트·워커) 가운데 가장 늦은 시각으로 본다 (#353).
+  // 오래된 조정자 아래 워커가 방금 바뀌었으면 묶음째 보인다 (조정자 시각만 보면 묶음 전체가 숨는다).
+  const latestOf = (r) => Math.max(r.updatedAt ?? 0, ...(children.get(r.id) ?? []).map((c) => c.updatedAt ?? 0));
+  const tops = rows.filter((r) => rootOf(r.id, byId) === r.id && (live.has(r.id) || (showEnded && Date.now() - latestOf(r) < RECENT_MS)));
   tops.sort((a, b) => Number(live.has(b.id)) - Number(live.has(a.id)));
   for (const r of tops) {
     const isLive = live.has(r.id);

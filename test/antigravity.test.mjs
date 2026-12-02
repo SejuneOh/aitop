@@ -798,3 +798,66 @@ test('swarm: 대표의 부모 사슬에 든 워커는 고리를 만들지 않게
   groupRows(rows);
   assert.deepEqual(rows.map((r) => [r.id, r.parent]), [['g', 'w'], ['w', ''], ['x', 'g']]);
 });
+
+// ---- swarm 남은 두 경우 (#353) ----
+test('swarm: /proc 이 없을 때 워커 프로세스는 이미 짝지은 조정자 묶음에 들고, 끝난 다른 대화를 잡지 않는다 (#353)', () => {
+  const rows = [
+    { id: 'w1', parent: 'c', grp: 'c', cwd: '/s', running: true },
+    { id: 'c', parent: '', grp: 'c', cwd: '/s', running: true },
+    { id: 'old', parent: '', cwd: '/s' },
+  ];
+  // 어느 프로세스가 먼저 와도 조정자 묶음 하나와 짝지어지고, 끝난 대화 old 는 살아 있는 것으로 보이지 않는다.
+  for (const procs of [[{ pid: 1, cwd: '/s' }, { pid: 2, cwd: '/s' }], [{ pid: 2, cwd: '/s' }, { pid: 1, cwd: '/s' }]]) {
+    const { live, loose } = matchLive(procs, rows, () => null);
+    assert.deepEqual([...live.keys()], ['c']);
+    assert.deepEqual(loose, []);
+  }
+  // 실행 중인 워커 수보다 많은 프로세스는 다음 최상위 대화로 간다.
+  const { live } = matchLive([1, 2, 3].map((pid) => ({ pid, cwd: '/s' })), rows, () => null);
+  assert.deepEqual([...live], [['c', 1], ['old', 3]]);
+});
+
+test('swarm: /proc 이 없을 때 끝난 워커는 같은 폴더의 다른 세션 프로세스를 흡수하지 않는다 (#353)', () => {
+  const rows = [
+    { id: 'w1', parent: 'c', grp: 'c', cwd: '/s', running: false },
+    { id: 'c', parent: '', grp: 'c', cwd: '/s' },
+    { id: 'y', parent: '', cwd: '/s' },
+  ];
+  const { live, loose } = matchLive([{ pid: 1, cwd: '/s' }, { pid: 2, cwd: '/s' }], rows, () => null);
+  assert.deepEqual([...live], [['c', 1], ['y', 2]]);
+  assert.deepEqual(loose, []);
+});
+
+test('swarm: 조정자 줄이 최근 500줄 밖으로 밀려도 id 로 따로 읽어 워커를 묶는다 (#353)', { skip: noSqlite }, () => {
+  const now = Date.now();
+  const swarm = [
+    { id: 'swf-coord', title: '조정자', modified: ts(now - 60_000), tokens: 100, group: 'swf-coord' },
+    { id: 'swf-fix-1', modified: ts(now - 1000), agent: 'fix-1', tokens: 1, group: 'swf-coord' },
+    { id: 'swf-fix-2', modified: ts(now - 2000), agent: 'fix-2', tokens: 2, group: 'swf-coord' },
+  ];
+  // 조정자보다 최근에 바뀐 다른 대화 500줄. 기록 파일은 만들지 않고, 결과는 sw 로 시작하는 id 만 본다.
+  const pad = Array.from({ length: 500 }, (_, i) => ({ id: `pad-${i}`, modified: ts(now - 50_000 + i), ws: ['file:///work/pad'] }));
+  for (const r of swarm) makeConversation(r.id, [{ input: r.tokens, output: 0 }]);
+  makeSummaries([...swarm.map(({ tokens, ...r }) => ({ ws: ['file:///work/swarm'], ...r })), ...pad]);
+  const out = swarmTops();
+  assert.deepEqual(out.map((s) => s.id), ['swf-coord']);
+  assert.equal(out[0].tokens.subCount, 2);
+  assert.equal(out[0].tokens.total, 103);
+});
+
+test('swarm: 조정자가 이틀 전에 바뀌었어도 워커가 방금 바뀌었으면 묶음째 보인다 (#353)', { skip: noSqlite }, () => {
+  const now = Date.now();
+  // 조정자가 500줄 밖이라 따로 읽는 경우와, 목록 안에 있는 경우를 함께 본다.
+  const pad = Array.from({ length: 500 }, (_, i) => ({ id: `pad-${i}`, modified: ts(now - 2 * 86400_000 + 60_000 + i), ws: ['file:///work/pad'] }));
+  for (const extra of [pad, []]) {
+    const swarm = [
+      { id: 'swr-coord', title: '오래된 조정자', modified: ts(now - 2 * 86400_000), tokens: 100, group: 'swr-coord' },
+      { id: 'swr-fix-1', modified: ts(now - 5000), agent: 'fix-1', tokens: 1, group: 'swr-coord' },
+    ];
+    for (const r of swarm) makeConversation(r.id, [{ input: r.tokens, output: 0 }]);
+    makeSummaries([...swarm.map(({ tokens, ...r }) => ({ ws: ['file:///work/swarm'], ...r })), ...extra]);
+    const out = swarmTops();
+    assert.deepEqual(out.map((s) => s.id), ['swr-coord']);
+    assert.equal(out[0].tokens.subCount, 1);
+  }
+});
