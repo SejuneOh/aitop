@@ -56,6 +56,9 @@ const paths = {
   sub: rollout('sub', 1 * MIN, { source: { subagent: { thread_spawn: { parent_thread_id: 'x' } } }, originator: 'codex_cli_rs' }),
   // 어제 앱에서 연 세션을 방금 CLI 에서 `codex resume` 으로 이어 쓴 기록 (#352). 이어 써도 session_meta 는 그대로다.
   resumed: rollout('resumed', 5000, { ...APP, cwd: '/work/resumed', timestamp: new Date(Date.now() - 20 * 3600_000).toISOString() }),
+  // 하루 넘게 쉰 기록 (searchByCwd 의 30일 찾기). 같은 폴더의 앱 세션이 CLI 세션보다 나중에 쓰였다.
+  oldApp: rollout('oldApp', 30 * 3600_000, { ...APP, cwd: '/work/old' }),
+  oldCli: rollout('oldCli', 35 * 3600_000, { source: 'cli', originator: 'codex_cli_rs', cwd: '/work/old' }),
 };
 
 // 예전 형식의 캐시: originator·source 칸이 없고 기록 끝까지 읽은 것으로 되어 있다.
@@ -200,6 +203,15 @@ test('isCodexAppServer: 목록에 없는 옵션 뒤 인자는 값일 수 있어 
   assert.equal(isCodexAppServer(['codex', '--new-opt', 'x', '-c', 'app-server']), false);
 });
 
+test('isCodexAppServer: 값을 받지 않는 알려진 옵션 뒤 인자는 하위 명령이다 (#352 리뷰)', () => {
+  assert.equal(isCodexAppServer(['codex', '--full-auto', 'exec', 'app-server']), false);
+  assert.equal(isCodexAppServer(['codex', '--search', 'exec', 'app-server']), false);
+  assert.equal(isCodexAppServer(['codex', '--oss', '--yolo', 'resume', 'app-server']), false);
+  assert.equal(isCodexAppServer(['codex', '--search', 'app-server']), true);
+  // 새로 아는 값 옵션의 값은 건너뛴다.
+  assert.equal(isCodexAppServer(['codex', '--remote', 'app-server']), false);
+});
+
 test('app-server 가 없으면 CLI 프로세스(작업 폴더 짝짓기)는 resume 한 앱 세션과 짝짓는다 (#352)', () => {
   const CLI = { pid: 9004, argv: ['/usr/bin/codex', 'resume'], cwd: '/work/resumed', ago: 20_000 };
   const r = run({ server: false, others: [CLI] });
@@ -226,4 +238,14 @@ test('app-server 가 없어도 CLI 프로세스는 같은 폴더의 CLI 세션�
   assert.equal(mine.length, 1);
   assert.equal(mine[0].origin, 'cli');
   for (const id of ['app1', 'app2', 'ide']) assert.equal(r[id].live, false, id);
+});
+
+test('30일 찾기로 앱 세션을 받은 CLI 는 app-server 가 다시 뜨면 CLI 세션을 다시 찾는다 (#352 리뷰)', () => {
+  const CLI = { pid: 9008, argv: ['/usr/bin/codex'], cwd: '/work/old', ago: 40 * 3600_000 };
+  const before = run({ server: false, others: [CLI] });
+  assert.equal(before.oldApp.pid, CLI.pid);
+  const after = run({ others: [CLI] });
+  assert.equal(after.oldCli?.pid, CLI.pid);
+  assert.equal(after.oldApp?.pid ?? null, null);
+  assert.equal(after['pid-9008'], undefined);
 });

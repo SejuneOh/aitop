@@ -223,12 +223,13 @@ function latestFor(dirs, cwd, since, taken, appOk) {
 
 function searchByCwd(pid, cwd, taken, startOf, appOk = false) {
   const memo = foundByPid.get(pid);
-  // 앱·IDE 세션을 찾아 두었는데 app-server 가 다시 뜨면 그 세션은 app-server 에 돌려준다.
-  if (memo?.path) return taken.has(memo.path) || (!appOk && originOf(headMeta(memo.path)) !== 'cli') ? null : memo.path;
+  // 찾아 둔 앱·IDE 세션은 app-server 가 다시 뜨면 app-server 에 돌려주고, 아래에서 CLI 세션을 다시 찾는다.
+  const keep = memo?.path && (appOk || originOf(headMeta(memo.path)) === 'cli');
+  if (keep) return taken.has(memo.path) ? null : memo.path;
   const dirs = dayDirs(OLD_DAYS);
   // app-server 가 꺼지면 앱·IDE 세션도 후보가 되므로 다시 찾는다.
   const sig = foldersSignature(dirs) + (appOk ? '|app' : '');
-  if (memo && memo.sig === sig) return null;
+  if (memo && !memo.path && memo.sig === sig) return null;
   const since = startOf(pid);
   if (since === null) return null;
   const path = latestFor(dirs, cwd, since, taken, appOk);
