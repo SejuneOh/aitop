@@ -189,7 +189,8 @@ function foldersSignature(dirs) {
     .join('|');
 }
 
-function latestFor(dirs, cwd, since, taken) {
+// appOk: 앱·IDE 세션도 줄지 (collectCodex 의 appOk).
+function latestFor(dirs, cwd, since, taken, appOk) {
   let best = null;
   const listed = new Set();
   for (const dir of dirs) {
@@ -212,23 +213,26 @@ function latestFor(dirs, cwd, since, taken) {
       } catch {
         continue;
       }
-      // CLI 프로세스에는 CLI 세션만 준다. 앱·IDE 세션은 app-server 의 것이다 (#306).
-      if (m >= since && (!best || m > best.mtime) && headCwd(p) === cwd && originOf(headMeta(p)) === 'cli') best = { path: p, mtime: m };
+      // CLI 프로세스에는 CLI 세션만 준다. 앱·IDE 세션은 app-server 의 것이다 (#306). app-server 가 없으면 앱·IDE 세션도 준다 (#352).
+      if (m >= since && (!best || m > best.mtime) && headCwd(p) === cwd && (appOk || originOf(headMeta(p)) === 'cli')) best = { path: p, mtime: m };
     }
   }
   for (const p of cwdByPath.keys()) if (!listed.has(p)) cwdByPath.delete(p);
   return best?.path ?? null;
 }
 
-function searchByCwd(pid, cwd, taken, startOf) {
+function searchByCwd(pid, cwd, taken, startOf, appOk = false) {
   const memo = foundByPid.get(pid);
-  if (memo?.path) return taken.has(memo.path) ? null : memo.path;
+  // 찾아 둔 앱·IDE 세션은 app-server 가 다시 뜨면 app-server 에 돌려주고, 아래에서 CLI 세션을 다시 찾는다.
+  const keep = memo?.path && (appOk || originOf(headMeta(memo.path)) === 'cli');
+  if (keep) return taken.has(memo.path) ? null : memo.path;
   const dirs = dayDirs(OLD_DAYS);
-  const sig = foldersSignature(dirs);
-  if (memo && memo.sig === sig) return null;
+  // app-server 가 꺼지면 앱·IDE 세션도 후보가 되므로 다시 찾는다.
+  const sig = foldersSignature(dirs) + (appOk ? '|app' : '');
+  if (memo && !memo.path && memo.sig === sig) return null;
   const since = startOf(pid);
   if (since === null) return null;
-  const path = latestFor(dirs, cwd, since, taken);
+  const path = latestFor(dirs, cwd, since, taken, appOk);
   foundByPid.set(pid, { path, sig });
   return path;
 }
@@ -514,27 +518,36 @@ export function collectCodex({ showEnded, budget, filesOf = openFiles, startOf =
     else slots.set(p.cwd, [...(slots.get(p.cwd) ?? []), p.pid]);
   }
   // CLI 프로세스(작업 폴더·시작 시각 짝짓기)에는 CLI 세션만 준다. 앱·IDE 세션은 app-server 의 것이다 (#306).
-  const cliOnly = (f) => originOf(states.get(f.path) ?? {}) === 'cli';
-  for (const f of files) {
-    if (liveByPath.has(f.path) || isZst(f.path) || !cliOnly(f)) continue;
-    const free = slots.get(states.get(f.path).cwd);
-    const i = free?.findIndex((pid) => {
-      const since = startOf(pid);
-      return since === null || f.mtime >= since;
-    }) ?? -1;
-    if (i >= 0) liveByPath.set(f.path, free.splice(i, 1)[0]);
-  }
-  // 작업 폴더를 모르는 프로세스(Windows)는 폴더와 상관없이 시작 시각으로만 짝짓는다 (pairByStart).
-  if (anyCwd.length) {
-    const free = files.filter((f) => !liveByPath.has(f.path) && !isZst(f.path) && cliOnly(f));
-    for (const [path, pid] of pairByStart(anyCwd, free, (p) => states.get(p)?.startedAt, startOf)) liveByPath.set(path, pid);
+  // 다만 app-server 프로세스가 하나도 없으면 최근에 쓰인 앱·IDE 세션은 CLI 가 `codex resume` 으로 이어 쓰는 것이다
+  // (이어 쓸 때 Codex 는 session_meta 를 새로 쓰지 않아 기록의 출처는 앱·IDE 로 남는다). 그때는 CLI 세션을 먼저 짝지은 뒤,
+  // 남은 CLI 프로세스에 앱·IDE 세션을 같은 규칙으로 준다 (#352). 열린 파일 목록이 없는 OS(macOS, Windows)를 위한 것이다.
+  const appOk = !procs.some((p) => isCodexAppServer(p.argv ?? []));
+  const isCli = (f) => originOf(states.get(f.path) ?? {}) === 'cli';
+  for (const ok of appOk ? [isCli, (f) => !isCli(f)] : [isCli]) {
+    for (const f of files) {
+      if (liveByPath.has(f.path) || isZst(f.path) || !ok(f)) continue;
+      const free = slots.get(states.get(f.path).cwd);
+      const i = free?.findIndex((pid) => {
+        const since = startOf(pid);
+        return since === null || f.mtime >= since;
+      }) ?? -1;
+      if (i >= 0) liveByPath.set(f.path, free.splice(i, 1)[0]);
+    }
+    // 작업 폴더를 모르는 프로세스(Windows)는 폴더와 상관없이 시작 시각으로만 짝짓는다 (pairByStart).
+    if (anyCwd.length) {
+      const free = files.filter((f) => !liveByPath.has(f.path) && !isZst(f.path) && ok(f));
+      for (const [path, pid] of pairByStart(anyCwd, free, (p) => states.get(p)?.startedAt, startOf)) {
+        liveByPath.set(path, pid);
+        anyCwd.splice(anyCwd.indexOf(pid), 1);
+      }
+    }
   }
 
   const alive = new Set(procs.map((p) => p.pid));
   for (const pid of foundByPid.keys()) if (!alive.has(pid)) foundByPid.delete(pid);
   for (const [cwd, pids] of slots) {
     for (const pid of [...pids]) {
-      const path = searchByCwd(pid, cwd, liveByPath, startOf);
+      const path = searchByCwd(pid, cwd, liveByPath, startOf, appOk);
       if (path && claim(path, pid)) pids.splice(pids.indexOf(pid), 1);
     }
   }

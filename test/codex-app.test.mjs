@@ -54,6 +54,11 @@ const paths = {
   migr2: rollout('migr2', 1 * MIN, {}, [{ type: 'response_item', payload: { source: 'vscode', originator: 'Codex Desktop' } }]),
   // 서브에이전트 기록의 source 는 객체다.
   sub: rollout('sub', 1 * MIN, { source: { subagent: { thread_spawn: { parent_thread_id: 'x' } } }, originator: 'codex_cli_rs' }),
+  // 어제 앱에서 연 세션을 방금 CLI 에서 `codex resume` 으로 이어 쓴 기록 (#352). 이어 써도 session_meta 는 그대로다.
+  resumed: rollout('resumed', 5000, { ...APP, cwd: '/work/resumed', timestamp: new Date(Date.now() - 20 * 3600_000).toISOString() }),
+  // 하루 넘게 쉰 기록 (searchByCwd 의 30일 찾기). 같은 폴더의 앱 세션이 CLI 세션보다 나중에 쓰였다.
+  oldApp: rollout('oldApp', 30 * 3600_000, { ...APP, cwd: '/work/old' }),
+  oldCli: rollout('oldCli', 35 * 3600_000, { source: 'cli', originator: 'codex_cli_rs', cwd: '/work/old' }),
 };
 
 // 예전 형식의 캐시: originator·source 칸이 없고 기록 끝까지 읽은 것으로 되어 있다.
@@ -65,10 +70,11 @@ for (const name of ['migr', 'migr2', 'sub']) {
 }
 
 const SERVER = { pid: 9001, argv: ['/opt/codex/codex', 'app-server', '--listen', 'stdio://'], cwd: '/' };
-const run = ({ serverAgo = 3 * MIN, filesOf = () => null, others = [] } = {}) => {
+const run = ({ serverAgo = 3 * MIN, filesOf = () => null, others = [], server = true } = {}) => {
   const since = Date.now() - serverAgo;
   const starts = new Map([[SERVER.pid, since], ...others.map((p) => [p.pid, Date.now() - p.ago])]);
-  const rows = collectCodex({ showEnded: true, canList: () => true, procsOf: () => [SERVER, ...others], startOf: (pid) => starts.get(pid) ?? null, filesOf });
+  const procs = server ? [SERVER, ...others] : others;
+  const rows = collectCodex({ showEnded: true, canList: () => true, procsOf: () => procs, startOf: (pid) => starts.get(pid) ?? null, filesOf });
   return Object.fromEntries(rows.map((r) => [r.id, r]));
 };
 
@@ -184,4 +190,62 @@ test('originator 가 없는 예전 캐시는 첫 줄에서 채우고 캐시에 �
   assert.equal(saved.originator, 'Codex Desktop');
   assert.equal(saved.source, 'vscode');
   assert.equal(JSON.parse(readFileSync(cacheFile(paths.sub), 'utf8')).source, 'subagent');
+});
+
+test('isCodexAppServer: 목록에 없는 옵션 뒤 인자는 값일 수 있어 app-server 를 한 칸 더 찾는다 (#352)', () => {
+  assert.equal(isCodexAppServer(['codex', '--new-opt', 'x', 'app-server']), true);
+  assert.equal(isCodexAppServer(['node', '/x/bin/codex.js', '-z', 'x', 'app-server', '--listen', 'stdio://']), true);
+  assert.equal(isCodexAppServer(['codex', '--new-flag', 'app-server']), true);
+  // 값이 = 로 붙은 옵션 뒤, 또는 값 하나를 넘긴 뒤의 인자는 하위 명령이다.
+  assert.equal(isCodexAppServer(['codex', '--new-opt=x', 'exec', 'app-server']), false);
+  assert.equal(isCodexAppServer(['codex', '--new-opt', 'x', 'exec', 'app-server']), false);
+  assert.equal(isCodexAppServer(['codex', '--new-opt', '--', 'app-server']), false);
+  assert.equal(isCodexAppServer(['codex', '--new-opt', 'x', '-c', 'app-server']), false);
+});
+
+test('isCodexAppServer: 값을 받지 않는 알려진 옵션 뒤 인자는 하위 명령이다 (#352 리뷰)', () => {
+  assert.equal(isCodexAppServer(['codex', '--full-auto', 'exec', 'app-server']), false);
+  assert.equal(isCodexAppServer(['codex', '--search', 'exec', 'app-server']), false);
+  assert.equal(isCodexAppServer(['codex', '--oss', '--yolo', 'resume', 'app-server']), false);
+  assert.equal(isCodexAppServer(['codex', '--search', 'app-server']), true);
+  // 새로 아는 값 옵션의 값은 건너뛴다.
+  assert.equal(isCodexAppServer(['codex', '--remote', 'app-server']), false);
+});
+
+test('app-server 가 없으면 CLI 프로세스(작업 폴더 짝짓기)는 resume 한 앱 세션과 짝짓는다 (#352)', () => {
+  const CLI = { pid: 9004, argv: ['/usr/bin/codex', 'resume'], cwd: '/work/resumed', ago: 20_000 };
+  const r = run({ server: false, others: [CLI] });
+  assert.equal(r.resumed.live, true);
+  assert.equal(r.resumed.pid, CLI.pid);
+  assert.equal(r.resumed.origin, 'app');
+  assert.equal(r['pid-9004'], undefined, '첫 입력 전 줄이 없다');
+  // app-server 가 있으면 예전처럼 app-server 의 세션이다.
+  const s = run({ others: [{ ...CLI, pid: 9005 }] });
+  assert.equal(s.resumed.pid, SERVER.pid);
+  assert.ok(s['pid-9005']);
+});
+
+test('app-server 가 없으면 작업 폴더를 모르는 CLI 프로세스(Windows)도 resume 한 앱 세션과 짝짓는다 (#352)', () => {
+  const CLI = { pid: 9006, argv: ['codex.exe'], cwd: null, cwdUnknown: true, ago: 20_000 };
+  const r = run({ server: false, others: [CLI] });
+  assert.equal(r.resumed.pid, CLI.pid);
+});
+
+test('app-server 가 없어도 CLI 프로세스는 같은 폴더의 CLI 세션을 앱 세션보다 먼저 받는다 (#352)', () => {
+  const CLI = { pid: 9007, argv: ['/usr/bin/codex'], cwd: '/work/same', ago: 90_000 };
+  const r = run({ server: false, others: [CLI] });
+  const mine = Object.values(r).filter((x) => x.pid === CLI.pid);
+  assert.equal(mine.length, 1);
+  assert.equal(mine[0].origin, 'cli');
+  for (const id of ['app1', 'app2', 'ide']) assert.equal(r[id].live, false, id);
+});
+
+test('30일 찾기로 앱 세션을 받은 CLI 는 app-server 가 다시 뜨면 CLI 세션을 다시 찾는다 (#352 리뷰)', () => {
+  const CLI = { pid: 9008, argv: ['/usr/bin/codex'], cwd: '/work/old', ago: 40 * 3600_000 };
+  const before = run({ server: false, others: [CLI] });
+  assert.equal(before.oldApp.pid, CLI.pid);
+  const after = run({ others: [CLI] });
+  assert.equal(after.oldCli?.pid, CLI.pid);
+  assert.equal(after.oldApp?.pid ?? null, null);
+  assert.equal(after['pid-9008'], undefined);
 });
