@@ -200,17 +200,26 @@ const CODEX_VALUE_FLAGS = new Set(['-c', '--config', '--enable', '--disable', '-
 // Codex 앱(ChatGPT Desktop)·VS Code 확장이 띄우는 `codex app-server`. 한 프로세스가 여러 세션을 돌리고,
 // 프로세스의 작업 폴더는 세션 폴더와 상관이 없다 (#306).
 // 실행 파일(codex, node …/codex.js) 뒤 옵션이 아닌 첫 인자가 app-server 일 때만 맞다. `--` 뒤는 지시 글이라 하위 명령이 아니다.
+// 목록(CODEX_VALUE_FLAGS)에 있는 옵션의 값은 건너뛴다. 목록에 없는 옵션(--x, = 없이) 바로 뒤 인자는 그 옵션의 값일 수도 있어,
+// app-server 가 아니면 하위 명령으로 정하지 않고 다음 인자를 하나 더 본다 (#352. 예: codex --new-opt x app-server).
+// 그 밖의 첫 인자는 하위 명령이다: `codex exec app-server` 는 exec 가 하위 명령이라 거짓.
+// 알려진 한계: 값을 받지 않는 모르는 옵션 뒤의 하위 명령(codex --new-flag exec app-server)은 값으로 보고 넘겨 참이 된다.
 export function isCodexAppServer(argv) {
   const at = argv.slice(0, 2).findIndex(isCodexExe);
   if (at < 0) return false;
+  let maybeValue = false;
   for (let i = at + 1; i < argv.length; i++) {
     const a = argv[i];
     if (a === '--') return false;
     if (a.startsWith('-')) {
       if (CODEX_VALUE_FLAGS.has(a)) i++;
+      // 값이 = 로 붙었으면(--x=1) 뒤 인자는 값이 아니다.
+      maybeValue = !CODEX_VALUE_FLAGS.has(a) && !a.includes('=');
       continue;
     }
-    return a === 'app-server';
+    if (a === 'app-server') return true;
+    if (!maybeValue) return false;
+    maybeValue = false;
   }
   return false;
 }
