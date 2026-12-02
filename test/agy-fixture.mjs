@@ -86,10 +86,13 @@ export function makeSummaries(root, rows) {
       parent_conversation_id text not null default '', nesting_depth integer not null default 0, not_fully_idle numeric not null default false,
       killed numeric not null default false${grouped ? ", group_id text not null default ''" : ''})`);
   const ins = db.prepare(`insert into conversation_summaries values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?${grouped ? ', ?' : ''})`);
+  // 줄이 많을 때(500줄 넘게) 줄마다 디스크에 쓰지 않도록 한 번에 넣는다.
+  db.exec('begin');
   for (const r of rows) {
     const v = [r.id, r.title ?? '', r.steps ?? 1, r.modified, JSON.stringify(r.ws ?? []), r.status ?? 'CASCADE_RUN_STATUS_IDLE', r.agent ?? '', r.parent ?? '', r.parent ? 1 : 0, r.busy ? 1 : 0, 0];
     ins.run(...v, ...(grouped ? [r.group ?? ''] : []));
   }
+  db.exec('commit');
   db.close();
 }
 
