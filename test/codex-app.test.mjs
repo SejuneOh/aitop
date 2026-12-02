@@ -119,7 +119,7 @@ test('CLI 세션(codex_cli_rs, source cli)은 app-server 로 실행 중이 되�
   assert.equal(r.cli.origin, 'cli');
 });
 
-test('app-server 가 열어 둔 rollout 을 알면(Linux) 그 파일들만 짝짓는다', () => {
+test('app-server 가 열어 둔 rollout 을 알면(Linux) 그 파일들만 짝짓는다', { skip: process.platform === 'win32' && 'Windows: 열린 파일 목록(openFiles)은 /proc 전용이라 늘 null, rollout 판정도 / 경로 기준' }, () => {
   const r = run({ filesOf: (pid) => (pid === SERVER.pid ? ['/dev/null', paths.app2, paths.before] : null) });
   assert.equal(r.app2.live, true);
   assert.equal(r.app2.pid, SERVER.pid);
