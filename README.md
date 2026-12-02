@@ -684,6 +684,8 @@ The UI follows your locale: English by default, Korean when the locale starts wi
 - Sessions that run in the cloud or on another host (Claude Code on the web/`--cloud`, Cowork cloud tasks, Codex cloud tasks, Antigravity `--remote-agent`, SSH hosts) leave no history on this machine, so aitop can't show them.
 - SSH hosts you can reach show up with [`--remote`](#remote-hosts-and-wsl-distros), if aitop is installed there.
 - Remote Control sessions run locally and do show up.
+- Codex app and VS Code extension sessions (one `codex app-server` process for many sessions) are paired by the logs that process holds open on Linux; elsewhere an app or IDE session counts as running while it was written after the server started and in the last 10 minutes. The detail panel and `--json` (`origin`: app, ide or cli, plus `originator`) show where a session came from.
+- An app session is told apart by `source: vscode` and an `originator` containing "Desktop". The desktop app's real `originator` value is not confirmed yet; if it differs, the session shows as IDE with the raw value in brackets.
 
 ## How it differs from similar tools
 

@@ -375,6 +375,20 @@ function fitGroups(groups, w) {
   return kept.flatMap((g) => g.segs);
 }
 
+// Codex 세션이 열린 곳 (#306): 앱 · IDE · CLI. originator 가 이미 아는 값이 아니면 괄호로 원래 값을 덧붙인다.
+const KNOWN_ORIGINATORS = new Set(['codex_cli_rs', 'codex_vscode', 'codex_exec']);
+function originText(s) {
+  if (s.tool !== 'codex' || !s.origin) return '';
+  const label = s.origin === 'app' ? tr('detail.app') : s.origin === 'ide' ? 'IDE' : 'CLI';
+  return s.originator && !KNOWN_ORIGINATORS.has(s.originator) ? `${label} (${s.originator})` : label;
+}
+
+// 종류 칸의 글: 종류 뒤에 Antigravity 앱(#303)은 '앱', Cowork(#304)는 실행 방식(local-agent), Codex 는 열린 곳(#306)을 붙인다.
+function kindText(s) {
+  const extra = s.source === 'app' ? tr('detail.app') : s.tool === 'cowork' && s.entrypoint ? s.entrypoint : originText(s);
+  return `${s.kind ?? '-'}${extra ? ` · ${extra}` : ''}`;
+}
+
 // 좁은 화면의 요약 두 줄.
 // 1줄: 상태 · 폴더 · 브랜치 · 종류 · 시작.
 // 2줄: 571k +서브2 (입력 90.3k·출력 18.4k·캐시 463k·적중 80%) · $0.17 · ctx 5% · pid 218093. 캐시는 읽기와 쓰기를 더한 값이다.
@@ -387,8 +401,8 @@ export function summaryLines(s, w, frame, view) {
   const cache = cacheState(s);
   const optional = [
     s.branch && [sep, { t: s.branch, fg: PALETTE.info }],
-    // Cowork(#304)는 실행 방식(local-agent)을 붙인다.
-    s.kind && [sep, { t: s.source === 'app' ? `${s.kind} · ${tr('detail.app')}` : s.tool === 'cowork' && s.entrypoint ? `${s.kind} · ${s.entrypoint}` : s.kind, fg: PALETTE.info }],
+    // Cowork(#304)는 실행 방식(local-agent), Codex(#306)는 열린 곳을 붙인다 (kindText).
+    s.kind && [sep, { t: kindText(s), fg: PALETTE.info }],
     s.startedAt && [sep, { t: tr('detail.startedAgo', { at: hhmm(s.startedAt), ago: fmtAgo(NOW - s.startedAt) }), fg: PALETTE.info }],
     // 캐시 남은 시간은 표의 STATUS 칸과 같은 짧은 글로, 가장 먼저 뺀다.
     cache && [sep, { t: cache.text, fg: cache.fg, bold: cache.bold }],
@@ -561,8 +575,8 @@ export function detail(s, W, H, frame, view) {
   kv(tr('detail.folder'), tilde(s.cwd));
   if (s.branch) kv(tr('detail.branch'), s.branch);
   kv(tr('detail.model'), s.model ?? '-');
-  // Antigravity 데스크톱 앱의 대화는 종류 뒤에 짧게 '앱' 을 붙인다 (#303, 표에는 열을 만들지 않는다).
-  kv(tr('detail.kind'), `${s.kind ?? '-'}${s.source === 'app' ? ` · ${tr('detail.app')}` : ''}${s.tool === 'cowork' && s.entrypoint ? ` · ${s.entrypoint}` : ''}${s.pid ? ` · pid ${s.pid}` : ''}`);
+  // Antigravity 데스크톱 앱의 대화는 종류 뒤에 짧게 '앱' 을 붙인다 (#303, 표에는 열을 만들지 않는다). Codex 는 열린 곳(#306).
+  kv(tr('detail.kind'), `${kindText(s)}${s.pid ? ` · pid ${s.pid}` : ''}`);
   if (s.startedAt) kv(tr('detail.started'), tr('detail.ago', { at: clock(s.startedAt), ago: fmtAgo(NOW - s.startedAt) }));
 
   // 합계 = 메인 + 서브 = 입력 + 출력 + 캐시 읽기 + 캐시 쓰기 가 화면에서 그대로 맞아떨어지게 보인다.

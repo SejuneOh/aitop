@@ -180,9 +180,22 @@ export function findProcesses(match) {
 // Windows 목록기를 쓰는 동안(테스트가 끼운 것 포함)은 Windows 규칙으로 읽는다.
 const base = (p) => exeName(p, win ? 'win32' : process.platform);
 
-// `codex` 는 node 스크립트(…/bin/codex.js)이거나 네이티브 바이너리(codex-*)로 뜬다.
+// Codex 가 띄우는 보조 실행 파일. 같은 바이너리를 이 이름(arg0 링크)으로 다시 부르는 것이라 세션이 아니다 (#306).
+// 예: codex-linux-sandbox (Linux 샌드박스), codex-windows-sandbox-setup·codex-command-runner (Windows 샌드박스).
+const CODEX_HELPER = /sandbox|^codex-(command-runner|execve-wrapper|responses-api-proxy)$/;
+
+// `codex` 는 node 스크립트(…/bin/codex.js)이거나 네이티브 바이너리(codex-<플랫폼>, 예: codex-aarch64-apple-darwin)로 뜬다.
 export function isCodex(argv) {
-  return argv.slice(0, 2).some((a) => /^codex(\.js)?$/.test(base(a)) || /^codex-[\w-]+$/.test(base(a)));
+  return argv.slice(0, 2).some((a) => {
+    const b = base(a);
+    return /^codex(\.js)?$/.test(b) || (/^codex-[\w-]+$/.test(b) && !CODEX_HELPER.test(b));
+  });
+}
+
+// Codex 앱(ChatGPT Desktop)·VS Code 확장이 띄우는 `codex app-server`. 한 프로세스가 여러 세션을 돌리고,
+// 프로세스의 작업 폴더는 세션 폴더와 상관이 없다 (#306).
+export function isCodexAppServer(argv) {
+  return isCodex(argv) && argv.includes('app-server');
 }
 
 export function isGemini(argv) {
