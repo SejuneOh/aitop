@@ -71,7 +71,6 @@ export class AgyBook {
   }
 
   update(budget) {
-    updates++;
     // 서명을 본 stat 하나를 크기·수정 시각에도 나눠 쓴다 (따로 stat 하지 않는다, #326).
     const s = sigStat(this.path);
     const sig = s?.sig ?? null;
@@ -265,7 +264,7 @@ function recentFiles(days = DAYS, roots = agyRoots(), budget) {
   appMtimes = new Map([...known].filter(([p]) => inApp(p)));
   appWals = wals;
   // 미룬 이름이 있으면 다음 갱신에 목록을 다시 만든다 (LIST_TTL_MS 를 기다리지 않는다).
-  listed = { at: deferred ? 0 : Date.now(), files, days };
+  listed = { at: deferred ? 0 : Date.now(), files, days, unlisted: deferred };
   return files;
 }
 
@@ -279,6 +278,10 @@ let appWals = new Set();
 const writing = (p) => appWals.has(p) || cachedAppWal(dirname(dirname(p))).has(basename(p, '.db'));
 
 const books = new Map();
+
+// 앱 기록이 이번 실행에서 확인을 마쳤는지. checkedAt 은 지금 서명까지 다 읽었거나 실패로 멈춰 둔 서명을 본 때(settle)이고,
+// 캐시에서 막 불러와 아직 확인하지 않았거나 지난 확인이 덜 끝났으면 비어 있다.
+const settledNow = (b) => b.checkedAt != null;
 
 // 앱 기록의 확인을 마쳤을 때: 지금 서명까지 다 읽었거나 실패로 멈춰 둔 서명이면 TTL 을 시작하고, 아니면(덜 읽음·없음) 다음 갱신에 바로 본다.
 function settle(b, p, prev) {
@@ -331,7 +334,7 @@ function checkApps(files, checked, budget) {
   }
   return done;
 }
-// 앱 기록을 확인한 차례 (dueApps 가 오래 시도하지 않은 것부터 고를 때 쓴다).
+// 앱 기록을 확인한 차례 (checkApps 가 오래 시도하지 않은 것부터 고를 때 쓴다).
 let tries = 0;
 
 // 대화마다 날짜별 합계(days)와 5분 칸(slots), 처음 읽기가 덜 끝난 기록의 크기(pending)·전체 크기(size),
@@ -352,11 +355,16 @@ export function collectAgyLedger({ budget, days = DAYS } = {}) {
   // TTL 이 끝났어도 이번 갱신의 확인(recheckApps)에 들지 못했으면 지난 값을 쓰고 다음 갱신에 확인한다 (#326).
   // 이미 다 읽은 기록의 확인이 밀린 것이라 읽기 한도 바닥(exhausted)으로 치지 않는다 ('집계 중' 진행 줄이 뜨지 않는다).
   const tried = checkApps(files, checked, budget);
+  // 목록에 아직 넣지 못한(stat 을 미룬) 앱 기록 이름 수 (#356).
+  out.unlisted = listed.unlisted ?? 0;
+  // 이번 실행에서 확인을 마치지 못한 앱 기록 수. 목록에 못 넣은 이름과 함께 '집계 중' 진행률에 쓴다 (claude-ledger.mjs).
+  out.unsettled = 0;
   for (const p of files) {
     const b = books.get(p);
-    if (inApp(p) && !checked.has(p) && !tried.has(p) && b.checkedAt == null && (!b.complete || b.checkedAt === null)) {
-      // 이번 갱신에 확인하지 못한 앱 기록. 덜 읽었거나 지난 확인이 끝나지 않았으면 읽기 한도 바닥으로 알려
-      // '집계 중' 진행 줄과 빠른 다음 갱신이 이어지게 한다.
+    if (inApp(p) && !settledNow(b)) {
+      out.unsettled++;
+      // 이번 실행에서 아직 확인을 마치지 못한 앱 기록은 지난 값(캐시에서 불러온 값일 수 있다)을 쓴다.
+      // aitop 이 꺼져 있는 동안 바뀌었을 수 있으므로 읽기 한도 바닥으로 알려, 낡은 합계를 월별 보관함에 접지 않게 한다 (#356).
       budget.exhausted = true;
     }
     const size = b.lastSize ?? appMtimes.get(p)?.size ?? 0;
@@ -373,12 +381,9 @@ export function collectAgyLedger({ budget, days = DAYS } = {}) {
 
 // 테스트용: 기록을 연 횟수.
 let opens = 0;
-// 테스트용: 장부 확인(sigStat) 횟수.
-let updates = 0;
 export const _test = {
   reset: () => ((listed = { at: 0, files: [], days: 0 }), (appMtimes = new Map()), (appWals = new Set()), books.clear()),
   opens: () => opens,
-  updates: () => updates,
   // 기록 하나의 장부 (확인 시각 checkedAt 등을 보거나 바꾼다).
   book: (p) => books.get(p),
   // 앱 폴더 기록의 TTL 이 지난 것을 흉내 낸다.
