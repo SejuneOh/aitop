@@ -156,6 +156,22 @@ export function writeArchive(a, base, file = ARCHIVE_FILE) {
   }
 }
 
+// 구간 h([첫날, 끝날, 빠진 도구?]) 중 list 의 구간이 아직 덮지 않은 조각들. 도구 없는 구간은 모두를, 도구 있는 구간은 같은 도구만 덮는다.
+function uncovered(list, h) {
+  let parts = [[h[0], h[1]]];
+  for (const [x, y, tool] of list) {
+    if (tool && tool !== h[2]) continue;
+    parts = parts.flatMap(([p, q]) => {
+      if (y < p || x > q) return [[p, q]];
+      const out = [];
+      if (p < x) out.push([p, addDays(x, -1)]);
+      if (q > y) out.push([addDays(y, 1), q]);
+      return out;
+    });
+  }
+  return parts.map(([p, q]) => (h[2] ? [p, q, h[2]] : [p, q]));
+}
+
 // books 의 날짜별 장부를 [lo, hi] 안의 날만 보관함 a 에 접는다 (a 를 고친다). books: [{ tool, project, days }].
 // 부르는 쪽은 [lo, hi] 의 날을 빠짐없이 읽은 장부만 넘긴다. 이미 [since, through] 에 든 날은 건너뛴다.
 // complete: 이 날부터는 원본 기록이 다 남아 있다 (기본 lo). 1년치를 다시 읽을 때 Claude 기록이 지워진 앞쪽을 가른다.
@@ -166,6 +182,11 @@ export function foldInto(a, books, { lo, hi, complete = lo, now = Date.now(), ga
   const keep = keepFrom(now);
   if (lo < keep) lo = keep;
   if (complete < lo) complete = lo;
+  // 시계가 어긋나 기록의 수정 시각이 모두 미래면 complete 가 미래로 온다. 내일보다 뒤로는 두지 않는다 (#354):
+  // 내일이면 오늘까지 '일부' 라 #344 의 달 첫날 표시는 그대로고, 날이 지나면 회복된다.
+  // 어긋남이 이어져 1년치 채우기마다 미래 liveLo 가 오면 [through + 1, 오늘] 이 '일부' 로 적히는 것은 의도다 (지워졌을 수 있는 날이고, 겹친 날은 다시 적지 않는다).
+  const tomorrow = addDays(dayKey(now), 1);
+  if (complete > tomorrow) complete = tomorrow;
   if (hi < lo) return 'none';
   const holes = [];
   // 이번에 새로 접는 범위 (이미 접은 [since, through] 밖).
@@ -221,13 +242,16 @@ export function foldInto(a, books, { lo, hi, complete = lo, now = Date.now(), ga
       const to = y < q ? y : q;
       if (from <= to) holes.push(tool ? [from, to, tool] : [from, to]);
     }
-  a.holes.push(...holes.filter(([x, y]) => x <= y));
+  // 이미 적힌 구간에 든 날은 다시 적지 않는다 (#354, from 이 through + 1 보다 뒤인 동안 접을 때마다 같은 구간이 쌓였다).
+  for (const h of holes) if (h[0] <= h[1]) a.holes.push(...uncovered(a.holes, h));
   // 12개월보다 오래된 달은 버린다.
   const keepMonth = monthOf(keep);
   for (const k of Object.keys(a.months)) if (k < keepMonth) delete a.months[k];
   a.holes = a.holes.filter(([, to]) => to >= keep);
   if (a.since < keep) a.since = keep;
   if (a.from < keep) a.from = keep;
+  // 예전에 미래로 적힌 from 도 내일로 당긴다 (#354).
+  if (a.from > tomorrow) a.from = tomorrow;
   // from 이 through 보다 뒤여도 깎지 않는다: 보관함 쪽에는 빠짐없이 센 날이 없다는 뜻이고, 다음 실행이 같은 경계를 써야
   // 첫 실행과 다시 실행의 표가 같다 (#344, 기록이 모두 오늘 수정된 달 첫날에 through + 1 로 깎으면 오늘이 '완전'이 됐다).
   return 'folded';

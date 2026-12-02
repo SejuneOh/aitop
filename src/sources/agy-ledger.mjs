@@ -17,6 +17,8 @@ const LIST_TTL_MS = 30_000;
 // 한 번 갱신에서 TTL 이 끝난 앱 기록을 시간 한도와 상관없이 다시 확인하는 최소 개수 (#326).
 // 다른 장부가 시간을 다 써도 확인이 조금씩은 앞으로 가게 한다.
 const MIN_APP_CHECKS = 4;
+// 한 번 갱신에서 처음 보는 앱 기록 이름을 시간 한도와 상관없이 stat 하는 최소 개수 (#356). 목록이 조금씩은 앞으로 가게 한다.
+const MIN_LIST_STATS = 16;
 // 그 가운데 쓰는 중이라 앞당겨 보는 기록의 최대 수. 나머지 몫은 오래 확인하지 않은 순서라 -wal 이 많아도 굶는 기록이 없다.
 const BUSY_FIRST = 2;
 
@@ -180,10 +182,14 @@ function recentFiles(days = DAYS, roots = agyRoots(), budget) {
   const wals = new Set();
   // 지난 값으로 판정해 두고 시간이 남으면 다시 stat 할 앱 기록.
   const later = [];
+  // 시간 한도가 있을 때 처음 보는 앱 기록 이름. 한도 안에서만 stat 하고 나머지는 다음 갱신으로 미룬다 (#356).
+  const unknown = [];
   const look = (p) => {
     try {
-      const m = statSync(p).mtimeMs;
-      known.set(p, { mtime: m, at: Date.now() });
+      const st = statSync(p);
+      const m = st.mtimeMs;
+      // 크기도 남긴다. 아직 한 번도 확인하지 못한 앱 기록의 '집계 중' 진행률에 쓴다 (collectAgyLedger).
+      known.set(p, { mtime: m, at: Date.now(), size: st.size });
       return m;
     } catch {
       return null;
@@ -208,7 +214,8 @@ function recentFiles(days = DAYS, roots = agyRoots(), budget) {
       const book = app ? books.get(p)?.mtime : undefined;
       const prev = app ? appMtimes.get(p) : undefined;
       let m = null;
-      if (!app || exact || wals.has(p) || (book == null && prev == null) || (book != null && book < cutoff)) m = look(p);
+      if (app && !exact && !wals.has(p) && book == null && prev == null) unknown.push(p);
+      else if (!app || exact || wals.has(p) || (book == null && prev == null) || (book != null && book < cutoff)) m = look(p);
       else if (book != null) {
         m = book;
         known.set(p, { mtime: book, at: Date.now() });
@@ -221,6 +228,24 @@ function recentFiles(days = DAYS, roots = agyRoots(), budget) {
   }
   // 다시 stat 하지 못한 옛 기록은 지난 값, 다시 stat 한 기록은 그 결과로 정한다 (사라졌으면 뺀다).
   const restat = new Map();
+  // 처음 보는 앱 기록 이름은 갱신 시간 한도 안에서만 stat 한다 (적어도 MIN_LIST_STATS 개).
+  // WSL 의 /mnt/c 앱 폴더에는 이름이 수천 개라, 첫 목록에서 모두 stat 하면 첫 화면이 10초 넘게 늦었다 (#356).
+  // 미룬 이름은 아직 모르는 기록으로 둔다 (최근 기록 목록에 넣지 않고, 수정 시각도 남기지 않는다). 목록이 덜 끝났으니
+  // 읽기 한도 바닥(exhausted)으로 알리고 다음 갱신에 목록을 다시 만든다. stat 한 이름은 다음 목록부터 아는 이름이라
+  // 남은 이름이 차례로 줄어 굶는 이름이 없다.
+  let deferred = 0;
+  if (unknown.length) {
+    const deadline = budget?.deadline ?? Infinity;
+    for (let i = 0; i < unknown.length; i++) {
+      if (i >= MIN_LIST_STATS && Date.now() >= deadline) {
+        deferred = unknown.length - i;
+        for (const p of unknown.slice(i)) restat.set(p, null);
+        break;
+      }
+      restat.set(unknown[i], look(unknown[i]));
+    }
+    if (deferred && budget) budget.exhausted = true;
+  }
   if (later.length) {
     later.sort((x, y) => known.get(x).at - known.get(y).at || (x < y ? -1 : x > y ? 1 : 0));
     const deadline = budget?.deadline ?? Infinity;
@@ -238,7 +263,8 @@ function recentFiles(days = DAYS, roots = agyRoots(), budget) {
   }
   appMtimes = new Map([...known].filter(([p]) => inApp(p)));
   appWals = wals;
-  listed = { at: Date.now(), files, days };
+  // 미룬 이름이 있으면 다음 갱신에 목록을 다시 만든다 (LIST_TTL_MS 를 기다리지 않는다).
+  listed = { at: deferred ? 0 : Date.now(), files, days, unlisted: deferred };
   return files;
 }
 
@@ -252,6 +278,10 @@ let appWals = new Set();
 const writing = (p) => appWals.has(p) || cachedAppWal(dirname(dirname(p))).has(basename(p, '.db'));
 
 const books = new Map();
+
+// 앱 기록이 이번 실행에서 확인을 마쳤는지. checkedAt 은 지금 서명까지 다 읽었거나 실패로 멈춰 둔 서명을 본 때(settle)이고,
+// 캐시에서 막 불러와 아직 확인하지 않았거나 지난 확인이 덜 끝났으면 비어 있다.
+const settledNow = (b) => b.checkedAt != null;
 
 // 앱 기록의 확인을 마쳤을 때: 지금 서명까지 다 읽었거나 실패로 멈춰 둔 서명이면 TTL 을 시작하고, 아니면(덜 읽음·없음) 다음 갱신에 바로 본다.
 function settle(b, p, prev) {
@@ -283,6 +313,30 @@ function recheckApps(files, budget) {
   return done;
 }
 
+// 확인(stat·헤더 읽기)이 아직 끝나지 않은(checkedAt 이 없는) 앱 기록을 확인한다. 확인한 기록의 경로를 돌려준다.
+// WSL 의 /mnt/c 앱 폴더에 7일 안의 기록이 수천 개 있으면, 이것들을 갱신마다 모두 sigStat 하느라 화면이 20초씩 멈추고 q 도
+// 듣지 못했다. 그래서 갱신 한도의 시간(deadline)이 있으면 recheckApps 처럼 마지막으로 시도한 지 오래된 것부터 보고,
+// 시간이 지나면 멈춘다 (적어도 MIN_APP_CHECKS 개는 본다). 못 본 기록은 지난 값(크기·합계·5분 칸)을 쓰고 다음 갱신에 앞쪽에 선다.
+// 시간 한도가 없으면(--once·--json·리포트) 모두 본다.
+function checkApps(files, checked, budget) {
+  const wait = files.filter((p) => inApp(p) && !checked.has(p) && books.get(p).checkedAt == null);
+  wait.sort((x, y) => (books.get(x).triedAt ?? 0) - (books.get(y).triedAt ?? 0) || (x < y ? -1 : x > y ? 1 : 0));
+  const deadline = budget?.deadline ?? Infinity;
+  const done = new Set();
+  for (const p of wait) {
+    if (done.size >= MIN_APP_CHECKS && Date.now() >= deadline) break;
+    const b = books.get(p);
+    const prev = b.checkedAt;
+    b.triedAt = ++tries;
+    b.update(budget);
+    settle(b, p, prev);
+    done.add(p);
+  }
+  return done;
+}
+// 앱 기록을 확인한 차례 (checkApps 가 오래 시도하지 않은 것부터 고를 때 쓴다).
+let tries = 0;
+
 // 대화마다 날짜별 합계(days)와 5분 칸(slots), 처음 읽기가 덜 끝난 기록의 크기(pending)·전체 크기(size),
 // 기록마다 마지막 갱신이 실패했으면 빠졌을 수 있는 첫날(stale, 아니면 null).
 // node:sqlite 를 못 쓰는 Node 에서는 비어 있다 (agy 는 프로세스만 보인다).
@@ -294,19 +348,26 @@ export function collectAgyLedger({ budget, days = DAYS } = {}) {
   for (const p of books.keys()) if (!keep.has(p)) books.delete(p);
   for (const p of files) if (!books.has(p)) books.set(p, new AgyBook(p));
   const checked = recheckApps(files, budget);
+  // CLI 폴더의 기록은 예전처럼 갱신마다 모두 본다 (읽기 한도에 걸리면 update 가 stat 뒤에 멈춘다).
+  for (const p of files) if (!inApp(p) && !checked.has(p)) books.get(p).update(budget);
+  // 앱 폴더(/mnt/c 일 수 있음)의 기록은 지금 서명까지 다 읽었거나(sig), 실패로 멈춰 둔 서명(failSig)이면
+  // TTL 안에서는 다시 stat·열기를 하지 않고 지난 값을 쓴다. 읽기 한도에 걸려 덜 읽었으면 다음 갱신에 이어 읽는다 (checkApps).
+  // TTL 이 끝났어도 이번 갱신의 확인(recheckApps)에 들지 못했으면 지난 값을 쓰고 다음 갱신에 확인한다 (#326).
+  // 이미 다 읽은 기록의 확인이 밀린 것이라 읽기 한도 바닥(exhausted)으로 치지 않는다 ('집계 중' 진행 줄이 뜨지 않는다).
+  const tried = checkApps(files, checked, budget);
+  // 목록에 아직 넣지 못한(stat 을 미룬) 앱 기록 이름 수 (#356).
+  out.unlisted = listed.unlisted ?? 0;
+  // 이번 실행에서 확인을 마치지 못한 앱 기록 수. 목록에 못 넣은 이름과 함께 '집계 중' 진행률에 쓴다 (claude-ledger.mjs).
+  out.unsettled = 0;
   for (const p of files) {
     const b = books.get(p);
-    // 앱 폴더(/mnt/c 일 수 있음)의 기록은 지금 서명까지 다 읽었거나(sig), 실패로 멈춰 둔 서명(failSig)이면
-    // TTL 안에서는 다시 stat·열기를 하지 않고 지난 값을 쓴다. 읽기 한도에 걸려 덜 읽었으면 다음 갱신에 바로 이어 읽는다.
-    // TTL 이 끝났어도 이번 갱신의 확인(recheckApps)에 들지 못했으면 지난 값을 쓰고 다음 갱신에 확인한다 (#326).
-    // 이미 다 읽은 기록의 확인이 밀린 것이라 읽기 한도 바닥(exhausted)으로 치지 않는다 ('집계 중' 진행 줄이 뜨지 않는다).
-    const app = inApp(p);
-    if (!checked.has(p) && !(app && b.checkedAt != null)) {
-      const prev = b.checkedAt;
-      b.update(budget);
-      if (app) settle(b, p, prev);
+    if (inApp(p) && !settledNow(b)) {
+      out.unsettled++;
+      // 이번 실행에서 아직 확인을 마치지 못한 앱 기록은 지난 값(캐시에서 불러온 값일 수 있다)을 쓴다.
+      // aitop 이 꺼져 있는 동안 바뀌었을 수 있으므로 읽기 한도 바닥으로 알려, 낡은 합계를 월별 보관함에 접지 않게 한다 (#356).
+      budget.exhausted = true;
     }
-    const size = b.lastSize ?? 0;
+    const size = b.lastSize ?? appMtimes.get(p)?.size ?? 0;
     out.size += size;
     if (!b.complete) out.pending += size;
     // 실패한 기록은 빠졌을 수 있는 첫날, 아니면 null.

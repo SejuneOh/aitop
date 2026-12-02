@@ -155,6 +155,9 @@ function gather({ budget, now, days = DAYS }) {
   for (const p of trackers.keys()) if (!keep.has(p)) trackers.delete(p);
   let pending = 0;
   let size = 0;
+  // 아직 목록에 넣지 못했거나 이번 실행에서 확인을 마치지 못한 기록 수와 그 바탕이 되는 기록 수 (agy 앱 폴더, #356).
+  let waiting = 0;
+  let count = files.length;
   for (const p of files) {
     let t = trackers.get(p);
     if (!t) trackers.set(p, (t = new UsageTracker(p)));
@@ -172,11 +175,13 @@ function gather({ budget, now, days = DAYS }) {
   for (const [tool, o] of others) {
     pending += o.pending;
     size += o.size;
+    waiting += (o.unlisted ?? 0) + (o.unsettled ?? 0);
+    count += o.paths.length + (o.unlisted ?? 0);
     // cwd: 장부가 읽으면서 기억한 작업 폴더 (Codex 압축 기록의 프로젝트를 찾을 때 쓴다, projects.mjs).
     books.push(...o.days.map((d, i) => ({ tool, path: o.paths[i], days: d, ...(o.stale?.[i] ? { staleFrom: o.stale[i] } : {}), ...(o.cwds?.[i] ? { cwd: o.cwds[i] } : {}) })));
     slots.push(...o.slots);
   }
-  return { books, slots, pending, size };
+  return { books, slots, pending, size, waiting, count };
 }
 
 // 기간 리포트용: 최근 days 일(최대 KEEP_DAYS) 안에 바뀐 기록의 날짜별·모델별 장부.
@@ -242,8 +247,8 @@ function foldLedger(books, now) {
 // fold: 지난 날을 월별 보관함에 접을지 (평소 켠다).
 export function collectLedger({ budget, now = Date.now(), fold = true } = {}) {
   const g = gather({ budget, now });
-  const { pending, size } = g;
-  if (fold && !budget?.exhausted && !pending) foldLedger(g.books, now);
+  const { pending, size, waiting, count } = g;
+  if (fold && !budget?.exhausted && !pending && !waiting) foldLedger(g.books, now);
   const books = g.books.map((b) => b.days);
   const slots = g.slots;
   const sum = (keys) => {
@@ -270,7 +275,8 @@ export function collectLedger({ budget, now = Date.now(), fold = true } = {}) {
     lastHour: lastHourOf(slots, now),
     recentToday: recentTodayOf(slots, now),
     // 살아 있는 세션은 계속 조금씩 늘어나므로, 많이 밀렸을 때만 '집계 중' 으로 본다.
-    loading: pending > LOADING_MIN_BYTES && size ? 1 - pending / size : null,
+    // 앱 폴더 기록을 아직 목록에 다 넣지 못했거나 확인하지 못했으면(waiting) 크기와 상관없이 '집계 중' 으로 본다 (#356).
+    loading: (pending > LOADING_MIN_BYTES && size) || waiting ? Math.min(size ? 1 - pending / size : 1, count ? 1 - waiting / count : 1) : null,
   };
 }
 

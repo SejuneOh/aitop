@@ -49,6 +49,8 @@ const { APP_TTL_MS, ttlJitter } = await import('../src/sources/antigravity.mjs')
 const { collectAgyLedger, _test: ledgerTest } = await import('../src/sources/agy-ledger.mjs');
 const { checkTools } = await import('../src/doctor.mjs');
 const { createBudget } = await import('../src/tail.mjs');
+const { flushCache } = await import('../src/cache.mjs');
+const { collectLedger } = await import('../src/sources/claude-ledger.mjs');
 
 after(() => rmSync(base, { recursive: true, force: true }));
 
@@ -66,10 +68,14 @@ if (loadSqlite()) {
   fx.makeSummaries(app, ids.map((id, i) => ({ id, title: id, modified: fx.ts(now - 3600_000 - i * 1000), ws: ['file:///w/app'] })));
 }
 
+const dbStats = (c) => c.filter((x) => x.name === 'statSync' && x.path.endsWith('.db')).length;
 const total = (out) => out.days.flatMap((d) => Object.values(d)).reduce((a, x) => a + (x.tokens ?? 0), 0);
 const slotSum = (out) => out.slots.flatMap((s) => Object.values(s)).reduce((a, x) => a + (x.cost ?? 0) + (x.n ?? 0), 0);
 // 시간 한도가 이미 끝난 갱신 (실시간 화면에서 다른 장부가 시간을 다 쓴 경우). 바이트 한도는 넉넉하다.
 const tight = () => createBudget(24 * 1024 * 1024, 0);
+// 시간 한도가 1분 전에 끝난 갱신. WSL 에서는 시계가 가끔 뒤로 맞춰져 '지금 끝난' 한도가 잠깐 남은 것으로 보일 수 있어,
+// 한 갱신의 상한을 세는 테스트는 이것을 쓴다.
+const past = () => ({ ...tight(), deadline: Date.now() - 60_000 });
 
 test('확인 시각을 흩는 값은 경로로 정해지고 0~0.9*TTL 에 고루 퍼진다', () => {
   const j = ids.map((id) => ttlJitter(join(app, 'conversations', `${id}.db`)));
@@ -244,4 +250,99 @@ test('장부: 쓰는 중인(-wal 이 있는) 기록이 많아도 앞당기는 �
   }
   assert.ok(ticks <= 6, `-wal 없는 기록을 ${ticks}번째 갱신에 확인했다`);
   for (const p of busy) rmSync(`${p}-wal`);
+});
+
+test(`장부: 처음 보는 앱 기록 ${N}개도 시간 한도가 끝난 갱신 1회에는 몇 개만 확인하고, 이어 가면 모두 읽는다 (WSL /mnt/c 멈춤)`, { skip: noSqlite }, () => {
+  // 앞 테스트가 바꾼 기록까지 포함한 지금 합계.
+  ledgerTest.reset();
+  const already = total(collectAgyLedger({ budget: createBudget() }));
+  // 캐시가 없는 새 기록 N개 (aitop 을 막 켰을 때 아직 끝까지 읽지 못한 기록들).
+  const colds = Array.from({ length: N }, (_, i) => `cold-${String(i).padStart(4, '0')}`);
+  colds.forEach((id, i) => fx.makeConversation(app, id, [{ input: 1000 + i, output: 0 }]));
+  colds.forEach(pin);
+  const conv = (id) => join(app, 'conversations', `${id}.db`);
+  const want = colds.reduce((a, _, i) => a + 1000 + i, 0) + already;
+  ledgerTest.reset();
+  // 첫 갱신은 목록을 만들며 처음 보는 이름마다 한 번 stat 한다. 그 뒤 갱신부터 센다.
+  let b = past();
+  collectAgyLedger({ budget: b });
+  assert.equal(b.exhausted, true);
+  const done = () => colds.filter((id) => ledgerTest.book(conv(id))?.complete).length;
+  let ticks = 0;
+  let out;
+  while (done() < N && ticks < 3 * N) {
+    b = past();
+    const { value, calls: c } = count(() => collectAgyLedger({ budget: b }));
+    out = value;
+    ticks++;
+    // 처음 보는 이름 16개(목록 stat 과 새 장부의 캐시 확인), 옛 기록 돌려 보기 4개, 장부 확인 8개(각 stat 두어 번), 여유.
+    assert.ok(dbStats(c) <= 16 * 2 + 4 + 8 * 2 + 4, `갱신 ${ticks}: 앱 폴더 .db stat ${dbStats(c)}회`);
+    assert.ok(c.length <= 80, `갱신 ${ticks}: 앱 폴더 조회 ${c.length}회`);
+    if (done() < N) {
+      assert.equal(b.exhausted, true, '덜 읽은 기록이 남으면 읽기 한도 바닥으로 알린다');
+      assert.ok(out.pending > 0 || out.unlisted > 0 || out.unsettled > 0, "'집계 중' 진행 줄이 남는다");
+    }
+  }
+  assert.equal(done(), N, `${ticks}번 갱신 뒤 모든 기록을 읽었다`);
+  out = collectAgyLedger({ budget: createBudget() });
+  assert.equal(total(out), want);
+  assert.equal(out.pending, 0);
+  for (const id of colds) rmSync(conv(id));
+});
+
+test(`장부: 처음 보는 앱 기록 이름 ${N}개도 시간 한도가 끝난 목록 1회에는 몇 개만 stat 하고, 이어 가면 모두 목록에 든다 (#356)`, { skip: noSqlite }, () => {
+  ledgerTest.reset();
+  // 앞 테스트가 더한 기록까지 모두.
+  const want = [...collectAgyLedger({ budget: createBudget() }).paths].sort();
+  assert.ok(want.length >= N);
+  ledgerTest.reset();
+  let ticks = 0;
+  let out;
+  do {
+    const b = past();
+    const { value, calls: c } = count(() => collectAgyLedger({ budget: b }));
+    out = value;
+    ticks++;
+    // 처음 보는 이름 16개(목록 stat 과 새 장부의 캐시 확인), 옛 기록 돌려 보기 4개, 장부 확인 8개(각 stat 두어 번), 여유.
+    assert.ok(dbStats(c) <= 16 * 2 + 4 + 8 * 2 + 4, `갱신 ${ticks}: 앱 폴더 .db stat ${dbStats(c)}회`);
+    if (out.paths.length < want.length) assert.equal(b.exhausted, true, '목록이 덜 끝났으면 읽기 한도 바닥으로 알린다');
+  } while (out.paths.length < want.length && ticks < want.length);
+  assert.ok(ticks > 1, '한 번에 모두 stat 하지 않았다');
+  assert.deepEqual([...out.paths].sort(), want, `${ticks}번 갱신 뒤 모든 기록이 목록에 든다`);
+});
+
+test('장부: 캐시에서 불러온 앱 기록이 꺼져 있는 동안 바뀌었으면, 이번 실행에서 확인하기 전에는 다 읽었다고 하지 않는다 (#356)', { skip: noSqlite }, () => {
+  ledgerTest.reset();
+  collectAgyLedger({ budget: createBudget() });
+  // 다시 켠 것처럼: 장부를 캐시에 남기고 메모리를 비운다. 그 사이 확인 순서로 맨 뒤인 기록에 호출이 더해졌다.
+  flushCache();
+  const last = join(app, 'conversations', `${ids.at(-1)}.db`);
+  fx.makeConversation(app, ids.at(-1), [{ input: 100_000, output: 0 }]);
+  pin(ids.at(-1));
+  ledgerTest.reset();
+  const real = total(collectAgyLedger({ budget: createBudget() }));
+  ledgerTest.reset();
+  let ticks = 0;
+  let out;
+  do {
+    const b = past();
+    out = collectAgyLedger({ budget: b });
+    ticks++;
+    // 바뀐 기록을 아직 확인하지 않아 캐시의 낡은 합계를 쓰는 동안은 월별 보관함에 접으면 안 된다 (exhausted 이거나 pending).
+    if (total(out) !== real) assert.ok(b.exhausted || out.pending > 0, `갱신 ${ticks}: 낡은 합계인데 다 읽었다고 한다`);
+  } while ((total(out) !== real || ledgerTest.book(last)?.checkedAt == null) && ticks < 3 * N);
+  assert.equal(total(out), real);
+});
+
+test("장부: 앱 기록 이름을 다 목록에 넣고 확인할 때까지 7일 장부는 '집계 중'(loading)이다 (#356)", { skip: noSqlite }, () => {
+  ledgerTest.reset();
+  let ticks = 0;
+  let usage;
+  do {
+    usage = collectLedger({ budget: past(), fold: false });
+    ticks++;
+    if (ticks === 1) assert.notEqual(usage.loading, null, '첫 갱신은 목록이 덜 끝나 집계 중이다');
+  } while (usage.loading != null && ticks < 3 * N);
+  assert.ok(ticks > 1);
+  assert.equal(usage.loading, null, '모두 확인하면 집계 중이 끝난다');
 });
