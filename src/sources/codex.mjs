@@ -5,7 +5,7 @@ import { readdirSync, statSync, existsSync, realpathSync, openSync, readSync, cl
 import { join, basename } from 'node:path';
 import { JsonlTail } from '../tail.mjs';
 import { loadCache, markDirty } from '../cache.mjs';
-import { canListProcesses, findProcesses, isCodex, openFiles, processStart } from '../procs.mjs';
+import { canListProcesses, findProcesses, isCodex, isCodexAppServer, openFiles, processStart } from '../procs.mjs';
 import { addActivity, emptyTokens, parseTs, pushEvent, describeTool, isNoisePrompt, sessionName } from './common.mjs';
 import { addChange, mergeFiles } from './files.mjs';
 import { codexCost } from '../pricing.mjs';
@@ -96,24 +96,66 @@ const cwdByPath = new Map();
 const foundByPid = new Map();
 let headBuf = null;
 
-// session_meta 첫 줄은 지침 글 때문에 길 수 있어 JSON 전체 대신 앞부분의 cwd 만 찾는다.
-function headCwd(path) {
+// session_meta 의 source 칸: 'cli' · 'vscode' · 'exec' 같은 글이거나, 서브에이전트는 { subagent: … } 객체다. 객체면 키 이름만.
+const sourceName = (v) => (typeof v === 'string' ? v : v && typeof v === 'object' ? (Object.keys(v)[0] ?? null) : null);
+
+// 앞부분 글에서 "key":"값" 의 값을 찾는다. 지침 글 안의 따옴표는 \" 로 이스케이프돼 있어 이 패턴에 걸리지 않는다.
+const headStr = (key, text) => {
+  const m = new RegExp(`"${key}":("(?:[^"\\\\]|\\\\.)*")`).exec(text);
+  try {
+    return m ? JSON.parse(m[1]) : null;
+  } catch {
+    return null;
+  }
+};
+
+// 첫 줄(session_meta)에서만 originator·source 를 읽는다. 다 들어왔으면 JSON 으로 읽고,
+// HEAD_BYTES 를 넘는 긴 줄은 잘린 첫 줄 글에서 찾는다.
+function firstLineMeta(text) {
+  const nl = text.indexOf('\n');
+  const line = nl >= 0 ? text.slice(0, nl) : text;
+  if (nl >= 0) {
+    try {
+      const x = JSON.parse(line);
+      if (x?.type !== 'session_meta') return { originator: null, source: null };
+      const p = x.payload ?? {};
+      return { originator: typeof p.originator === 'string' ? p.originator : null, source: sourceName(p.source) };
+    } catch {}
+  }
+  if (!line.includes('"session_meta"')) return { originator: null, source: null };
+  return { originator: headStr('originator', line), source: headStr('source', line) ?? (/"source":\{"subagent"/.test(line) ? 'subagent' : null) };
+}
+
+// session_meta 첫 줄은 지침 글 때문에 길 수 있어 앞부분만 읽는다. cwd 는 예전처럼 앞부분 어디서든(turn_context 포함) 찾는다.
+function headMeta(path) {
   if (cwdByPath.has(path)) return cwdByPath.get(path);
-  let cwd = null;
+  const meta = { cwd: null, originator: null, source: null };
   try {
     const fd = openSync(path, 'r');
     try {
       headBuf ??= Buffer.alloc(HEAD_BYTES);
-      const m = /"cwd":("(?:[^"\\]|\\.)*")/.exec(headBuf.toString('utf8', 0, readSync(fd, headBuf, 0, HEAD_BYTES, 0)));
-      if (m) cwd = JSON.parse(m[1]);
+      const text = headBuf.toString('utf8', 0, readSync(fd, headBuf, 0, HEAD_BYTES, 0));
+      meta.cwd = headStr('cwd', text);
+      Object.assign(meta, firstLineMeta(text));
     } finally {
       closeSync(fd);
     }
   } catch (e) {
     debugIo('codex', 'rollout head read failed', e, path);
   }
-  cwdByPath.set(path, cwd);
-  return cwd;
+  cwdByPath.set(path, meta);
+  return meta;
+}
+
+const headCwd = (path) => headMeta(path).cwd;
+
+// 세션이 어디서 열렸는지 (#306). app-server 로 연 세션(Codex 앱·VS Code 확장)은 source 가 늘 'vscode' 이고,
+// originator 로 둘을 가른다: VS Code 는 'codex_vscode', 앱은 이름에 Desktop 이 든다
+// (upstream 테스트의 'Codex Desktop'. 실제 앱 기록의 값은 아직 확인하지 못했다).
+// 그 밖(cli·exec·mcp·subagent, 칸이 없는 예전 기록)은 'cli'.
+export function originOf({ source, originator } = {}) {
+  if (source !== 'vscode') return 'cli';
+  return /desktop/i.test(originator ?? '') ? 'app' : 'ide';
 }
 
 // 홈마다 sessions 경로와 그 실제 경로(realpath). 처음 쓸 때 한 번 만든다.
@@ -170,7 +212,8 @@ function latestFor(dirs, cwd, since, taken) {
       } catch {
         continue;
       }
-      if (m >= since && (!best || m > best.mtime) && headCwd(p) === cwd) best = { path: p, mtime: m };
+      // CLI 프로세스에는 CLI 세션만 준다. 앱·IDE 세션은 app-server 의 것이다 (#306).
+      if (m >= since && (!best || m > best.mtime) && headCwd(p) === cwd && originOf(headMeta(p)) === 'cli') best = { path: p, mtime: m };
     }
   }
   for (const p of cwdByPath.keys()) if (!listed.has(p)) cwdByPath.delete(p);
@@ -226,15 +269,23 @@ function indexName(path, id) {
   return null;
 }
 
-const SAVED = ['id', 'threadName', 'cwd', 'branch', 'model', 'busy', 'tokens', 'context', 'window', 'events', 'lastTool', 'startedAt', 'lastKind', 'files', 'turns', 'turnCount', 'activity', 'pendingAt'];
+const SAVED = ['id', 'threadName', 'originator', 'source', 'cwd', 'branch', 'model', 'busy', 'tokens', 'context', 'window', 'events', 'lastTool', 'startedAt', 'lastKind', 'files', 'turns', 'turnCount', 'activity', 'pendingAt'];
 
 function newState(path) {
-  const st = { tail: new JsonlTail(path), id: basename(path), threadName: null, cwd: null, branch: null, model: null, busy: false, tokens: emptyTokens(), context: 0, window: 0, events: [], lastTool: null, startedAt: null, pending: new Map(), lastKind: null, files: [], turns: [], turnCount: 0, patches: {}, activity: {}, pendingAt: {} };
+  const st = { tail: new JsonlTail(path), id: basename(path), threadName: null, originator: null, source: null, cwd: null, branch: null, model: null, busy: false, tokens: emptyTokens(), context: 0, window: 0, events: [], lastTool: null, startedAt: null, pending: new Map(), lastKind: null, files: [], turns: [], turnCount: 0, patches: {}, activity: {}, pendingAt: {} };
   const c = loadCache(path);
   if (c) {
     st.tail.offset = c.offset;
     for (const k of SAVED) if (k in c) st[k] = c[k];
     st.pending = new Map(c.pending ?? []);
+    // originator·source 를 담기 전의 캐시는 session_meta 를 다시 읽지 않으므로 기록 첫 줄에서 채운다 (#306).
+    // 채운 값을 캐시에 다시 써서 다음 실행부터는 앞부분을 다시 읽지 않는다.
+    if (!('originator' in c)) {
+      const m = headMeta(path);
+      st.originator = m.originator;
+      st.source = m.source;
+      markDirty(path, () => snapshot(st));
+    }
   }
   return st;
 }
@@ -266,6 +317,8 @@ function applyLine(st, x) {
   if (x.type === 'session_meta') {
     st.id = p.id ?? st.id;
     st.cwd = p.cwd ?? st.cwd;
+    if (typeof p.originator === 'string') st.originator = p.originator;
+    st.source = sourceName(p.source) ?? st.source;
     st.branch = p.git?.branch ?? st.branch;
     st.startedAt = Date.parse(p.timestamp) || st.startedAt;
   } else if (x.type === 'turn_context') {
@@ -435,8 +488,19 @@ export function collectCodex({ showEnded, budget, filesOf = openFiles, startOf =
   };
 
   // 프로세스가 열어 둔 rollout 파일(Linux)이 가장 정확하므로 먼저 짝짓는다.
+  // app-server(Codex 앱·VS Code 확장)는 한 프로세스가 여러 세션을 돌리므로 열어 둔 rollout 을 모두 받고,
+  // 작업 폴더·시작 시각 짝짓기(slots·pairByStart·searchByCwd)와 '첫 입력 전' 줄에서는 뺀다 (#306).
   const rest = [];
+  const servers = [];
   for (const p of procs) {
+    if (isCodexAppServer(p.argv ?? [])) {
+      const opened = filesOf(p.pid);
+      // 열린 파일을 모르면(Linux 밖, 권한 없음) 아래에서 수정 시각으로 짐작한다. 목록을 얻었으면 그대로 믿는다:
+      // rollout 이 하나도 없으면 불러 둔 세션이 없는 것이다.
+      if (opened == null) servers.push(p);
+      else for (const f of opened) if (isRollout(f) && !liveByPath.has(f)) claim(f, p.pid);
+      continue;
+    }
     const opened = filesOf(p.pid)?.find((f) => isRollout(f) && !liveByPath.has(f));
     if (!opened || !claim(opened, p.pid)) rest.push(p);
   }
@@ -449,8 +513,10 @@ export function collectCodex({ showEnded, budget, filesOf = openFiles, startOf =
     if (p.cwdUnknown) anyCwd.push(p.pid);
     else slots.set(p.cwd, [...(slots.get(p.cwd) ?? []), p.pid]);
   }
+  // CLI 프로세스(작업 폴더·시작 시각 짝짓기)에는 CLI 세션만 준다. 앱·IDE 세션은 app-server 의 것이다 (#306).
+  const cliOnly = (f) => originOf(states.get(f.path) ?? {}) === 'cli';
   for (const f of files) {
-    if (liveByPath.has(f.path) || isZst(f.path)) continue;
+    if (liveByPath.has(f.path) || isZst(f.path) || !cliOnly(f)) continue;
     const free = slots.get(states.get(f.path).cwd);
     const i = free?.findIndex((pid) => {
       const since = startOf(pid);
@@ -460,7 +526,7 @@ export function collectCodex({ showEnded, budget, filesOf = openFiles, startOf =
   }
   // 작업 폴더를 모르는 프로세스(Windows)는 폴더와 상관없이 시작 시각으로만 짝짓는다 (pairByStart).
   if (anyCwd.length) {
-    const free = files.filter((f) => !liveByPath.has(f.path) && !isZst(f.path));
+    const free = files.filter((f) => !liveByPath.has(f.path) && !isZst(f.path) && cliOnly(f));
     for (const [path, pid] of pairByStart(anyCwd, free, (p) => states.get(p)?.startedAt, startOf)) liveByPath.set(path, pid);
   }
 
@@ -470,6 +536,18 @@ export function collectCodex({ showEnded, budget, filesOf = openFiles, startOf =
     for (const pid of [...pids]) {
       const path = searchByCwd(pid, cwd, liveByPath, startOf);
       if (path && claim(path, pid)) pids.splice(pids.indexOf(pid), 1);
+    }
+  }
+
+  // 열린 파일을 모르는 app-server 가 살아 있으면, 짝 없는 앱·IDE 세션(origin 이 cli 가 아닌 것) 가운데
+  // 그 프로세스가 뜬 뒤에 쓰였고 NO_PROC_LIVE_MS 안에 바뀐 것을 실행 중으로 본다 (pid 는 그 프로세스).
+  // 어느 세션을 불러 두었는지 남는 파일이 없어(종료도 기록하지 않는다) 수정 시각으로 짐작한다.
+  if (servers.length) {
+    const order = servers.map((p) => ({ pid: p.pid, since: startOf(p.pid) })).sort((a, b) => (b.since ?? -Infinity) - (a.since ?? -Infinity));
+    for (const f of files) {
+      if (liveByPath.has(f.path) || !fresh(f) || originOf(states.get(f.path) ?? {}) === 'cli') continue;
+      const server = order.find((s) => s.since === null || f.mtime >= s.since);
+      if (server) liveByPath.set(f.path, server.pid);
     }
   }
 
@@ -495,6 +573,9 @@ export function collectCodex({ showEnded, budget, filesOf = openFiles, startOf =
       id: st.id,
       pid: pid ?? null,
       kind: 'interactive',
+      // 어디서 연 세션인지 'app' · 'ide' · 'cli' (originOf)와 기록의 originator 원래 값 (#306).
+      origin: originOf(st),
+      originator: st.originator ?? null,
       name: customName ?? (lastName(st.cwd) || 'codex'),
       customName,
       // rollout 이 든 Codex 홈. 기본 홈이 아니면 이어 열기 명령에 CODEX_HOME 을 붙인다.
@@ -528,7 +609,7 @@ export function collectCodex({ showEnded, budget, filesOf = openFiles, startOf =
   // 아직 세션 파일을 만들지 않은(첫 입력 전) codex 프로세스도 보여 준다.
   for (const [cwd, pids] of slots) {
     for (const pid of pids) {
-      out.push({ tool: 'codex', id: `pid-${pid}`, pid, kind: 'interactive', name: lastName(cwd) || 'codex', cwd, project: lastName(cwd), live: true, status: 'idle', phase: { kind: 'idle', msg: 'firstInput' }, cost: null, now: '', updatedAt: Date.now(), tokens: emptyTokens(), context: { used: 0, window: 0 }, events: [], members: [] });
+      out.push({ tool: 'codex', id: `pid-${pid}`, pid, kind: 'interactive', origin: 'cli', originator: null, name: lastName(cwd) || 'codex', cwd, project: lastName(cwd), live: true, status: 'idle', phase: { kind: 'idle', msg: 'firstInput' }, cost: null, now: '', updatedAt: Date.now(), tokens: emptyTokens(), context: { used: 0, window: 0 }, events: [], members: [] });
     }
   }
   return out;

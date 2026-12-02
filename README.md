@@ -147,6 +147,7 @@ Subagents show as `├─` rows under their session, on the live screen.
 - A dim `stalled?` appears when a working subagent's log has not changed for 3 minutes. It is only a guess.
 - While it runs a tool that can be slow, the limit is 10 minutes.
 - When an Antigravity subagent waits for your approval, its parent row waits too, as `<agent>: <tool>`.
+- Antigravity `/swarm` workers (conversations like `@fix-1`, `@verifier`) show under the coordinator as subagents, with their cost added. A parent id wins; without one, a row is grouped only when a conversation whose id equals its `group_id` (the coordinator) is listed. Preview: based on the official docs, not yet checked against real swarm logs.
 - A `claude -p` run started from a Claude session (by its process, or from `~/.claude/jobs/<id>/` once ended) shows as a `-p` row under that session, with its cost added; one with no parent (cron) stays on top marked `auto` and never counts as waiting for you.
 - If the parent session stays open for more than 24 hours, `claude -p` runs that ended before that are left out of its total.
 
@@ -684,6 +685,8 @@ The UI follows your locale: English by default, Korean when the locale starts wi
 - Sessions that run in the cloud or on another host (Claude Code on the web/`--cloud`, Cowork cloud tasks, Codex cloud tasks, Antigravity `--remote-agent`, SSH hosts) leave no history on this machine, so aitop can't show them.
 - SSH hosts you can reach show up with [`--remote`](#remote-hosts-and-wsl-distros), if aitop is installed there.
 - Remote Control sessions run locally and do show up.
+- Codex app and VS Code extension sessions (one `codex app-server` process for many sessions) are paired by the logs that process holds open on Linux; elsewhere an app or IDE session counts as running while it was written after the server started and in the last 10 minutes. The detail panel and `--json` (`origin`: app, ide or cli, plus `originator`) show where a session came from.
+- An app session is told apart by `source: vscode` and an `originator` containing "Desktop". The desktop app's real `originator` value is not confirmed yet; if it differs, the session shows as IDE with the raw value in brackets.
 
 ## How it differs from similar tools
 
