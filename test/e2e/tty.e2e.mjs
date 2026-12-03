@@ -56,8 +56,11 @@ test('f → ←/→ → Enter → Esc 로 오가고, Esc 로는 끝나지 않고
     await waitFor(/── ‹ src\/(app|footer)\.mjs/, 'diff');
     await press(KEY.esc);
     await waitFor(/파일 선택/, 'diff 에서 Esc');
+    // 목록에서 Esc 는 상세(깊이 1)로, 한 번 더 누르면 표로 (#374).
     await press(KEY.esc);
-    await waitFor(/n +다음/, '목록에서 Esc');
+    await waitFor(/Esc +표로/, '목록에서 Esc');
+    await press(KEY.esc);
+    await waitFor(/n +다음/, '상세에서 Esc');
     await press(KEY.esc);
     await sleep(1_500);
     assert.equal(child.exitCode, null, 'Esc 로는 끝나지 않는다');

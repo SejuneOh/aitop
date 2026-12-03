@@ -108,7 +108,7 @@ test('대기·멈춤이 표 줄보다 많으면 가려진 수를 (대기 N · �
 test('좁은 배치의 미리보기 두 줄: 키 줄 바로 위, 이름·폴더·브랜치와 요약. 요청 글은 --show-requests 때만', () => {
   const list = [mk('a', { files: [{ path: '/w/a/x' }, { path: '/w/a/y' }] }), waiting('b', { waitDetail: '비밀 요청 내용' })];
   const a = screen(list, 80, 24, { selectedId: 'a' });
-  assert.match(a[21], /^── 세션-a · \/w\/a · main ─+ d 상세 ─$/);
+  assert.match(a[21], /^── 세션-a · \/w\/a · main ─+ ⏎ 상세 ─$/);
   assert.match(a[22], /다음 지시 대기 · \$1\.00 · ctx 10% · 파일 2/);
   assert.ok(!a.some((l) => l.startsWith('╭')), '상세 패널은 접혀 있다');
   const b = screen(list, 80, 24, { selectedId: 'b' });
@@ -117,8 +117,8 @@ test('좁은 배치의 미리보기 두 줄: 키 줄 바로 위, 이름·폴더�
   const shown = screen(list, 80, 24, { selectedId: 'b', showRequests: true });
   assert.match(shown[22], /비밀 요청 내용/);
   // 보통 배치와 최소 배치에는 미리보기가 없다.
-  assert.ok(!screen(list, 140, 40, { selectedId: 'a' }).some((l) => /d 상세 ─$/.test(l)));
-  assert.ok(!screen(list, 50, 24, { selectedId: 'a' }).some((l) => /d 상세 ─$/.test(l)));
+  assert.ok(!screen(list, 140, 40, { selectedId: 'a' }).some((l) => /⏎ 상세 ─$/.test(l)));
+  assert.ok(!screen(list, 50, 24, { selectedId: 'a' }).some((l) => /⏎ 상세 ─$/.test(l)));
 });
 
 test('원본을 보다 화면이 줄면 Esc 는 지금 배치를 따른다: 최소는 표로, 좁음은 패널을 열고 아티팩트 목록으로', () => {
@@ -143,9 +143,14 @@ test('원본을 보다 화면이 줄면 Esc 는 지금 배치를 따른다: 최�
   assert.ok(lines.some((l) => l.includes('보고서')), '목록이 화면에 있다');
 });
 
-test('최소 배치의 키 줄에는 d 안내가 없다', () => {
-  const foot = (W, H) => screen([mk('a'), mk('b')], W, H).at(-1);
+test('최소 배치의 키 줄에는 상세로 들어가는 안내(⏎ d f)가 없다', () => {
+  const foot = (W, H) => screen([mk('a', { files: [{ path: '/w/a/x' }] }), mk('b')], W, H, { selectedId: 'a' }).at(-1);
   assert.match(foot(80, 24), / d {2}상세 열기/);
-  assert.doesNotMatch(foot(50, 24), / d {2}상세/);
-  assert.doesNotMatch(foot(140, 11), / d {2}상세/);
+  // 좁은 배치는 미리보기 가로줄에 ⏎ 상세가 있어 키 줄에는 두지 않는다. 보통 배치는 키 줄에 둔다 (#374).
+  assert.doesNotMatch(foot(80, 24), /⏎ {2}상세/);
+  assert.match(foot(140, 40), /⏎ {2}상세/);
+  for (const [W, H] of [[50, 24], [140, 11]]) {
+    assert.doesNotMatch(foot(W, H), / d {2}상세/, `${W}x${H}`);
+    assert.doesNotMatch(foot(W, H), /⏎|f {2}파일/, `${W}x${H}`);
+  }
 });

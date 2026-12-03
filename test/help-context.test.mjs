@@ -28,7 +28,11 @@ test('지금 화면의 키가 맨 앞에 온다 (표 · 파일 목록 · diff). 
   const diff = screen({ focus: 'diff' }, 80, 40).join('\n');
   assert.ok(diff.indexOf('한 줄씩 스크롤') < diff.indexOf('다른 화면'), 'diff 키 → 다른 화면');
   assert.match(diff, /세션 표 +\/ 검색 · ↑↓\/jk 선택/, '다른 화면은 한 줄씩');
-  assert.match(diff, /Esc h ← f Tab +파일 목록으로/, 'diff 에서 f·Tab 도 파일 목록으로');
+  // ← · f · Tab 뒤로는 0.45 동안 동작만 남기고(전환 알림) 도움말에는 새 규칙만 적는다 (#374).
+  assert.match(diff, /Esc h +파일 목록으로/, 'diff 의 뒤로는 Esc h');
+  assert.doesNotMatch(keysLine('diff'), /←/);
+  assert.equal(helpContext({ focus: 'detail' }), 'detail');
+  assert.match(firstSection(screen({ focus: 'detail' }, 80, 24)), /^상세 패널  \(지금 화면\)/);
 });
 
 test('검색어가 걸린 표: 표 키가 먼저, 그다음 검색어 키 (Esc 지우기, / 새 검색)', () => {
@@ -43,7 +47,9 @@ test('검색어가 걸린 표: 표 키가 먼저, 그다음 검색어 키 (Esc �
 });
 
 test('상세 패널이 열려 있으면 표 다음에 상세 패널 키, 닫혀 있으면 다른 화면에', () => {
-  const open = screen({}, 80, 40).join('\n');
+  // 표 키가 늘어(#374) 80x40 에서는 상세 패널 키가 스크롤 아래로 내려가 더 긴 화면으로 본다.
+  const open = screen({}, 80, 60).join('\n');
+  assert.ok(open.indexOf('다른 세션을 고르면 상세도 따라 바뀐다') > 0);
   assert.ok(open.indexOf('다른 세션을 고르면 상세도 따라 바뀐다') < open.indexOf('다른 화면'));
   const closed = screen({ showDetail: false }, 80, 40).join('\n');
   assert.ok(!closed.includes('다른 세션을 고르면 상세도 따라 바뀐다'));

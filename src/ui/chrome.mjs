@@ -190,26 +190,28 @@ export function footer(view, W, matched, sel) {
   ];
   const ended = { k: 'e', t: t(view.showEnded ? 'foot.hideEnded' : 'foot.showEnded') };
   // 도움말이 열려 있으면 ↑↓ 는 도움말을 스크롤하고 ? · Esc 는 닫는다.
-  if (view.help) return hintBar([{ k: '↑↓', t: t('key.scroll') }, { k: '?', t: t('foot.closeHelp'), keep: true }, { k: 'Esc', t: t('key.close') }, { k: 'q', t: t('key.quit'), keep: true }], W, RO);
+  if (view.help) return hintBar([{ k: '↑↓', t: t('key.scroll') }, { k: 'Home End', t: t('key.ends') }, { k: '?', t: t('foot.closeHelp'), keep: true }, { k: 'Esc', t: t('key.close') }, { k: 'q', t: t('key.quit'), keep: true }], W, RO);
   if (view.searching) {
     const input = NO_COLOR ? [{ t: '[/]' }] : [{ t: ' / ', fg: PALETTE.chipText, bg: PALETTE.brand, bold: true }];
     return hintBar([{ segs: [...input, { t: ` ${view.filter ?? ''}`, fg: PALETTE.text, bold: true }, { t: glyphs().cursor, fg: PALETTE.brand }, { t: `  ${t('foot.count', { n: matched })}   `, fg: PALETTE.muted }], keep: true }, { k: '⏎', t: t('key.apply'), keep: true }, { k: 'Esc', t: t('foot.clear'), keep: true }], W);
   }
-  if (view.focus === 'artifact') return hintBar([...toast, { k: '↑↓', t: t('key.scroll') }, { k: 'space', t: t('key.page') }, { k: 'Home End', t: t('key.ends') }, { k: '[ ]', t: t('key.prevNextArt') }, { k: 'Esc', t: t('foot.toArtifacts'), keep: true }, ...tail], W, RO);
-  if (view.focus === 'artifacts') return hintBar([...toast, { k: '↑↓', t: t('foot.pickArtifact') }, { k: '⏎', t: t('foot.viewSource') }, { k: 'Esc', t: t('foot.toSessions'), keep: true }, ...tail], W, RO);
-  if (view.focus) {
-    const keys =
-      view.focus === 'diff'
-        ? [{ k: '↑↓', t: t('key.scroll') }, { k: 'space', t: t('key.page') }, { k: '[ ]', t: t('key.prevNext') }, { k: 'Esc', t: t('foot.toFiles'), keep: true }]
-        : [{ k: '←→', t: t('foot.prompts') }, { k: '↑↓', t: t('foot.pickFile') }, { k: '⏎', t: t('foot.viewDiff') }, { k: 'Esc', t: t('foot.toSessions'), keep: true }];
-    return hintBar([...toast, ...keys, ...tail], W, RO);
-  }
+  // 깊이별 키 줄 (#374). 본문(diff·원본)은 같은 모양이고 이전·다음과 돌아갈 곳 이름만 다르다. 폭이 모자라면 Home End 가 먼저 빠진다.
+  const DEPTH_KEYS = {
+    diff: () => [{ k: '↑↓', t: t('key.scroll') }, { k: 'space', t: t('key.page') }, { k: '[ ]', t: t('key.prevNext') }, { k: 'Home End', t: t('key.ends') }, { k: 'Esc', t: t('foot.toFiles'), keep: true }],
+    artifact: () => [{ k: '↑↓', t: t('key.scroll') }, { k: 'space', t: t('key.page') }, { k: '[ ]', t: t('key.prevNextArt') }, { k: 'Home End', t: t('key.ends') }, { k: 'Esc', t: t('foot.toArtifacts'), keep: true }],
+    files: () => [{ k: '←→', t: t('foot.prompts') }, { k: '↑↓', t: t('foot.pickFile') }, { k: '⏎', t: t('foot.viewDiff') }, { k: 'Esc', t: t('foot.toDetail'), keep: true }],
+    artifacts: () => [{ k: '↑↓', t: t('foot.pickArtifact') }, { k: '⏎', t: t('foot.viewSource') }, { k: 'Esc', t: t('foot.toDetail'), keep: true }],
+    detail: () => [{ k: '↑↓', t: t('key.switchSession') }, { k: '⏎', t: t('foot.toList') }, { k: 'Tab', t: t('foot.section') }, ...(resumeCmd(sel) ? [{ k: 'y', t: t('key.copy') }] : []), { k: 'Esc', t: t('foot.toTable'), keep: true }],
+  };
+  if (DEPTH_KEYS[view.focus]) return hintBar([...toast, ...DEPTH_KEYS[view.focus](), ...tail], W, RO);
   // 세션이 하나도 없으면 쓸 수 있는 키만 남긴다.
   if (!view.filter && !view.data?.sessions?.length) return hintBar([ended, ...tail], W, RO);
   const order = orderHint(view);
   const search = view.filter
     ? { segs: [{ t: ` /${view.filter} `, fg: PALETTE.chipText, bg: PALETTE.brand, bold: true }, { t: ` ${t('foot.count', { n: matched })} `, fg: PALETTE.muted }, keyChip('Esc'), keyLabel(t('foot.clearSearch'))], keep: true }
     : { k: '/', t: t('key.search') };
+  // 최소 배치(#373)에서는 상세를 열 수 없으므로 상세로 들어가는 키(⏎ d f v)를 안내하지 않는다. 눌러도 tooSmall 알림만 뜬다.
+  const roomy = view.detailToggle !== false;
   const items = [
     ...toast,
     search,
@@ -218,14 +220,17 @@ export function footer(view, W, matched, sel) {
     ...(order ? [order] : []),
     // 상세 열기·닫기는 좁은 화면(#373)에서 접힌 패널을 여는 길이라 f·e·c 보다 앞에 두어 늦게 빠지게 한다.
     // footer 의 view.showDetail 은 render 가 넘긴 판정 결과(boolean)다.
-    ...(view.detailToggle === false ? [] : [{ k: 'd', t: t(view.showDetail ? 'foot.hideDetail' : 'foot.showDetail') }]),
-    ...(sel?.files?.length ? [{ k: 'f', t: t('foot.files') }] : []),
+    ...(roomy ? [{ k: 'd', t: t(view.showDetail ? 'foot.hideDetail' : 'foot.showDetail') }] : []),
+    ...(roomy && sel?.files?.length ? [{ k: 'f', t: t('foot.files') }] : []),
     // 아티팩트 목록(v)은 상세 패널이 열려 있고 게시한 것이 있을 때만 안내한다 (#307).
     ...(view.showDetail && sel?.artifacts?.length ? [{ k: 'v', t: t('foot.artifacts') }] : []),
     ended,
     { k: 'c', t: t('foot.costMode') },
     // 고정은 폭이 모자라면 복사 다음으로 빠진다.
     ...(sel ? [{ k: 'p', t: t(view.pins?.includes(sel.id) ? 'foot.unpin' : 'key.pin') }] : []),
+    // ⏎ 상세 (#374): 고른 행에 쓰는 키(고정 해제 등)를 밀어내지 않게 복사 바로 앞에 둔다. 넘치면 도움말(?)에서 본다.
+    // 접힌 상세의 미리보기(view.preview)가 보이면 그 가로줄에 같은 안내가 있어 키 줄에서는 뺀다.
+    ...(roomy && sel && !view.preview ? [{ k: '⏎', t: t('key.detail') }] : []),
     // 복사(y)는 상세 패널에 이어 여는 명령이 보일 때만 안내하고, 폭이 모자라면 가장 먼저 빠진다.
     ...(view.showDetail && resumeCmd(sel) ? [{ k: 'y', t: t('key.copy') }] : []),
     // 알림 상태 칩은 폭이 모자라면 가장 먼저 빠진다. 고정 해제·비용 기준처럼 고른 행에 쓰는 키 안내를 밀어내지 않게 (#294).

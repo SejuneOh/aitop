@@ -49,6 +49,8 @@ test('화면 어디에도 세션 열기 안내가 없다', () => {
   fx.transcript('kkkkkkkk-2', [user('시작'), assistant('m1', [], usage(1, 1))]);
   const sessions = collectClaude({ showEnded: false, budget: createBudget() });
   const lines = render({ data: { sessions, errors: [], at: Date.now() }, selectedId: sessions[0].id, showDetail: true, frame: 0 }, 140, 30).map(strip);
-  assert.ok(!lines.some((l) => l.includes('세션 열기') || l.includes('⏎')));
+  // Enter 는 aitop 안의 상세로 들어갈 뿐 세션을 열지 않는다 (#374). ⏎ 칩은 '상세' 안내다.
+  assert.ok(!lines.some((l) => l.includes('세션 열기')));
+  assert.match(lines.at(-1), /⏎\s+상세\s/);
   assert.ok(sessions.every((x) => !('attachId' in x)));
 });

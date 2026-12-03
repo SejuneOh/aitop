@@ -62,3 +62,11 @@ export function tableWindow(rows, selRow, lastOfSel, shown) {
   }
   return [...attn.slice(0, shown - 1), selRow].sort((a, b) => a - b);
 }
+
+// 상세(깊이 1, #374)에서 고른 구획: view.section 에 든 것이 없으면 다른 구획, 둘 다 없으면 그대로.
+export function sectionOf(view, s) {
+  const has = { files: Boolean(s?.files?.length), artifacts: Boolean(s?.artifacts?.length) };
+  const want = view?.section === 'artifacts' ? 'artifacts' : 'files';
+  const other = want === 'files' ? 'artifacts' : 'files';
+  return has[want] || !has[other] ? want : other;
+}

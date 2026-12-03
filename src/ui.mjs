@@ -5,7 +5,8 @@ import { PALETTE } from './ui/theme.mjs';
 import { glyphMoves, line, setNow } from './ui/draw.mjs';
 import { glyphs } from './ui/glyphs.mjs';
 import { TABLE_BOX_H, columns, emptyLines, filterSessions, groupRow, header, memberRow, remoteRow, sessionRow, tableBox, tableHeader, toolStrip, topCost } from './ui/table.mjs';
-import { detail, previewLines } from './ui/detail.mjs';
+import { detail, diffScreen, previewLines } from './ui/detail.mjs';
+import { currentTab, filesForTab } from './turns.mjs';
 import { artifactScreen } from './ui/artifact-view.mjs';
 import { footer, help } from './ui/chrome.mjs';
 import { DETAIL_ROWS, detailOpen, layoutOf, tableWindow } from './ui/layout.mjs';
@@ -56,6 +57,16 @@ export function pipeLines(lines) {
 // 로딩 중(준비 완료 전이거나 7일 집계 중)에는 경과 시간(IDLE 등)을 데이터를 받은 시각에 맞춰, 스피너 프레임마다 숫자가 따로 바뀌지 않게 한다.
 const settling = (view) => view.data && (view.ready === false || view.data.usage?.loading != null);
 
+// 깊이 3 의 전체 보기 화면. 본문이 아니거나 보던 파일·원본을 못 찾으면 null.
+function bodyFor(view, W, H) {
+  const s = view.data.sessions.find((x) => x.id === view.selectedId);
+  if (view.focus === 'artifact' && view.artDoc) return artifactScreen(view.artDoc, s?.artifacts?.find((x) => x.id === view.artifactId) ?? null, W, H, view);
+  if (view.focus !== 'diff' || !s?.files?.length) return null;
+  const files = filesForTab(s, currentTab(s, view.tab));
+  const f = files.find((x) => x.path === view.filePath);
+  return f ? diffScreen(s, files, f, W, H, view) : null;
+}
+
 export function render(view, W, H) {
   setNow(settling(view) && view.data.at ? view.data.at : Date.now());
   const lines = [];
@@ -78,11 +89,10 @@ export function render(view, W, H) {
     lines.push(footer({ ...view, showDetail: detailOpen(view, W, H) }, W, sessions.length));
     return lines;
   }
-  // 아티팩트 원본(#307)은 머리 줄과 키 줄 사이 전체를 쓴다.
-  if (view.focus === 'artifact' && view.artDoc) {
-    const s = view.data.sessions.find((x) => x.id === view.selectedId);
-    const a = s?.artifacts?.find((x) => x.id === view.artifactId) ?? null;
-    lines.push(header(view, W), ...artifactScreen(view.artDoc, a, W, Math.max(3, H - 2), view));
+  // 본문(diff·아티팩트 원본, #374)은 머리 줄과 키 줄 사이 전체를 쓴다. 보던 것을 못 찾으면 표를 그리고 다음 fixFocus 가 깊이를 맞춘다.
+  const body = bodyFor(view, W, Math.max(3, H - 2));
+  if (body) {
+    lines.push(header(view, W), ...body);
     lines.length = H - 1;
     lines.push(footer(view, W, sessions.length));
     return lines;
@@ -138,6 +148,8 @@ export function render(view, W, H) {
   const isSession = (r) => r.s && !r.m;
   // 고른 세션이 든 창에 더해, 창 밖으로 밀린 대기·멈춤 세션 행도 남긴다 (#373).
   const visible = tableWindow(rows, selRow, lastOfSel, shown).map((i) => rows[i]);
+  // PgUp·PgDn 한 번에 옮길 세션 수: 보인 세션 행에서 하나를 겹쳐 남긴다 (keys.mjs 가 쓴다).
+  view.tablePage = Math.max(1, visible.filter(isSession).length - 1);
   // 준비 완료 전에는 값이 커지는 대로 ▲ 가 옮겨 다니므로 붙이지 않는다.
   const hot = view.ready === false ? null : topCost(visible.filter(isSession).map((r) => r.s), view.costMode);
   if (!sessions.length) table.push(...(view.filter ? [line([{ t: `   ${t('ui.noMatch', { q: view.filter })}`, fg: PALETTE.muted, italic: true }], TW)] : emptyLines(view, TW)));
@@ -163,7 +175,7 @@ export function render(view, W, H) {
   if (errors?.length) lines[lines.length - 1] = line([{ t: ' ! ' + errors.join(' / '), fg: PALETTE.alert }], W);
   while (lines.length < H - 1) lines.push(line([], W));
   lines.length = H - 1;
-  // 최소 배치는 상세를 열 수 없으므로 d 안내를 숨긴다 (#373).
-  lines.push(footer({ ...view, showDetail: open, detailToggle: layoutOf(W, H) !== 'min' }, W, sessions.length, sel));
+  // 최소 배치는 상세를 열 수 없으므로 상세로 들어가는 안내(⏎ d f v)를 숨긴다 (#373, #374).
+  lines.push(footer({ ...view, showDetail: open, detailToggle: layoutOf(W, H) !== 'min', preview: Boolean(preview) }, W, sessions.length, sel));
   return lines;
 }

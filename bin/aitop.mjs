@@ -411,7 +411,11 @@ function toast(key, ms = TOAST_MS) {
 
 function select(id) {
   if (id !== view.selectedId) {
-    view.focus = null;
+    // 목록·본문에 들어가 있었으면 새 세션의 상세(깊이 1)로, 상세에 있었으면 그대로 둔다 (#374).
+    if (view.focus && view.focus !== 'detail') {
+      view.focus = 'detail';
+      view.artDoc = null;
+    }
     view.tab = 'now';
   }
   view.selectedId = id;

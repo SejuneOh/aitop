@@ -54,8 +54,12 @@ test('f → ↓ → Enter → Esc → Esc 로 파일 목록과 diff 를 거쳐 �
   assert.equal(view.diffScroll, 0, '다른 파일로 가면 맨 위부터');
   press(KEY.esc);
   assert.equal(view.focus, 'files');
+  // 목록에서 Esc 는 상세(깊이 1)로, 한 번 더 누르면 표로 (#374).
+  press(KEY.esc);
+  assert.equal(view.focus, 'detail');
   press(KEY.esc);
   assert.equal(view.focus, null);
+  assert.equal(viewDetailOpen(view), false, '표로 돌아오면 잠깐 연 패널을 닫는다');
   press(KEY.down);
   assert.deepEqual(calls, ['move 1']);
 });
@@ -66,7 +70,7 @@ test('고친 파일이 없는 세션에서는 f 가 아무 일도 하지 않는�
   assert.equal(view.focus, null);
 });
 
-test('갱신 뒤 고른 파일이 사라지면 목록의 첫 파일로, 파일이 없어지면 세션 선택으로 돌아간다', () => {
+test('갱신 뒤 고른 파일이 사라지면 목록의 첫 파일로, 파일이 없어지면 한 단계 위 상세로 돌아간다', () => {
   const { view, press } = setup();
   press('f', KEY.down, KEY.enter);
   view.data.sessions[0].files = [file('/z'), file('/a')];
@@ -74,7 +78,7 @@ test('갱신 뒤 고른 파일이 사라지면 목록의 첫 파일로, 파일�
   assert.deepEqual([view.focus, view.filePath], ['files', '/z']);
   view.data.sessions[0].files = [];
   fixFocus(view);
-  assert.equal(view.focus, null);
+  assert.equal(view.focus, 'detail');
 });
 
 test('d 로 상세를 닫으면 포커스도 풀린다', () => {

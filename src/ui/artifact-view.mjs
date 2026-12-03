@@ -5,7 +5,8 @@
 import { mask, pad, stripControl, truncate, truncateLeft, width } from '../text.mjs';
 import { SOURCE_MAX, artifactLink } from '../sources/artifacts.mjs';
 import { PALETTE } from './theme.mjs';
-import { box, segsWidth, tilde } from './draw.mjs';
+import { segsWidth, tilde } from './draw.mjs';
+import { bodyScreen } from './body-view.mjs';
 import { glyphs } from './glyphs.mjs';
 import { t as tr } from '../i18n.mjs';
 
@@ -613,22 +614,10 @@ export function headLines(doc, a, w, pos) {
   return lines;
 }
 
-// 전체 화면: 상자(W×H) 안에 머리, 가로줄, 본문. 스크롤 위치는 여기서 본문 길이에 맞춰 다시 맞춘다.
+// 전체 화면: 본문 공통 틀(body-view.mjs) 안에 머리, 가로줄, 본문.
 export function artifactScreen(doc, a, W, H, view) {
   const inner = Math.max(1, W - 4);
-  const body = docLines(doc, inner);
-  const rows = Math.max(1, H - 2);
-  // 머리 줄 수를 먼저 정한 뒤 본문 쪽수를 센다.
-  const head0 = headLines(doc, a, inner, '');
-  const page = Math.max(1, rows - head0.length - 1);
-  view.artPage = Math.max(1, page - 1);
-  const max = Math.max(0, body.length - page);
-  if (view.artScroll === Infinity) view.artScroll = max;
-  const top = Math.min(Math.max(0, view.artScroll ?? 0), max);
-  view.artScroll = top;
-  const pos = body.length > page ? `${Math.round(((top + page) / body.length) * 100)}%` : '';
-  const head = headLines(doc, a, inner, pos);
-  const lines = [...head, [{ t: glyphs().rule.repeat(inner), fg: PALETTE.brand }], ...body.slice(top, top + page)];
+  const head = (pos, w) => [...headLines(doc, a, w, pos), [{ t: glyphs().rule.repeat(w), fg: PALETTE.brand }]];
   const title = [{ t: tr('view.artifact'), fg: PALETTE.brand, bold: true }];
-  return box(title, W, H, null, lines.slice(0, rows), 0, PALETTE.brand, true);
+  return bodyScreen({ title, head, body: docLines(doc, inner), W, H, view, scrollKey: 'artScroll', pageKey: 'artPage' });
 }
