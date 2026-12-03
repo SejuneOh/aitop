@@ -145,7 +145,7 @@ test('원본을 보다 화면이 줄면 Esc 는 지금 배치를 따른다: 최�
 
 test('최소 배치의 키 줄에는 상세로 들어가는 안내(⏎ d f)가 없다', () => {
   const foot = (W, H) => screen([mk('a', { files: [{ path: '/w/a/x' }] }), mk('b')], W, H, { selectedId: 'a' }).at(-1);
-  assert.match(foot(80, 24), / d {2}상세 열기/);
+  assert.match(foot(80, 24), / d {2}칸 열기/);
   // 좁은 배치는 미리보기 가로줄에 ⏎ 상세가 있어 키 줄에는 두지 않는다. 보통 배치는 키 줄에 둔다 (#374).
   assert.doesNotMatch(foot(80, 24), /⏎ {2}상세/);
   assert.match(foot(140, 40), /⏎ {2}상세/);

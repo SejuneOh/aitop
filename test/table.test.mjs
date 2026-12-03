@@ -83,7 +83,7 @@ test('좁은 배치(W<100 또는 H<30)면 상세 패널을 접어 표에 줄을 
         assert.equal(panel, W >= 100 && H >= 30, `${tag} 상세 패널`);
         // 접혔으면 키 줄 바로 위 두 줄이 고른 세션의 미리보기다 (#373).
         if (!panel) assert.ok(lines[H - 3].startsWith(`── 세션-${selectedId}`), `${tag} 미리보기`);
-        if (W >= 100) assert.ok(lines[H - 1].includes(panel ? '상세 닫기' : '상세 열기'), `${tag} 키 안내`);
+        if (W >= 100) assert.ok(lines[H - 1].includes(panel ? '칸 닫기' : '칸 열기'), `${tag} 키 안내`);
       }
     }
   }

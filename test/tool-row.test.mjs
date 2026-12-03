@@ -66,9 +66,9 @@ test('빈 화면: 프로세스는 실행 중인데 기록이 없으면 그 사�
   assert.match(render({ ...view, data: data([], idle) }, 120, 30).map(strip).join('\n'), /실행 중인 AI 세션이 없습니다/);
 });
 
-test('? 키 이름은 폭과 상관없이 하나다 (ko 도움, en help)', () => {
+test('? 키 이름은 폭과 상관없이 하나다 (ko 키, en keys)', () => {
   const v = { data: { sessions: [{ id: 'a' }] }, showDetail: false };
-  for (const [lang, label] of [['ko', '도움'], ['en', 'help']]) {
+  for (const [lang, label] of [['ko', '키'], ['en', 'keys']]) {
     setLang(lang);
     for (let W = 30; W <= 200; W += 2) {
       const bar = strip(footer(v, W, 1, { id: 'a', files: [{ path: '/a' }] }));

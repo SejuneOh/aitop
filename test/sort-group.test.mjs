@@ -95,10 +95,11 @@ test('묶음 머리 줄과 키 줄의 정렬·묶기 표시', () => {
   assert.equal(heads.length, 3);
   assert.match(heads[0], /▾ 응답 대기\s+2개 · \$31/);
   assert.match(heads[1], /▾ web\s+2개 · \$52/);
-  assert.match(lines.at(-1), /s:비용 g:프로젝트/);
+  assert.match(lines.at(-1), /s\s+정렬:비용\s+g\s+묶기:프로젝트/);
   const plain = render({ data: { sessions: list(), usage: null, errors: [], at }, selectedId: 'a', showDetail: false, frame: 0 }, 140, 30).map(strip);
   assert.ok(!plain.some((l) => l.includes('▾')), '기본 상태에는 묶음 머리가 없다');
-  assert.doesNotMatch(plain.at(-1), /s:|g:/);
+  assert.match(plain.at(-1), /s\s+정렬\s+g\s+묶기\s/, '기본 상태에도 s·g 칩은 늘 있다 (#375)');
+  assert.doesNotMatch(plain.at(-1), /정렬:|묶기:/);
 });
 
 test('종료 세션은 어떤 정렬·묶기에서도 (묶음 안에서도) 아래에 있다', () => {
@@ -115,12 +116,14 @@ test('종료 세션은 어떤 정렬·묶기에서도 (묶음 안에서도) 아�
   assert.deepEqual(arrange(withEnded, { sort: 'cost' }).sessions.map((s) => s.id).slice(-2), ['e1', 'e2']);
 });
 
-test('80칸 키 줄에 짧은 정렬·묶기 표시가 남고, 기본 상태에는 없다', () => {
-  const foot = (extra) => strip(render({ data: { sessions: list(), usage: null, errors: [], at }, selectedId: 'a', showDetail: false, frame: 0, ...extra }, 80, 20).at(-1));
-  assert.match(foot({ sort: 'cost', group: 'project' }), /s:비용 g:프로젝트/);
-  assert.match(foot({ sort: 'context' }), /s:컨텍스트/);
-  assert.match(foot({ group: 'tool' }), /g:도구/);
-  assert.doesNotMatch(foot({}), /s:|g:/);
+test('80칸 키 줄에 정렬·묶기 칩이 남고, 기본이 아니면 지금 값을 붙인다 (#375)', () => {
+  const foot = (extra, W = 80) => strip(render({ data: { sessions: list(), usage: null, errors: [], at }, selectedId: 'a', showDetail: false, frame: 0, ...extra }, W, 20).at(-1));
+  assert.match(foot({ sort: 'cost', group: 'project' }), /s\s+정렬:비용\s+g\s+묶기:프로젝트/);
+  assert.match(foot({ sort: 'context' }), /s\s+정렬:컨텍스트/);
+  assert.match(foot({ group: 'tool' }), /g\s+묶기:도구/);
+  assert.match(foot({}), /s\s+정렬\s+g\s+묶기\s/);
+  // 더 좁으면 값만 남긴다.
+  assert.match(foot({ sort: 'cost', group: 'project' }, 60), /s\s+비용\s+g\s+프로젝트/);
 });
 
 test('좁고 낮은 화면에서도 줄 수와 폭을 지키고, 정렬 표시는 덜 중요한 안내 뒤에 빠진다', () => {
@@ -133,5 +136,6 @@ test('좁고 낮은 화면에서도 줄 수와 폭을 지키고, 정렬 표시�
     }
   const foot = strip(render({ data: { sessions: list(), usage: null, errors: [], at }, selectedId: 'a', showDetail: false, frame: 0, sort: 'cost', group: 'tool' }, 60, 20).at(-1));
   assert.doesNotMatch(foot, /비용 기준/, '60칸에서는 c 안내가 먼저 빠진다');
-  assert.match(foot, /도움/);
+  assert.match(foot, /\?\s+키/);
+  assert.match(foot, /s\s+비용\s+g\s+도구/, '정렬·묶기는 c 보다 늦게 빠진다');
 });

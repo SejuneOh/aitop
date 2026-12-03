@@ -69,16 +69,18 @@
 
 > `aitop --help`
 
-- All options.
+- A short summary (about 15 lines, fits 80x24): the main options and the always-shown keys. `aitop --help all` (also `-h all`, `--help=all`) prints every option and the keys of each view.
 - A mistyped option prints the error with the closest match and a pointer to `aitop --help` (two lines, no full help), like `unknown option --notfy (did you mean --notify?)`, and exits with 2. A bad `--theme` value works the same way.
 
 **Keys on the live screen**
 
 - `↑↓` select · `n` next session to check · `/` search · `s` sort · `g` group
-- `p` pin · `f` changed files · `v` artifacts (Enter views the source) · `a` waiting alerts on/off · `?` help · `q` quit
+- `p` pin · `f` changed files · `v` artifacts (Enter views the source) · `a` waiting alerts on/off · `?` keys · `q` quit
+- The key bar keeps its order at any width. When it runs short it drops the less used keys first and always keeps `⏎ detail`, `s sort`, `g group`, `d panel`, `? keys` and `q quit`. A non-default sort or group shows its value on the chip (`s sort:cost`, just `cost` when narrow).
+- On the first live run a one-line hint (`New here? ⏎ detail · n next to check · ? keys`) shows in the key bar for 10 seconds. It does not block the screen and is remembered in `hints.json` in the cache folder, so it shows once.
 - The same keys work everywhere. `Enter` or `l` goes one level in (table → detail → list → diff or source), `Esc` or `h` one level out. `Esc` never quits; on the table it only clears the search. `↑↓ j k` moves one line, `PgUp PgDn space` one page, `Home End` to the first or last, in the table, lists, diff, source and help alike. In the detail `Tab` switches between changed files and artifacts. `←→` only changes the prompt tab in the file list.
 - The diff and the artifact source open full screen in the same frame. Table keys (`c e y d s g p n /`) are ignored there.
-- Until the next minor version the old habits still work with a hint: `←` in the diff or source goes back ("Back is Esc or h"), and `Tab` on the table still opens the file list.
+- Until the next minor version the old habits still work: `←` in the diff or source and `f` or `Tab` in the diff go back with a hint ("Back is Esc or h"), and `Tab` on the table still opens the file list.
 - `d` shows or hides the detail panel, remembered per screen size. Below 100x30 (for example 80x24) the panel starts folded and a two-line preview of the selected session sits above the key bar (name, folder, branch; status, cache, cost, ctx, file and artifact counts). For a waiting session the second line shows the wait, plus the first line of the request only with `--show-requests`. `Enter` opens the folded panel at its usual size while you are inside it, and it folds again when you are back on the table. Below 60x12 only the table shows and the `Enter`, `d`, `f` hints are hidden.
 - When the table overflows, waiting and stopped sessions stay on screen. The hidden-sessions line counts the rest, like `… +12 sessions (1 waiting · 2 stopped)`.
 
@@ -94,7 +96,7 @@
 **Config file**
 
 - Settings can also go in `~/.config/aitop/config.json` (`%APPDATA%\aitop\config.json` on Windows).
-- See `aitop --help` or the [detailed manual (Korean)](https://github.com/SejuneOh/aitop/blob/main/docs/README.ko.md).
+- See `aitop --help all` or the [detailed manual (Korean)](https://github.com/SejuneOh/aitop/blob/main/docs/README.ko.md).
 
 ## Features
 
@@ -107,7 +109,7 @@
 - **Tokens and cost** per session and for today / last 7 days, estimated at public API list prices. This is not your bill.
 - **Changed files and diffs** per session and per prompt.
 - **Artifacts** a Claude or Cowork session (or its subagents) published with the Artifact tool, with clickable links.
-- **Read-only**: no network, no ports, no dependencies. It only reads the session logs each CLI already writes. Only [`--remote`](#remote-hosts-and-wsl-distros), when you turn it on, uses the network (through your `ssh`).
+- **Read-only**: no network, no ports, no dependencies. It only reads the session logs each CLI already writes, and writes only to its cache folder (`~/.cache/aitop`: read positions and totals, plus small files like `summary.json` and the first-run hint `hints.json`). Only [`--remote`](#remote-hosts-and-wsl-distros), when you turn it on, uses the network (through your `ssh`).
 
 <details>
 <summary>Details: stopped sessions, cache countdown, tool run time, context gauge, artifacts, tool line</summary>

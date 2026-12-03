@@ -124,7 +124,7 @@ const HELP_KO = `{logo} aitop - 터미널에서 Claude Code · Codex · Antigrav
     옵션 > 환경 변수 > 설정 파일 순서로 정한다. 잘못된 값은 무시하고 --doctor 에 알린다.
 
 {keys}
-  실시간 화면에서 ? 를 누르면 지금 화면의 키부터 보인다
+  실시간 화면에서 ? 를 누르면 키 목록이 지금 화면의 키부터 보인다
   y 는 고른 세션을 이어 여는 명령을 OSC 52 로 클립보드에 복사한다. 지원하지 않는 터미널(tmux 는 set-clipboard on 필요)은 조용히 무시하니 상세 패널의 명령을 직접 복사한다`;
 
 const HELP_EN = `{logo} aitop - watch Claude Code, Codex, Antigravity and Gemini sessions live in your terminal
@@ -201,9 +201,47 @@ const HELP_EN = `{logo} aitop - watch Claude Code, Codex, Antigravity and Gemini
   Press ? on the live screen to see the keys for the current view first
   y copies the selected session's resume command to the clipboard with OSC 52. Terminals without it (tmux needs set-clipboard on) ignore it silently, so copy it from the detail panel`;
 
+// aitop --help 요약 (#375). 80칸 안, 20줄 이하. 폭을 보지 않는 고정 글이다. 전체는 --help all (HELP_KO).
+const SUMMARY_KO = `{logo} aitop - Claude Code · Codex · Antigravity · Gemini 세션 실시간 모니터
+
+  aitop            실시간 화면. 화면에서 ? 를 누르면 키 목록
+  aitop --once     현재 상태를 한 번 출력하고 끝낸다 (--all: 끝난 세션도)
+  aitop --json     세션 목록과 사용량 합계를 JSON 으로 한 번 출력한다
+  aitop --line     tmux 상태줄용 한 줄 (오늘 비용 · 응답 대기 · 작업 중)
+  aitop --report daily|monthly|sessions|trace  날짜별·달별·세션별 비용 보고서
+  aitop --remote <호스트,...>  SSH 원격과 WSL 배포판의 세션도 함께 본다
+  aitop --notify   응답 대기 세션이 생기면 데스크톱 알림 (--bell: 터미널 벨)
+  aitop --budget-day <달러>  하루 예산을 헤더에 보이고 넘을 것 같으면 알린다
+  aitop --theme auto|dark|light|contrast  색 테마
+  aitop --lang ko|en  화면 · 도움말 · 오류 문구의 언어
+  aitop --doctor   기록 · 실행 중인 프로세스 · 설정 파일 점검
+
+  키: {keys}
+  설정 파일: {configPath}
+  모든 옵션과 화면별 키: aitop --help all`;
+
+const SUMMARY_EN = `{logo} aitop - live monitor for Claude Code, Codex, Antigravity, Gemini sessions
+
+  aitop            live screen. Press ? there for the key list
+  aitop --once     print the current state once and exit (--all: ended too)
+  aitop --json     print the session list and usage totals as JSON once
+  aitop --line     one line for the tmux status bar (cost, waiting, running)
+  aitop --report daily|monthly|sessions|trace  usage and cost reports
+  aitop --remote <host,...>  also show sessions on SSH hosts and WSL distros
+  aitop --notify   desktop notification when a session waits (--bell: bell)
+  aitop --budget-day <usd>  daily budget, shown in the header
+  aitop --theme auto|dark|light|contrast  color theme
+  aitop --lang ko|en  language for the screen, help and errors
+  aitop --doctor   check logs, running processes and the config file
+
+  Keys: {keys}
+  Config file: {configPath}
+  All options and keys per view: aitop --help all`;
+
 export const STRINGS = {
   ko: {
     'help.usage': HELP_KO,
+    'help.summary': SUMMARY_KO,
     'help.keys': '키',
     // 키 안내의 화면 이름과 키 짧은 이름. 화면 안 도움말(help.mjs 의 VIEWS)도 이 ko 값을 쓴다.
     'view.table': '세션 표',
@@ -247,8 +285,10 @@ export const STRINGS = {
     'key.erase': '지우기',
     'key.apply': '적용',
     'key.cancel': '취소',
-    'key.help': '도움말',
-    'key.quit': '나가기',
+    'key.help': '키 목록',
+    'key.quit': '끝',
+    // d 의 짧은 이름 (#375). ⏎ 상세(key.detail)와 헷갈리지 않게 따로 둔다.
+    'key.panel': '칸',
     'key.into': '상세로',
     'key.list': '목록으로',
     'key.section': '구획',
@@ -548,8 +588,8 @@ export const STRINGS = {
     'empty.show': '지난 24시간 세션 보기: ',
     'empty.or': ' 또는 ',
 
-    'foot.help': '도움',
-    'foot.closeHelp': '도움 닫기',
+    'foot.help': '키',
+    'foot.closeHelp': '키 목록 닫기',
     'foot.readOnly': '⊘ 읽기전용',
     'foot.count': '{n}개',
     'foot.clear': '지우기',
@@ -566,8 +606,8 @@ export const STRINGS = {
     'foot.showEnded': '종료 포함',
     'foot.next': '다음',
     'foot.files': '파일',
-    'foot.hideDetail': '상세 닫기',
-    'foot.showDetail': '상세 열기',
+    'foot.hideDetail': '칸 닫기',
+    'foot.showDetail': '칸 열기',
     'foot.unpin': '고정 해제',
     'foot.costMode': '비용 기준',
     'foot.copied': '이어 여는 명령을 클립보드로 보냄 (OSC 52)',
@@ -580,6 +620,13 @@ export const STRINGS = {
     'foot.notifyOff': '응답 대기 알림 끔 (이번 실행만)',
     'foot.notifyNone': '알림 도구를 찾지 못함. aitop --doctor 로 확인',
     'foot.clearSearch': '검색 지우기',
+    // 표 키 줄의 정렬·묶기 칩 (#375). 기본이 아니면 지금 값을 붙이고, 자리가 모자라면 값만 보인다.
+    'foot.sort': '정렬',
+    'foot.group': '묶기',
+    'foot.sortOn': '정렬:{v}',
+    'foot.groupOn': '묶기:{v}',
+    // 첫 실행에 한 번 띄우는 토스트 (#375). keys 는 help.mjs 의 firstRunKeys.
+    'foot.firstRun': '처음이면: {keys}',
     'foot.toDetail': '상세로',
     'foot.toList': '목록',
     'foot.section': '구획',
@@ -588,7 +635,7 @@ export const STRINGS = {
     'foot.backHint': '뒤로는 Esc 또는 h (← 는 다음 버전에서 빠짐)',
     'foot.tabHint': 'Tab 은 다음 버전부터 칸 이동. 파일 목록은 f',
 
-    'help.title': '도움말  ·  ? 또는 Esc 로 닫기',
+    'help.title': '키 목록  ·  ? 또는 Esc 로 닫기',
     'help.more': '… {n}줄 더 · ↑↓ 로 스크롤',
     'help.here': '  (지금 화면)',
     'help.others': '다른 화면',
@@ -654,6 +701,9 @@ export const STRINGS = {
     'hk.detail.tab': '구획 바꾸기 (변경 파일 ↔ 아티팩트)',
     'hk.detail.back': '세션 표로',
     'hk.detail.switch': '다른 세션을 고르면 상세도 따라 바뀐다',
+    'hk.detail.page': '세션을 한 쪽씩 넘긴다 (space 도 같다)',
+    'hk.detail.ends': '처음·끝 세션',
+    'hk.detail.pin': '고른 세션 고정·해제 (표와 같다)',
     'hk.detail.files': '변경 파일 목록으로',
     'hk.detail.close': '상세 패널 닫기',
     'hk.detail.copy': '이어 여는 명령을 클립보드로 복사 (OSC 52, 지원하지 않는 터미널은 조용히 무시)',
@@ -690,7 +740,7 @@ export const STRINGS = {
     'hk.search.erase': '한 글자 지우기',
     'hk.search.apply': '검색어를 남기고 표로',
     'hk.search.cancel': '검색 취소 (검색어 지우기)',
-    'hk.common.help': '이 도움말 열기·닫기',
+    'hk.common.help': '키 목록 열기·닫기',
     'hk.common.quit': '나가기',
 
     // 화면 안 도움말의 옵션 묶음 (help.mjs 의 OPTIONS). 값이 있는 옵션은 이름도 언어마다 다르다.
@@ -805,6 +855,7 @@ export const STRINGS = {
   },
   en: {
     'help.usage': HELP_EN,
+    'help.summary': SUMMARY_EN,
     'help.keys': 'Keys',
     'view.table': 'Session table',
     'view.detail': 'Detail panel',
@@ -847,8 +898,9 @@ export const STRINGS = {
     'key.erase': 'erase',
     'key.apply': 'apply',
     'key.cancel': 'cancel',
-    'key.help': 'help',
+    'key.help': 'keys',
     'key.quit': 'quit',
+    'key.panel': 'panel',
     'key.into': 'into detail',
     'key.list': 'into list',
     'key.section': 'section',
@@ -1136,8 +1188,8 @@ export const STRINGS = {
     'empty.show': 'Show the last 24 hours: ',
     'empty.or': ' or ',
 
-    'foot.help': 'help',
-    'foot.closeHelp': 'close help',
+    'foot.help': 'keys',
+    'foot.closeHelp': 'close keys',
     'foot.readOnly': '⊘ read-only',
     'foot.count': '{n} found',
     'foot.clear': 'clear',
@@ -1154,8 +1206,8 @@ export const STRINGS = {
     'foot.showEnded': 'show ended',
     'foot.next': 'next',
     'foot.files': 'files',
-    'foot.hideDetail': 'hide detail',
-    'foot.showDetail': 'show detail',
+    'foot.hideDetail': 'hide panel',
+    'foot.showDetail': 'show panel',
     'foot.unpin': 'unpin',
     'foot.costMode': 'cost',
     'foot.copied': 'resume command sent to clipboard (OSC 52)',
@@ -1168,6 +1220,11 @@ export const STRINGS = {
     'foot.notifyOff': 'waiting alerts off (this run only)',
     'foot.notifyNone': 'no alert tool found. Check with aitop --doctor',
     'foot.clearSearch': 'clear search',
+    'foot.sort': 'sort',
+    'foot.group': 'group',
+    'foot.sortOn': 'sort:{v}',
+    'foot.groupOn': 'group:{v}',
+    'foot.firstRun': 'New here? {keys}',
     'foot.toDetail': 'to detail',
     'foot.toList': 'list',
     'foot.section': 'section',
@@ -1175,7 +1232,7 @@ export const STRINGS = {
     'foot.backHint': 'Back is Esc or h (← stops working in the next version)',
     'foot.tabHint': 'Tab moves between panes from the next version. Files: f',
 
-    'help.title': 'Help  ·  ? or Esc to close',
+    'help.title': 'Keys  ·  ? or Esc to close',
     'help.more': { one: '… {n} more line · ↑↓ to scroll', other: '… {n} more lines · ↑↓ to scroll' },
     'help.here': '  (this view)',
     'help.others': 'Other views',
@@ -1240,6 +1297,9 @@ export const STRINGS = {
     'hk.detail.tab': 'Switch section (files, artifacts)',
     'hk.detail.back': 'Back to the session table',
     'hk.detail.switch': 'Pick another session, the detail follows',
+    'hk.detail.page': 'Sessions one page at a time (space too)',
+    'hk.detail.ends': 'First or last session',
+    'hk.detail.pin': 'Pin or unpin the session (same as the table)',
     'hk.detail.files': 'Open the changed files',
     'hk.detail.close': 'Close the detail panel',
     'hk.detail.copy': 'Copy the resume command to the clipboard (OSC 52, terminals without it ignore it silently)',
@@ -1276,7 +1336,7 @@ export const STRINGS = {
     'hk.search.erase': 'Erase one character',
     'hk.search.apply': 'Keep the search and go to the table',
     'hk.search.cancel': 'Cancel (clear the search)',
-    'hk.common.help': 'Open or close this help',
+    'hk.common.help': 'Open or close the key list',
     'hk.common.quit': 'Quit',
 
     'hopt.onWaiting': '--on-waiting <cmd>',

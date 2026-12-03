@@ -78,7 +78,7 @@ test('60x16 · 80x24 · 120x40 어디서도 넘치지 않고, 넘치는 줄은 �
     }
   const small = screen({}, 60, 16);
   assert.match(small.at(-3), /… \d+줄 더 · ↑↓ 로 스크롤/);
-  assert.match(small.at(-1), /\?\s+도움 닫기/);
+  assert.match(small.at(-1), /\?\s+키 목록 닫기/);
 });
 
 test('↑↓ 로 도움말을 스크롤하고 끝에서 멈춘다. ? 는 열고 닫고, 열 때 맨 위로', () => {
@@ -113,21 +113,21 @@ test('↑↓ 로 도움말을 스크롤하고 끝에서 멈춘다. ? 는 열고 
 test('파일 목록·diff 도움말에도 어디서나 쓰는 키(? q)가 한 번만 나온다', () => {
   for (const extra of [{}, { focus: 'files' }, { focus: 'diff' }]) {
     const all = screen(extra, 80, 80).join('\n');
-    assert.equal(all.match(/이 도움말 열기·닫기/g)?.length, 1, JSON.stringify(extra));
+    assert.equal(all.match(/키 목록 열기·닫기/g)?.length, 1, JSON.stringify(extra));
     assert.ok(all.indexOf('어디서나') < all.indexOf('다른 화면'));
-    assert.doesNotMatch(all, /세션 표 +.*\? 도움말/, '다른 화면 줄에 공통 키를 되풀이하지 않는다');
+    assert.doesNotMatch(all, /세션 표 +.*\? 키 목록/, '다른 화면 줄에 공통 키를 되풀이하지 않는다');
   }
 });
 
 test('keysLine: common 은 어디서나 키, 없는 화면 이름은 공통 키로 대신하지 않고 오류', () => {
   assert.equal(keysLine('common'), COMMON.keys.map((e) => `${e[0].split(' ')[0]} ${e[2]}`).join(' · '));
-  assert.equal(keysLine('common'), '? 도움말 · q 나가기');
+  assert.equal(keysLine('common'), '? 키 목록 · q 끝');
   assert.throws(() => keysLine('nope'), TypeError);
-  assert.doesNotMatch(keysLine('diff'), /도움말/);
+  assert.doesNotMatch(keysLine('diff'), /키 목록/);
 });
 
-test('aitop --help 의 키 안내는 같은 표에서 만든다', () => {
-  const out = execFileSync(process.execPath, [BIN, '--help'], { encoding: 'utf8' });
+test('aitop --help all 의 키 안내는 같은 표에서 만든다', () => {
+  const out = execFileSync(process.execPath, [BIN, '--help', 'all'], { encoding: 'utf8' });
   for (const l of keysText().split('\n')) assert.ok(out.includes(l), l);
   for (const k of VIEWS.table.keys) assert.ok(keysText().split('\n')[0].includes(k[2]), k[2]);
   assert.match(out, /키: .*s 정렬 · g 묶기 · c 비용 기준/);

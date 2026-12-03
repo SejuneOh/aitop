@@ -59,8 +59,9 @@ test('요청 전체 보기는 기본으로 꺼져 있고 --show-requests 로 켠
   assert.match(run('--once', '--show-requests').replace(/\x1b\[[0-9;]*m/g, ''), /── 요청[\s\S]*rsync -av/);
 });
 
-test('--help 는 키 안내를 보이고 0 으로 끝난다', () => {
-  assert.match(run('--help'), /키: .*s 정렬 · g 묶기.*f 변경 파일.*Esc 검색어 지우기.*q 나가기/);
+test('--help 는 요약 키 줄, --help all 은 화면별 키 안내를 보이고 0 으로 끝난다', () => {
+  assert.match(run('--help'), /키: .*⏎ 상세 · s 정렬 · g 묶기 · d 칸 · \? 키 목록 · q 끝/);
+  assert.match(run('--help', 'all'), /키: .*s 정렬 · g 묶기.*f 변경 파일.*q 끝/);
 });
 
 // 알림은 실시간 화면에서만 동작한다. --once·--json·파이프 출력과 함께 주면 stderr 에 한 번 알리고, 알림 도구는 부르지 않는다.

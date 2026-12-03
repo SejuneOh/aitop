@@ -104,9 +104,10 @@ test('직접 껐는지: 설정 파일 false·--no-notify 는 직접 끈 것, 기
 test('키 줄에 알림 상태를 글자로 보이고, 힌트·켜기 결과도 키 줄에 보인다', () => {
   const data = { sessions: [sess('a', 'waiting')] };
   const base = { data, showDetail: false, filter: '', pins: [] };
-  const offLine = strip(footer({ ...base, notify: false }, 160, 1, data.sessions[0]));
+  // 알림 칩은 가장 먼저 빠지므로 (#294) 넓은 폭에서 본다. s·g 칩(#375)이 늘어 160칸에는 들어가지 않는다.
+  const offLine = strip(footer({ ...base, notify: false }, 200, 1, data.sessions[0]));
   assert.ok(offLine.includes(t('foot.notify', { v: t('set.off') })), offLine);
-  assert.ok(strip(footer({ ...base, notify: true }, 160, 1, data.sessions[0])).includes(t('foot.notify', { v: t('set.on') })));
+  assert.ok(strip(footer({ ...base, notify: true }, 200, 1, data.sessions[0])).includes(t('foot.notify', { v: t('set.on') })));
   // --once 출력처럼 view.notify 가 없으면 보이지 않는다.
   assert.ok(!strip(footer(base, 160, 1, data.sessions[0])).includes(t('foot.notify', { v: t('set.off') })));
   const hint = strip(footer({ ...base, notify: false, toast: { key: 'foot.notifyHint', until: Date.now() + 5000 } }, 160, 1, data.sessions[0]));

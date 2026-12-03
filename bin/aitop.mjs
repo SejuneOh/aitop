@@ -77,6 +77,17 @@ for (let i = 0; i < argv.length; i++) {
   if (!m) rest.push(argv[i]);
   else theme = m[1] ?? (argv[i + 1]?.startsWith('-') ? '' : (argv[++i] ?? ''));
 }
+// --help 는 요약, --help all · -h all · --help=all 은 전체 (#375). 바로 뒤의 all 하나만 꺼낸다 (aitop all 은 그대로 모르는 옵션).
+let helpAll = false;
+for (let i = 0; i < rest.length; i++) {
+  if (rest[i] === '--help=all') {
+    rest[i] = '--help';
+    helpAll = true;
+  } else if ((rest[i] === '-h' || rest[i] === '--help') && rest[i + 1] === 'all') {
+    rest.splice(i + 1, 1);
+    helpAll = true;
+  }
+}
 const args = new Set(rest);
 
 // 옵션 > 환경 변수 > 설정 파일 > 기본값. 잘못된 --theme 값은 아래에서 모르는 옵션으로 알린다.
@@ -111,7 +122,7 @@ const { setDataDirs } = await import('../src/sources/dirs.mjs');
 const chosen = (k) => (config.values[k].source === 'default' ? undefined : opt[k]);
 setDataDirs({ claude: opt.claudeDirs, codex: opt.codexHomes, agyApp: chosen('agyApp'), cowork: chosen('cowork') });
 const { BRAND, userVarsSeq } = await import('../src/brand.mjs');
-const { keysText } = await import('../src/help.mjs');
+const { firstRunKeys, keysBrief, keysText } = await import('../src/help.mjs');
 const { debug, initLog, logPath } = await import('../src/log.mjs');
 
 // 실시간 화면에 들어간 뒤에는 restore 가 터미널을 되돌리고 훅을 끝낸다. 그 전에는 할 일이 없다.
@@ -126,8 +137,8 @@ process.on('unhandledRejection', (reason) => {
   process.exit(1);
 });
 
-// --help 문구는 i18n.mjs 의 help.usage 표에 있다.
-const HELP = t('help.usage', { logo: BRAND.logo, logPath: logPath(), configPath: config.path, keys: keysText().replace(/^/gm, '  ') });
+// --help 문구는 i18n.mjs 의 help.summary(요약)와 help.usage(--help all) 표에 있다.
+const HELP = () => (helpAll ? t('help.usage', { logo: BRAND.logo, logPath: logPath(), configPath: config.path, keys: keysText().replace(/^/gm, '  ') }) : t('help.summary', { logo: BRAND.logo, configPath: config.path, keys: keysBrief() }));
 
 if (theme === '') {
   process.stderr.write(`aitop: ${t('cli.themeMissing')}\n`);
@@ -147,7 +158,7 @@ if (unknown.length) {
   process.exit(2);
 }
 if (args.has('-h') || args.has('--help')) {
-  console.log(HELP);
+  console.log(HELP());
   process.exit(0);
 }
 if (args.has('-v') || args.has('--version')) {
@@ -308,6 +319,7 @@ const { applyNotifyToggle, createNotifier, createNotifyToggle, notifyExplicitOff
 const { onKey, fixFocus } = await import('../src/keys.mjs');
 const { admit, createLoading, latchReady } = await import('../src/loading.mjs');
 const { osc52, resumeCmd } = await import('../src/resume.mjs');
+const { firstRunDue, markFirstRun } = await import('../src/hints.mjs');
 
 // --remote (#308): 원격을 켰을 때만 remote.mjs 를 불러온다 (--report·--line 은 위에서 이미 끝났다).
 // 폴러가 뒤에서 원격마다 aitop --json 을 부르고, refresh 가 그 마지막 결과를 로컬 세션 뒤에 붙인다.
@@ -376,9 +388,10 @@ function refresh({ throttle = false } = {}) {
     if (fresh.length && bell) process.stdout.write('\x07');
     if (alerts.events.includes('waiting')) notifier?.fire(fresh);
   }
+  if (!once && loading.ready) firstRunToast();
   // 알림이 꺼진 채로 응답 대기 세션이 처음 보이면 키 줄에 켜기 힌트를 한 번 띄운다 (기록을 다 읽은 뒤).
-  // 도움말·검색 중에는 키 줄이 힌트를 그리지 않으므로 닫힐 때까지 미룬다.
-  if (!once && loading.ready && notifyHintDue(notifyToggle, data.sessions, { visible: !view.help && !view.searching })) toast('foot.notifyHint', HINT_MS);
+  // 도움말·검색 중에는 키 줄이 힌트를 그리지 않으므로 닫힐 때까지 미룬다. 첫 실행 토스트가 떠 있는 동안도 미룬다.
+  if (!once && loading.ready && notifyHintDue(notifyToggle, data.sessions, { visible: !view.help && !view.searching && !firstRunShowing() })) toast('foot.notifyHint', HINT_MS);
   if (eventWatch) {
     const evs = takeEvents(eventWatch, data.sessions, { ready: loading.ready });
     for (const kind of eventKinds) notifier.fire(evs.filter((e) => e.kind === kind).map((e) => e.session), kind);
@@ -400,14 +413,26 @@ let lastMore = false;
 const TOAST_MS = 2000;
 const HINT_MS = 10_000;
 let toastTimer = null;
-function toast(key, ms = TOAST_MS) {
-  view.toast = { key, until: Date.now() + ms };
+function toast(key, ms = TOAST_MS, vars) {
+  view.toast = { key, until: Date.now() + ms, ...(vars ? { vars } : {}) };
   clearTimeout(toastTimer);
   toastTimer = setTimeout(() => {
     view.toast = null;
     draw();
   }, ms);
 }
+
+// 첫 실행 토스트 (#375): 캐시 루트의 hints.json 에 본 적 있음 표시가 없으면 실시간 화면에서 한 번, 화면을 막지 않는 한 줄로.
+// 도움말·검색 중에는 키 줄이 토스트를 그리지 않으므로 닫힐 때까지 미룬다. 띄우는 순간 파일에 적는다.
+let firstRun = null;
+function firstRunToast() {
+  if (firstRun === null) firstRun = firstRunDue() ? 'due' : 'done';
+  if (firstRun !== 'due' || view.help || view.searching) return;
+  firstRun = 'done';
+  markFirstRun();
+  toast('foot.firstRun', HINT_MS, { keys: firstRunKeys() });
+}
+const firstRunShowing = () => view.toast?.key === 'foot.firstRun' && Date.now() < view.toast.until;
 
 function select(id) {
   if (id !== view.selectedId) {

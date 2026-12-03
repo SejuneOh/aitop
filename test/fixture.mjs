@@ -11,6 +11,9 @@ export function makeClaudeHome() {
   mkdirSync(join(home, 'projects'), { recursive: true });
   process.env.CLAUDE_CONFIG_DIR = home;
   process.env.XDG_CACHE_HOME = join(root, 'cache');
+  // 첫 실행 토스트(#375)를 본 것으로 적어 둔다. 실시간 화면 시험에서 토스트가 키 줄 칩을 밀어내지 않게 (판을 올려도 뜨지 않게 큰 값).
+  mkdirSync(join(root, 'cache', 'aitop'), { recursive: true });
+  writeFileSync(join(root, 'cache', 'aitop', 'hints.json'), JSON.stringify({ v: 1, firstRun: 999, at: 0 }));
   // 이 PC 의 aitop 설정 파일을 읽지 않게 한다.
   process.env.XDG_CONFIG_HOME = join(root, 'config');
   // 이 PC 의 실제 agy·Codex 기록을 읽지 않게 한다 (기록 폴더가 없으면 보지 않는다).
