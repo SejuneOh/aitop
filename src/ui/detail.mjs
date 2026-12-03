@@ -437,7 +437,48 @@ export function summaryLines(s, w, frame, view) {
   return [first, [{ t: '  ' }, ...second]];
 }
 
-// 이어 열기 명령의 꼬리: 도구별 이어 여는 부분 ('claude --resume <id>', 'codex resume <id>', 'agy --conversation <id>').
+// 좁은 배치(#373)에서 상세 패널을 접었을 때 키 줄 바로 위에 두는 미리보기 두 줄.
+// 1줄: ── 이름 · 폴더 · 브랜치 ───── d 상세 ─. 폭이 모자라면 브랜치 → 폴더 순으로 뺀다.
+// 2줄: 상태 · 캐시 · 비용 · ctx · 파일 N · 아티팩트 N. 아티팩트 → 파일 → 캐시 → ctx 순으로 뺀다.
+// 응답 대기면 --show-requests 를 켰을 때만 남는 폭에 요청 첫 줄을 붙인다 (요청 본문은 그 옵션 없이 내보내지 않는다).
+export function previewLines(s, w, frame, view) {
+  const sep = { t: ' · ', fg: PALETTE.info };
+  const meta = tr('preview.open');
+  // rule 의 머리(── ) 3칸, 라벨 뒤 ' ─' 2칸, 메타 꼬리(' d 상세 ─') 를 뺀 폭이 라벨 자리다.
+  const labelW = Math.max(1, w - 5 - (width(meta) + 3));
+  const name = { segs: [{ t: truncate(s.name ?? s.tool ?? '', Math.max(1, labelW)), fg: PALETTE.text, bold: true }] };
+  const path = tilde(s.cwd ?? '');
+  const room = labelW - segsWidth(name.segs) - 3;
+  const folder = path && room >= 8 ? { segs: [sep, { t: truncateLeft(path, Math.min(width(path), room)), fg: PALETTE.muted }], drop: 1 } : null;
+  const branch = s.branch ? { segs: [sep, { t: s.branch, fg: PALETTE.info }], drop: 2 } : null;
+  const first = rule(fitGroups([name, folder, branch], labelW), meta, w);
+
+  const g = glyph(s, frame);
+  const phase = { segs: [{ ...g, t: g.t + ' ' }, { t: phaseText(s.phase) || s.status, fg: PHASE_COLOR[s.phase?.kind] ?? PALETTE.text, bold: true }] };
+  const cache = cacheState(s);
+  const cacheG = cache ? { segs: [sep, { t: cache.text, fg: cache.fg, bold: cache.bold }], drop: 2 } : null;
+  const net = view?.costMode === 'net';
+  const cost = s.cost != null ? { segs: [sep, { t: money(net ? s.costNoCache : s.cost, s.costUnknown), fg: PALETTE.money, bold: true }] } : null;
+  let ctx = null;
+  if (s.context?.window) {
+    const r = Math.min(1, Math.max(0, s.context.used / s.context.window || 0));
+    const hot = r >= 0.85;
+    ctx = { segs: [sep, { t: 'ctx ', fg: PALETTE.info }, { t: `${hot ? '!' : ''}${Math.round(r * 100)}%`, fg: hot ? PALETTE.alert : PALETTE.muted, bold: hot }], drop: 1 };
+  }
+  const nFiles = s.files?.length ?? 0;
+  const nArts = s.artifacts?.length ?? 0;
+  const files = nFiles ? { segs: [sep, { t: tr('preview.files', { n: nFiles }), fg: PALETTE.info }], drop: 3 } : null;
+  const arts = nArts ? { segs: [sep, { t: tr('preview.artifacts', { n: nArts }), fg: PALETTE.info }], drop: 4 } : null;
+  const waiting = s.status === 'waiting';
+  // 대기 중에는 파일·아티팩트 수 대신 요청 글에 자리를 준다.
+  const second = fitGroups(waiting ? [phase, cacheG, cost, ctx] : [phase, cacheG, cost, ctx, files, arts], w - 1);
+  const req = waiting && view?.showRequests && s.waitDetail ? String(s.waitDetail).split('\n').find((l) => l.trim())?.trim() : '';
+  const left = w - 1 - segsWidth(second) - 3;
+  const quote = req && left >= 8 ? [sep, { t: truncate(req, left), fg: PALETTE.text }] : [];
+  return [first, [{ t: ' ' }, ...second, ...quote]];
+}
+
+// 이어 열기 명령의 꼬리:도구별 이어 여는 부분 ('claude --resume <id>', 'codex resume <id>', 'agy --conversation <id>').
 const RESUME_TAIL = /(?:^| )((?:claude|codex|agy) \S+ \S+)$/;
 
 // 글 가운데를 … 로 줄이는 함수를 만든다. 돌려준 함수(k)는 폭 k 안에 앞(cd 경로 머리)과 끝(&& 앞)을 남긴다.

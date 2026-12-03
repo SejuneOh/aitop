@@ -5,17 +5,18 @@ import { PALETTE } from './ui/theme.mjs';
 import { glyphMoves, line, setNow } from './ui/draw.mjs';
 import { glyphs } from './ui/glyphs.mjs';
 import { TABLE_BOX_H, columns, emptyLines, filterSessions, groupRow, header, memberRow, remoteRow, sessionRow, tableBox, tableHeader, toolStrip, topCost } from './ui/table.mjs';
-import { detail } from './ui/detail.mjs';
+import { detail, previewLines } from './ui/detail.mjs';
 import { artifactScreen } from './ui/artifact-view.mjs';
-import { detailOpen, footer, help } from './ui/chrome.mjs';
+import { footer, help } from './ui/chrome.mjs';
+import { DETAIL_ROWS, detailOpen, layoutOf, tableWindow } from './ui/layout.mjs';
 import { arrange } from './order.mjs';
-import { callsYou } from './attention.mjs';
+import { callsYou, isStopped } from './attention.mjs';
 import { t } from './i18n.mjs';
 
 export { PALETTE, style } from './ui/theme.mjs';
 export { money } from './ui/draw.mjs';
 export { filterSessions } from './ui/table.mjs';
-export { DETAIL_MIN_H, detailOpen } from './ui/chrome.mjs';
+export { detailOpen, layoutOf } from './ui/layout.mjs';
 
 // 프레임마다 바뀌는 표시(세션 스피너·응답 대기 깜빡임, 일하는 팀원 스피너)가 화면에 있는지.
 // 표에서 가려진 세션까지 셈에 넣으므로, 실제보다 조금 더 자주 그릴 수는 있어도 덜 그리지는 않는다.
@@ -72,9 +73,9 @@ export function render(view, W, H) {
   const TW = boxed ? W - 4 : W;
   const c = columns(TW);
   if (view.help) {
-    lines.push(header(view, W), ...help(W, Math.max(3, H - 2), view, detailOpen(view, H)));
+    lines.push(header(view, W), ...help(W, Math.max(3, H - 2), view, detailOpen(view, W, H)));
     lines.length = H - 1;
-    lines.push(footer({ ...view, showDetail: detailOpen(view, H) }, W, sessions.length));
+    lines.push(footer({ ...view, showDetail: detailOpen(view, W, H) }, W, sessions.length));
     return lines;
   }
   // 아티팩트 원본(#307)은 머리 줄과 키 줄 사이 전체를 쓴다.
@@ -113,11 +114,16 @@ export function render(view, W, H) {
     pushPart(part);
   }
   const sel = sessions.find((s) => s.id === view.selectedId) ?? sessions[0];
-  const open = detailOpen(view, H);
+  const open = detailOpen(view, W, H);
   const wantDetail = open && Boolean(sel);
-  let minDetail = wantDetail ? 12 : 0;
+  // 좁은 배치(#373)에서 상세를 접었으면 키 줄 바로 위에 미리보기 두 줄을 둔다. 최소 배치는 표만.
+  const preview = !wantDetail && sel && layoutOf(W, H) === 'narrow' ? 2 : 0;
+  // 표 줄을 먼저 확보하고 상세는 남는 자리(최소 DETAIL_ROWS)를 쓴다. 상세 앞에는 빈 줄 하나.
+  let minDetail = wantDetail ? DETAIL_ROWS : 0;
   const used = lines.length + table.length + (boxed ? 2 : 0);
-  let room = Math.max(1, Math.min(Math.max(1, rows.length), H - used - minDetail - 2));
+  // 표 아래: 빈 줄 + 상세, 또는 미리보기, 또는 (오류 알림 자리로 쓰는) 빈 줄 하나. 마지막 1 은 키 줄.
+  const below = wantDetail ? minDetail + 1 : preview || 1;
+  let room = Math.max(1, Math.min(Math.max(1, rows.length), H - used - below - 1));
   // 표가 다 들어가지 않으면 마지막 줄에 몇 개가 가려졌는지 알린다.
   // 고른 세션 한 줄밖에 안 남으면 상세 패널에서 한 줄을 가져와 그 알림 줄을 둔다.
   // 화면 자체가 표 두 줄(맨 아래 키 줄 제외)을 못 담으면 알림 없이 고른 세션 행만 남긴다.
@@ -129,11 +135,9 @@ export function render(view, W, H) {
   const shown = clipped ? room - 1 : room;
   const selRow = Math.max(0, rows.findIndex((r) => r.s && !r.m && r.s === sel));
   const lastOfSel = selRow + (sel?.members.length ?? 0);
-  let start = Math.min(Math.max(0, lastOfSel - shown + 1), Math.max(0, rows.length - shown), selRow);
-  // 고른 세션이 묶음의 첫 행이고 자리가 남으면 그 묶음 머리도 보이게 한 줄 올린다.
-  if (start === selRow && (rows[start - 1]?.g || rows[start - 1]?.remote) && lastOfSel - start + 2 <= shown) start--;
   const isSession = (r) => r.s && !r.m;
-  const visible = rows.slice(start, start + shown);
+  // 고른 세션이 든 창에 더해, 창 밖으로 밀린 대기·멈춤 세션 행도 남긴다 (#373).
+  const visible = tableWindow(rows, selRow, lastOfSel, shown).map((i) => rows[i]);
   // 준비 완료 전에는 값이 커지는 대로 ▲ 가 옮겨 다니므로 붙이지 않는다.
   const hot = view.ready === false ? null : topCost(visible.filter(isSession).map((r) => r.s), view.costMode);
   if (!sessions.length) table.push(...(view.filter ? [line([{ t: `   ${t('ui.noMatch', { q: view.filter })}`, fg: PALETTE.muted, italic: true }], TW)] : emptyLines(view, TW)));
@@ -141,13 +145,20 @@ export function render(view, W, H) {
   if (clipped) {
     const onScreen = new Set(visible.filter(isSession).map((r) => r.s));
     const hidden = sessions.filter((s) => !onScreen.has(s));
+    // 가려진 대기·멈춤 수는 괄호 하나에 모으고 0 인 항목은 뺀다: (대기 1 · 멈춤 2).
     const waitingHidden = hidden.filter(callsYou).length;
-    table.push(line([{ t: `   ${t('ui.more', { n: hidden.length })}`, fg: PALETTE.muted }, ...(waitingHidden ? [{ t: t('ui.moreWaiting', { n: waitingHidden }), fg: PALETTE.waiting, bold: true }] : []), { t: t('ui.moveHint'), fg: PALETTE.info }], TW));
+    const stoppedHidden = hidden.filter(isStopped).length;
+    const attn = [waitingHidden && t('ui.moreWaiting', { n: waitingHidden }), stoppedHidden && t('ui.moreStopped', { n: stoppedHidden })].filter(Boolean);
+    table.push(line([{ t: `   ${t('ui.more', { n: hidden.length })}`, fg: PALETTE.muted }, ...(attn.length ? [{ t: ` (${attn.join(' · ')})`, fg: PALETTE.waiting, bold: true }] : []), { t: t('ui.moveHint'), fg: PALETTE.info }], TW));
   }
   lines.push(...(boxed ? tableBox(table, W, sessions.length) : table));
   if (wantDetail) {
     lines.push(line([], W));
     lines.push(...detail(sel, W, Math.max(minDetail, H - lines.length - 1), view.frame, view));
+  } else if (preview) {
+    // 세션 수가 바뀌어도 자리가 흔들리지 않게 빈 줄로 채운 뒤 키 줄 바로 위에 둔다.
+    while (lines.length < H - 1 - preview) lines.push(line([], W));
+    lines.push(...previewLines(sel, W, view.frame, view).map((l) => line(l, W)));
   }
   if (errors?.length) lines[lines.length - 1] = line([{ t: ' ! ' + errors.join(' / '), fg: PALETTE.alert }], W);
   while (lines.length < H - 1) lines.push(line([], W));

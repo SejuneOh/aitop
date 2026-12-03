@@ -110,7 +110,9 @@ test('영어 화면: 주요 문구가 영어로 나온다', () => {
   assert.match(text({ filter: 'zzz' }), /No sessions match 'zzz'\./);
   assert.match(text({ data: data([]) }), /No AI sessions running\./);
   assert.match(text({ data: data([]) }), /not found|missing/);
-  assert.match(text({ selectedId: 'e' }, 140, 10), /… \+\d+ sessions \(1 waiting\) {2}↑↓ to move/);
+  // 대기 세션은 창 밖으로 밀리지 않으므로(#373) 가려진 세션 줄에 대기 수가 붙지 않는다.
+  assert.match(text({ selectedId: 'e' }, 140, 10), /… \+\d+ sessions {2}↑↓ to move/);
+  assert.match(text({ selectedId: 'e' }, 140, 10), /◆ claude .*Approve tool/);
   assert.match(text({ data: null }), /Reading session logs…/);
 });
 

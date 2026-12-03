@@ -4,7 +4,7 @@
 // view.artifactId: 고른 아티팩트, view.artDoc: 연 원본 (Enter 때만 artifact-source.mjs 가 찾는다), view.artScroll: 원본 스크롤 위치.
 // view.tab: 변경 파일을 보는 지시 탭 ('now' 이번 지시, 지시 번호, 'all' 전체). turns.mjs 참고.
 import { turnTabs, visibleFiles } from './turns.mjs';
-import { detailOpen } from './ui/chrome.mjs';
+import { viewDetailOpen, viewLayout } from './ui/layout.mjs';
 import { nextGroup, nextSort, togglePin } from './order.mjs';
 import { openArtifactSource } from './sources/artifact-source.mjs';
 
@@ -28,7 +28,14 @@ const filesOf = (view) => visibleFiles(selectedSession(view), view.tab);
 const artsOf = (view) => selectedSession(view)?.artifacts ?? [];
 const pickedArtifact = (view) => artsOf(view).find((a) => a.id === view.artifactId) ?? null;
 
+// 상세 패널을 지금 배치에서 연다 (f·v, 크기 바꾸기). d 로 고른 값과 같이 배치별로 기억한다 (#373).
+function openDetail(view) {
+  const lay = viewLayout(view);
+  if (lay !== 'min' && !viewDetailOpen(view)) view.detailBy = { ...view.detailBy, [lay]: true };
+}
+
 // 갱신 뒤에 고른 파일이 탭에서 빠졌거나 세션에 고친 파일이 없어졌으면 포커스를 맞춘다.
+// 화면 크기를 바꿔 패널이 접히는 배치가 되면 그 배치에서 패널을 열어 포커스를 지킨다. 최소 배치는 패널이 없어 표로 (#373).
 export function fixFocus(view) {
   if (!view.focus) return;
   // 원본 화면은 연 원본(artDoc)이 있는 동안 그대로 둔다. 목록은 아티팩트가 없어지면 닫는다.
@@ -36,13 +43,18 @@ export function fixFocus(view) {
     if (!view.artDoc) view.focus = artsOf(view).length ? 'artifacts' : null;
     return;
   }
+  if (viewLayout(view) === 'min') {
+    view.focus = null;
+    return;
+  }
+  openDetail(view);
   if (view.focus === 'artifacts') {
     const arts = artsOf(view);
-    if (!arts.length || !view.showDetail) view.focus = null;
+    if (!arts.length || !viewDetailOpen(view)) view.focus = null;
     else if (!pickedArtifact(view)) view.artifactId = arts[0].id;
     return;
   }
-  if (!hasFiles(view) || !view.showDetail) {
+  if (!hasFiles(view) || !viewDetailOpen(view)) {
     view.focus = null;
     return;
   }
@@ -58,9 +70,10 @@ export function fixFocus(view) {
 }
 
 // 이번 지시에 고친 파일이 없어도 목록에는 들어간다. ←/→ 로 다른 지시를 볼 수 있다.
-function enterFiles(view) {
+function enterFiles(view, act) {
   if (!hasFiles(view)) return;
-  view.showDetail = true;
+  if (viewLayout(view) === 'min') return act?.notice?.('foot.tooSmall');
+  openDetail(view);
   view.focus = 'files';
   const files = filesOf(view);
   if (!files.some((f) => f.path === view.filePath)) view.filePath = files[0]?.path ?? null;
@@ -107,10 +120,11 @@ function diffKey(view, key) {
   return true;
 }
 
-function enterArtifacts(view) {
+function enterArtifacts(view, act) {
   const arts = artsOf(view);
   if (!arts.length) return;
-  view.showDetail = true;
+  if (viewLayout(view) === 'min') return act?.notice?.('foot.tooSmall');
+  openDetail(view);
   view.focus = 'artifacts';
   if (!pickedArtifact(view)) view.artifactId = arts[0].id;
 }
@@ -223,8 +237,8 @@ export function onKey(view, key, act) {
     view.filter = '';
     return;
   }
-  if (key === 'f' || key === KEY.tab) return enterFiles(view);
-  if (key === 'v') return enterArtifacts(view);
+  if (key === 'f' || key === KEY.tab) return enterFiles(view, act);
+  if (key === 'v') return enterArtifacts(view, act);
   if (key === '/') {
     view.searching = true;
     view.filter = '';
@@ -246,9 +260,12 @@ export function onKey(view, key, act) {
   else if (key === 'a') act.toggleNotify?.();
   else if (key === 'c') view.costMode = view.costMode === 'net' ? 'api' : 'net';
   else if (key === 'd') {
-    // view.rows: 마지막으로 그린 화면 높이. 'auto' 일 때 지금 보이는 상태를 뒤집는 데 쓴다.
-    view.showDetail = !detailOpen(view, view.rows ?? Infinity);
-    if (!view.showDetail) view.focus = null;
+    // 지금 배치(view.cols·view.rows 는 마지막으로 그린 화면 크기)에서 보이는 상태를 뒤집고 그 배치에만 기억한다 (#373).
+    const lay = viewLayout(view);
+    if (lay === 'min') return act.notice?.('foot.tooSmall');
+    const open = viewDetailOpen(view);
+    view.detailBy = { ...view.detailBy, [lay]: !open };
+    if (open) view.focus = null;
   } else if (key === 'e') {
     view.showEnded = !view.showEnded;
     act.refresh();
