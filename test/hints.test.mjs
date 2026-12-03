@@ -45,5 +45,7 @@ test('알림 켜기 힌트는 첫 실행 토스트가 떠 있는 동안(visible 
 
 test('토스트 문구: 처음이면: ⏎ 상세 · n 다음 볼 세션 · ? 키 목록 (ko·en)', () => {
   assert.equal(t('foot.firstRun', { keys: firstRunKeys('ko') }, { lang: 'ko' }), '처음이면: ⏎ 상세 · n 다음 볼 세션 · ? 키 목록');
-  assert.equal(t('foot.firstRun', { keys: firstRunKeys('en') }, { lang: 'en' }), 'New here? ⏎ detail · n next to check · ? keys');
+  assert.equal(t('foot.firstRun', { keys: firstRunKeys('en') }, { lang: 'en' }), 'Tip: ⏎ detail · n next to check · ? keys');
+  // 최소 배치는 ⏎ 가 상세를 열지 못하므로 빼고 안내한다.
+  assert.equal(firstRunKeys('ko', { enter: false }), 'n 다음 볼 세션 · ? 키 목록');
 });

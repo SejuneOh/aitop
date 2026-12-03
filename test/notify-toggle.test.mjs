@@ -109,7 +109,7 @@ test('키 줄에 알림 상태를 글자로 보이고, 힌트·켜기 결과도 
   assert.ok(offLine.includes(t('foot.notify', { v: t('set.off') })), offLine);
   assert.ok(strip(footer({ ...base, notify: true }, 200, 1, data.sessions[0])).includes(t('foot.notify', { v: t('set.on') })));
   // --once 출력처럼 view.notify 가 없으면 보이지 않는다.
-  assert.ok(!strip(footer(base, 160, 1, data.sessions[0])).includes(t('foot.notify', { v: t('set.off') })));
+  assert.ok(!strip(footer(base, 200, 1, data.sessions[0])).includes(t('foot.notify', { v: t('set.off') })));
   const hint = strip(footer({ ...base, notify: false, toast: { key: 'foot.notifyHint', until: Date.now() + 5000 } }, 160, 1, data.sessions[0]));
   assert.ok(hint.includes(t('foot.notifyHint')), hint);
   assert.match(t('foot.notifyHint'), /\ba$/);

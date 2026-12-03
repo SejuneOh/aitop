@@ -122,7 +122,7 @@ const { setDataDirs } = await import('../src/sources/dirs.mjs');
 const chosen = (k) => (config.values[k].source === 'default' ? undefined : opt[k]);
 setDataDirs({ claude: opt.claudeDirs, codex: opt.codexHomes, agyApp: chosen('agyApp'), cowork: chosen('cowork') });
 const { BRAND, userVarsSeq } = await import('../src/brand.mjs');
-const { firstRunKeys, keysBrief, keysText } = await import('../src/help.mjs');
+const { keysBrief, keysText } = await import('../src/help.mjs');
 const { debug, initLog, logPath } = await import('../src/log.mjs');
 
 // 실시간 화면에 들어간 뒤에는 restore 가 터미널을 되돌리고 훅을 끝낸다. 그 전에는 할 일이 없다.
@@ -430,7 +430,7 @@ function firstRunToast() {
   if (firstRun !== 'due' || view.help || view.searching) return;
   firstRun = 'done';
   markFirstRun();
-  toast('foot.firstRun', HINT_MS, { keys: firstRunKeys() });
+  toast('foot.firstRun', HINT_MS);
 }
 const firstRunShowing = () => view.toast?.key === 'foot.firstRun' && Date.now() < view.toast.until;
 

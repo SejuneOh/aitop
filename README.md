@@ -76,8 +76,8 @@
 
 - `↑↓` select · `n` next session to check · `/` search · `s` sort · `g` group
 - `p` pin · `f` changed files · `v` artifacts (Enter views the source) · `a` waiting alerts on/off · `?` keys · `q` quit
-- The key bar keeps its order at any width. When it runs short it drops the less used keys first and always keeps `⏎ detail`, `s sort`, `g group`, `d panel`, `? keys` and `q quit`. A non-default sort or group shows its value on the chip (`s sort:cost`, just `cost` when narrow).
-- On the first live run a one-line hint (`New here? ⏎ detail · n next to check · ? keys`) shows in the key bar for 10 seconds. It does not block the screen and is remembered in `hints.json` in the cache folder, so it shows once.
+- The key bar keeps its order at any width. When it runs short the less used keys drop out first (alerts, copy, cost, ended, pin, …, then `d`, `g`, `s`); `? keys` and `q quit` always stay, and every hidden key is listed under `?`. `⏎ detail` stays too, except on narrow screens where the preview line above already shows it. A non-default sort or group shows its value on the chip (`s sort:cost`, just `cost` when narrow).
+- On the first live run a one-line hint (`Tip: ⏎ detail · n next to check · ? keys`) shows in the key bar for 10 seconds. It does not block the screen and is remembered in `hints.json` in the cache folder, so it shows once.
 - The same keys work everywhere. `Enter` or `l` goes one level in (table → detail → list → diff or source), `Esc` or `h` one level out. `Esc` never quits; on the table it only clears the search. `↑↓ j k` moves one line, `PgUp PgDn space` one page, `Home End` to the first or last, in the table, lists, diff, source and help alike. In the detail `Tab` switches between changed files and artifacts. `←→` only changes the prompt tab in the file list.
 - The diff and the artifact source open full screen in the same frame. Table keys (`c e y d s g p n /`) are ignored there.
 - Until the next minor version the old habits still work: `←` in the diff or source and `f` or `Tab` in the diff go back with a hint ("Back is Esc or h"), and `Tab` on the table still opens the file list.

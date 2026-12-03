@@ -1224,7 +1224,7 @@ export const STRINGS = {
     'foot.group': 'group',
     'foot.sortOn': 'sort:{v}',
     'foot.groupOn': 'group:{v}',
-    'foot.firstRun': 'New here? {keys}',
+    'foot.firstRun': 'Tip: {keys}',
     'foot.toDetail': 'to detail',
     'foot.toList': 'list',
     'foot.section': 'section',

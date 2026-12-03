@@ -1,9 +1,9 @@
 // 도움말 화면과 아래 키 안내 줄.
-import { pad, width, wrapWords } from '../text.mjs';
+import { pad, truncate, width, wrapWords } from '../text.mjs';
 import { NO_COLOR, PALETTE } from './theme.mjs';
 import { box, line, segsWidth } from './draw.mjs';
 import { glyphs, legendMark } from './glyphs.mjs';
-import { BAR, COMMON, VIEWS, helpContext, keysLine, options, settingsLine, viewText } from '../help.mjs';
+import { BAR, COMMON, VIEWS, firstRunKeys, helpContext, keysLine, options, settingsLine, viewText } from '../help.mjs';
 import { sectionOf } from './layout.mjs';
 import { getLang, t } from '../i18n.mjs';
 import { resumeCmd } from '../resume.mjs';
@@ -150,10 +150,27 @@ export function hintBar(items, W, right = '', rightPrio = null) {
     }
     return list;
   };
+  // 남길 항목(keep)만으로도 넘치면 keepDrop 이 큰 것부터 뺀다 (토스트, 검색어 묶음 등). keepDrop 이 없는 ? q Esc 는 끝까지 남긴다.
+  // squeeze 항목(토스트)은 빼기 전에 글을 … 로 줄여 본다 (복사 결과처럼 알려야 할 글이 통째로 사라지지 않게).
+  const SQUEEZE_MIN = 8;
+  const dropKeep = (list) => {
+    while (wOf(list) > W) {
+      let at = -1;
+      list.forEach((i, n) => {
+        if (i.keepDrop && (at < 0 || i.keepDrop >= list[at].keepDrop)) at = n;
+      });
+      if (at < 0) break;
+      const it = list[at];
+      const room = width(it.segs?.[0]?.t ?? '') - (wOf(list) - W);
+      if (it.squeeze && room >= SQUEEZE_MIN) list[at] = { ...it, squeeze: false, segs: [{ ...it.segs[0], t: truncate(it.segs[0].t, room) }, ...it.segs.slice(1)] };
+      else list.splice(at, 1);
+    }
+    return list;
+  };
   const fit = (src) => {
     const list = drop([...src], 1);
-    if (wOf(list) <= W || !list.some((i) => i.short)) return drop(list, 0);
-    return drop(list.map((i) => (i.short ? { ...i, t: i.short } : i)), 0);
+    if (wOf(list) <= W || !list.some((i) => i.short)) return dropKeep(drop(list, 0));
+    return dropKeep(drop(list.map((i) => (i.short ? { ...i, t: i.short } : i)), 0));
   };
   let list = fit(items);
   // 하나라도 빠졌으면 cut 라벨로 바꾼다. 다만 바꾼 라벨 때문에 보이던 항목이 하나라도 더 빠지거나 남길 항목만으로 넘치면 원래 라벨을 둔다
@@ -177,10 +194,14 @@ export function hintBar(items, W, right = '', rightPrio = null) {
 // y 를 누른 뒤 잠깐 보이는 알림 (view.toast = { key, until }). 시간이 지나면 빠진다.
 // 알림 켜기 힌트(foot.notifyHint)와 a 키 결과도 같은 자리에 보인다 (#294). 켠 결과는 초록, 나머지는 노랑.
 const TOAST_OK = ['foot.copied', 'foot.notifyOn'];
+// 첫 실행 토스트(#375)의 키 글은 그릴 때 만든다. 최소 배치(#373)에서는 ⏎ 가 상세를 열지 못하므로 빼고 안내한다.
+const firstRunOn = (view, now = Date.now()) => view.toast?.key === 'foot.firstRun' && now < view.toast.until;
 function toastItem(view, now = Date.now()) {
   const x = view.toast;
   if (!x || now >= x.until) return [];
-  return [{ segs: [{ t: t(x.key, x.vars), fg: TOAST_OK.includes(x.key) ? PALETTE.busy : PALETTE.waiting, bold: true }, { t: '   ' }], keep: true }];
+  const vars = x.key === 'foot.firstRun' ? { keys: firstRunKeys(getLang(), { enter: view.detailToggle !== false }) } : x.vars;
+  // keep 만으로 넘치면 ⏎ 칩 다음으로 줄이거나 뺀다 (? q 는 남긴다).
+  return [{ segs: [{ t: t(x.key, vars), fg: TOAST_OK.includes(x.key) ? PALETTE.busy : PALETTE.waiting, bold: true }, { t: '   ' }], keep: true, keepDrop: 2, squeeze: true }];
 }
 
 // 표(깊이 0) 키 줄의 칩 (#375). 자리와 빠지는 순서는 help.mjs 의 BAR 표를 따른다. 여기서는 언제 보일지와 지금 라벨만 정한다.
@@ -225,7 +246,7 @@ export function tableChips(view, sel) {
     ...(sorted ? { sort: t(`sort.${view.sort}`) } : {}),
     ...(grouped ? { group: t(`groupBy.${view.group}`) } : {}),
   };
-  return BAR.filter((c) => show[c.id]).map((c) => ({ id: c.id, k: c.key, t: label[c.id] ?? t(c.label), prio: c.prio, ...(c.prio === 0 ? { keep: true } : {}), ...(short[c.id] ? { short: short[c.id] } : {}) }));
+  return BAR.filter((c) => show[c.id]).map((c) => ({ id: c.id, k: c.key, t: label[c.id] ?? t(c.label), prio: c.prio, ...(c.prio === 0 ? { keep: true } : {}), ...(c.id === 'enter' ? { keepDrop: 3 } : {}), ...(short[c.id] ? { short: short[c.id] } : {}) }));
 }
 
 // 상세(깊이 1)에서 Enter·Tab 이 실제로 할 일이 있을 때만 안내한다. Enter 는 고친 파일이나 아티팩트가 있을 때, Tab 은 다른 구획도 비어 있지 않을 때.
@@ -268,7 +289,9 @@ export function footer(view, W, matched, sel) {
   // 세션이 하나도 없으면 쓸 수 있는 키만 남긴다.
   if (!view.filter && !view.data?.sessions?.length) return hintBar([ended, ...tail], W, RO);
   // 검색어가 걸려 있으면 / 칩 자리에 검색어와 지우기 묶음을 둔다 (늘 남김).
-  const search = view.filter ? [{ segs: [{ t: ` /${view.filter} `, fg: PALETTE.chipText, bg: PALETTE.brand, bold: true }, { t: ` ${t('foot.count', { n: matched })} `, fg: PALETTE.muted }, keyChip('Esc'), keyLabel(t('foot.clearSearch'))], keep: true }] : [];
+  const search = view.filter ? [{ segs: [{ t: ` /${view.filter} `, fg: PALETTE.chipText, bg: PALETTE.brand, bold: true }, { t: ` ${t('foot.count', { n: matched })} `, fg: PALETTE.muted }, keyChip('Esc'), keyLabel(t('foot.clearSearch'))], keep: true, keepDrop: 1 }] : [];
+  // 첫 실행 토스트가 떠 있는 동안은 그 글이 말하는 ⏎ 칩을 뺀다 (80칸에 ? q 가 온전히 남게).
+  const chips = tableChips(view, sel).filter((c) => !(firstRunOn(view) && c.id === 'enter'));
   // ⊘ 읽기전용은 덜 쓰는 칩(e c y a)보다 먼저 남긴다. 140칸에서도 보이게.
-  return hintBar([...toast, ...search, ...tableChips(view, sel)], W, RO, 7);
+  return hintBar([...toast, ...search, ...chips], W, RO, 7);
 }

@@ -156,8 +156,8 @@ export const BAR_BY_ID = Object.fromEntries(BAR.map((c) => [c.id, c]));
 const briefOf = (ids, lang) => ids.map((id) => `${BAR_BY_ID[id].key} ${t(BAR_BY_ID[id].word, null, { lang })}`).join(' · ');
 // aitop --help 요약의 키 줄: 표 키 줄에서 늘 남기는 칩(우선순위 0~2)만, 키 줄과 같은 순서로.
 export const keysBrief = (lang = getLang()) => briefOf(BAR.filter((c) => c.prio <= 2).map((c) => c.id), lang);
-// 첫 실행 토스트의 키 (#375): 들어가기, 다음 볼 세션, 키 목록.
-export const firstRunKeys = (lang = getLang()) => briefOf(['enter', 'next', 'help'], lang);
+// 첫 실행 토스트의 키 (#375): 들어가기, 다음 볼 세션, 키 목록. 최소 배치는 상세를 열 수 없어 enter: false 로 ⏎ 를 뺀다.
+export const firstRunKeys = (lang = getLang(), { enter = true } = {}) => briefOf([...(enter ? ['enter'] : []), 'next', 'help'], lang);
 
 // 화면 안 도움말의 옵션 묶음. 자세한 설명은 aitop --help. [옵션(값을 받는 옵션은 i18n 키), 설명 i18n 키]
 const OPTION_IDS = [

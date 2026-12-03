@@ -6,7 +6,7 @@ import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { setLang } from '../src/i18n.mjs';
 import { footer, hintBar } from '../src/ui/chrome.mjs';
 import { render } from '../src/ui.mjs';
-import { BAR, VIEWS, keysBrief } from '../src/help.mjs';
+import { BAR, VIEWS, firstRunKeys, keysBrief } from '../src/help.mjs';
 import { width } from '../src/text.mjs';
 
 const UPDATE = process.env.UPDATE_KEYBAR_SNAPSHOT === '1';
@@ -106,4 +106,22 @@ test('도움말 상세 화면에 PgUp/PgDn·Home/End·p 가 있다 (#374 리뷰)
 test('--help 요약 키 줄은 키 줄에서 늘 남기는 칩(우선순위 0~2)만 같은 순서로', () => {
   assert.equal(keysBrief('ko'), '/ 검색 · ⏎ 상세 · s 정렬 · g 묶기 · d 칸 · ? 키 목록 · q 끝');
   assert.equal(keysBrief('en'), '/ search · ⏎ detail · s sort · g group · d panel · ? keys · q quit');
+});
+
+test('첫 실행 토스트·알림 칩·검색어가 겹쳐도 40~200칸에서 폭을 넘지 않고 ? q 칩이 온전하다 (최소 배치 제외)', () => {
+  for (const lang of ['ko', 'en']) {
+    setLang(lang);
+    const firstRun = { key: 'foot.firstRun', until: Date.now() + 60_000, vars: { keys: firstRunKeys(lang) } };
+    const states = [{ toast: firstRun }, { toast: firstRun, notify: false }, { toast: firstRun, filter: 'abc' }, { toast: firstRun, filter: 'abc', notify: true, sort: 'cost', group: 'project' }, { filter: 'abc', notify: false }, { toast: firstRun, preview: true }];
+    const q = new RegExp(`q\\s{2}${lang === 'ko' ? '끝' : 'quit'}(\\s|$)`);
+    for (const v of states)
+      for (let W = 40; W <= 200; W++) {
+        const line = bar(v, W);
+        const tag = `${lang} ${W} ${JSON.stringify({ ...v, toast: Boolean(v.toast) })}: ${line}`;
+        assert.ok(width(line) <= W, tag);
+        assert.match(line, q, tag);
+        assert.match(line, /\?\s{2}\S/, tag);
+      }
+  }
+  setLang('ko');
 });
