@@ -103,25 +103,25 @@ test('이어 열기: Windows 경로의 \\ 도 끊는 자리이고, 요청 내용
   assert.deepEqual(resumeLines('abcdefghij', 4, 2), ['abcd', 'efg…']);
 });
 
-test('게이지: 60% 이상 ~, 85% 이상 !, 0% 로 보이면 칸을 채우지 않는다', () => {
+test('게이지: 단계 기호(~ !) 없이 숫자만, 0% 로 보이면 칸을 채우지 않는다 (#376)', () => {
   const tail = (u) => gauge(u, 1000, 11).at(-1).t.trim();
   assert.equal(tail(590), '59%');
-  assert.equal(tail(600), '~60%');
-  assert.equal(tail(840), '~84%');
-  assert.equal(tail(850), '!85%');
-  assert.equal(tail(1000), '!100%');
+  assert.equal(tail(600), '60%');
+  assert.equal(tail(840), '84%');
+  assert.equal(tail(850), '85%');
+  assert.equal(tail(1000), '100%');
   const zero = gauge(4, 1000, 11);
   assert.equal(zero[0].t, '', '0% 는 빈 칸만');
   assert.equal(zero.at(-1).t.trim(), '0%');
   assert.equal(width(text(gauge(700, 1000, 11))), 16, '폭은 그대로');
 });
 
-test('NO_COLOR 게이지는 █ ░ 와 ~ ! 로 색 없이도 구분된다', () => {
+test('NO_COLOR 게이지는 █ ░ 막대 길이와 숫자로 색 없이도 구분된다', () => {
   const draw = pathToFileURL(join(fileURLToPath(new URL('.', import.meta.url)), '..', 'src', 'ui', 'draw.mjs')).href;
   const run = (u) => spawnSync(process.execPath, ['--input-type=module', '-e', `const { gauge } = await import(process.argv[1]); console.log(gauge(${u}, 1000, 10).map((x) => x.t).join(''));`, draw], { env: { ...process.env, NO_COLOR: '1' }, encoding: 'utf8' }).stdout.trim();
   assert.equal(run(0), '░░░░░░░░░░   0%');
-  assert.equal(run(700), '███████░░░ ~70%');
-  assert.equal(run(900), '█████████░ !90%');
+  assert.equal(run(700), '███████░░░  70%');
+  assert.equal(run(900), '█████████░  90%');
 });
 
 test('이어 열기: 긴 경로(2000자)도 빨리 그린다 (스피너 120ms 마다 다시 그리므로)', () => {

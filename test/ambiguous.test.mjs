@@ -16,7 +16,7 @@ const mk = (id, extra = {}) => ({ tool: 'claude', id, name: `세션-${id}`, cwd:
 const view = (sessions, extra = {}) => ({ data: { sessions, usage: null, errors: [], at, tools: { tools: {} } }, selectedId: sessions[0]?.id, showDetail: true, frame: 0, ...extra });
 
 // 칸 수가 정해진 자리에 쓰던 기호들. wide 에서는 화면에 하나도 남지 않아야 한다.
-const GRID = /[╭╮╰╯─│┏┓┗┛━┃├└▁▂▃▄▅▆▇█▌▍▏◆◇●◐○▲★]/u;
+const GRID = /[╭╮╰╯─│┏┓┗┛━┃├└▁▂▃▄▅▆▇█▌▍▏◆●◐○▲★]/u;
 
 test('wide 이면 폭이 모호한 글자를 2칸으로 세고, 한글·ASCII 폭은 그대로다', () => {
   assert.equal(width('a·b→c…'), 6);

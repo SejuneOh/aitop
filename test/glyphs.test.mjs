@@ -14,23 +14,21 @@ for (const [name, G] of Object.entries(glyphSets())) {
     const marks = STATUS_KEYS.map((k) => G[k]);
     assert.ok(marks.every(Boolean), `${name}: 빠진 기호`);
     assert.equal(new Set(marks).size, marks.length, `${name}: ${STATUS_KEYS.map((k) => `${k}=${G[k]}`).join(' ')}`);
-    for (const m of [...marks, G.waitingBlink]) {
+    for (const m of marks) {
       assert.ok(!['+', '-'].includes(m), `${name}: ${m} 은 접힘 표시와 겹친다`);
       assert.ok(!SPIN.includes(m), `${name}: ${m} 은 스피너와 겹친다`);
     }
-    // 깜빡일 때 모양도 다른 상태와 겹치면 안 된다.
-    const others = STATUS_KEYS.filter((k) => k !== 'waiting').map((k) => G[k]);
-    assert.ok(!others.includes(G.waitingBlink), `${name}: 응답 대기 깜빡임 ${G.waitingBlink}`);
   });
 }
 
-test('팀원 경과 시간 앞 표시도 상태 기호 검사에 들어 있다: 기본 ◷, SAFE ~ (#265)', () => {
+test('팀원 경과 시간 앞 표시도 상태 기호 검사에 들어 있다: 두 세트 모두 ◷ (#265, #376)', () => {
   assert.ok(STATUS_KEYS.includes('elapsed'));
   const { NORMAL, SAFE } = glyphSets();
   assert.equal(NORMAL.elapsed, '◷');
-  assert.equal(SAFE.elapsed, '~');
+  // ~ 는 게이지·예상 값과 겹쳐 쓰지 않는다. ◷ 는 폭이 N 이라 wide 에서도 1칸이다.
+  assert.equal(SAFE.elapsed, '◷');
   setAmbiguous('wide');
-  assert.equal(glyphs().elapsed, '~', 'AITOP_AMBIGUOUS=wide 는 ASCII');
+  assert.equal(glyphs().elapsed, '◷');
   setAmbiguous('narrow');
   assert.equal(glyphs().elapsed, '◷');
 });
@@ -46,11 +44,13 @@ test('표의 상태 칸은 응답 대기·확인 전·실행 중·대기·멈춤
       assert.equal(new Set(got).size, got.length, `${mode} frame ${frame}: ${got.join(' ')}`);
     }
   }
-  setAmbiguous('wide');
-  assert.equal(glyphMoves(S('waiting', 'waiting')), false, 'SAFE 응답 대기는 깜빡이지 않아 다시 그릴 필요가 없다');
-  assert.equal(glyphMoves(S('busy', 'tool')), true, '스피너는 그대로 돈다');
-  setAmbiguous('narrow');
-  assert.equal(glyphMoves(S('waiting', 'waiting')), true, '기본 세트는 깜빡인다');
+  // 응답 대기는 어느 세트에서도 깜빡이지 않는다: 움직이는 것은 스피너 하나 (#376).
+  for (const mode of ['narrow', 'wide']) {
+    setAmbiguous(mode);
+    assert.equal(glyphMoves(S('waiting', 'waiting')), false, `${mode}: 응답 대기는 다시 그릴 필요가 없다`);
+    assert.equal(glyphMoves(S('busy', 'tool')), true, `${mode}: 스피너는 그대로 돈다`);
+    assert.equal(glyph(S('waiting', 'waiting'), 0).t, glyph(S('waiting', 'waiting'), 7).t);
+  }
   setAmbiguous('wide');
   assert.equal(glyph(S('waiting', 'waiting'), 0).t, '?');
   assert.equal(glyph(S('idle', 'stopped'), 0).t, '!');

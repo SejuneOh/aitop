@@ -129,7 +129,7 @@
 
 **Context gauge**
 
-- `~` marks 60% and up, `!` 85% and up, so the levels show without color. Under `NO_COLOR` the bar is `███░░`, and a gauge that reads 0% has no filled cell.
+- The percent is always shown next to the bar; from 85% the bar and number turn the warning color. Under `NO_COLOR` the bar is `███░░`, and a gauge that reads 0% has no filled cell.
 
 **Artifacts**
 
@@ -152,7 +152,7 @@ Subagents show as `├─` rows under their session, on the live screen.
 
 > `aitop`
 
-- While one works, its row shows how long it has run, marked with `◷` so it is not read as IDLE (`◷42s`, `◷3m12s`, `◷1h05m`; `~3m12s` with `AITOP_AMBIGUOUS=wide`).
+- While one works, its row shows how long it has run, marked with `◷` so it is not read as IDLE (`◷42s`, `◷3m12s`, `◷1h05m`).
 - A dim `stalled?` appears when a working subagent's log has not changed for 3 minutes. It is only a guess.
 - While it runs a tool that can be slow, the limit is 10 minutes.
 - When an Antigravity subagent waits for your approval, its parent row waits too, as `<agent>: <tool>`.
@@ -307,7 +307,7 @@ The call tree of one Claude Code session with cost per tool call: each prompt, t
 - Repeated calls of one tool are grouped (`Grep ×38`).
 - Branches deeper than a subagent's own steps are folded.
 - Past 300 lines, the oldest prompts, and then the earliest steps inside a prompt or subagent, are left out and marked `N earlier steps left out`.
-- Failed calls show `✗`, calls without a result yet `●`.
+- Failed calls show `✗`, calls without a result yet `⠿`.
 - `(no result)` shows when a later prompt came first or the log has not changed for over 15 minutes.
 
 </details>

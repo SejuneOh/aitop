@@ -429,7 +429,7 @@ export function summaryLines(s, w, frame, view) {
   if (s.context?.window) {
     const r = Math.min(1, Math.max(0, s.context.used / s.context.window || 0));
     const hot = r >= 0.85;
-    ctx = { segs: [sep, { t: 'ctx ', fg: PALETTE.info }, { t: `${hot ? '!' : ''}${Math.round(r * 100)}%`, fg: hot ? PALETTE.alert : PALETTE.muted, bold: hot }], drop: 1 };
+    ctx = { segs: [sep, { t: 'ctx ', fg: PALETTE.info }, { t: `${Math.round(r * 100)}%`, fg: hot ? PALETTE.alert : PALETTE.muted }], drop: 1 };
   }
   const pid = s.pid ? { segs: [sep, { t: `pid ${s.pid}`, fg: PALETTE.info }], drop: 4 } : null;
   // 둘째 줄은 상태 글자 아래에 맞춰 2칸 들여 쓴다.
