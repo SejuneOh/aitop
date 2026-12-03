@@ -111,6 +111,8 @@ const HELP_KO = `{logo} aitop - 터미널에서 Claude Code · Codex · Antigrav
 
   AITOP_ICONS=plain  창 제목의 Nerd Font 아이콘과 WezTerm 탭 값을 끈다 (ascii 면 로고도 ASCII)
   AITOP_AMBIGUOUS=wide  ·, →, ─, ● 같은 폭이 모호한 기호를 2칸으로 그리는 터미널(동아시아 폭 설정)용. 표·상자 기호를 1칸 기호로 바꿔 줄이 밀리지 않게 한다 (설정 파일 ambiguous)
+  AITOP_PROF=<파일>  실시간 화면의 갱신마다 수집원별 시간·읽은 바이트·이벤트 루프 지연을 JSON 한 줄씩 그 파일에 덧붙인다.
+                   끝낼 때 요약 한 줄을 stderr 로. 성능 확인용 (실시간 화면에서만, --once·--json·--line·--report 에서는 무시)
 
   설정 파일: {configPath}
     예) { "theme": "light", "icons": "plain", "bell": true, "notify": true, "onWaiting": "say 대기", "budgetDay": 50, "ambiguous": "wide", "hideIdleTools": false }
@@ -185,6 +187,8 @@ const HELP_EN = `{logo} aitop - watch Claude Code, Codex, Antigravity and Gemini
 
   AITOP_ICONS=plain  turn off the Nerd Font icon in the window title and the WezTerm tab values (ascii also makes the logo ASCII)
   AITOP_AMBIGUOUS=wide  for terminals that draw ambiguous width symbols like ·, →, ─, ● as 2 columns (East Asian width). Uses 1 column symbols so lines stay aligned (config ambiguous)
+  AITOP_PROF=<file>  append one JSON line per refresh to that file: time per source, bytes read and event loop delay.
+                   Prints a one line summary to stderr on exit. For performance checks (live screen only, ignored with --once, --json, --line, --report)
 
   Config file: {configPath}
     e.g. { "theme": "light", "icons": "plain", "bell": true, "notify": true, "onWaiting": "say waiting", "budgetDay": 50, "ambiguous": "wide", "hideIdleTools": false, "lang": "en" }
@@ -301,6 +305,17 @@ export const STRINGS = {
     'cli.themeMissing': '--theme 값이 없습니다 (auto, dark, light, contrast 중 하나)',
     'cli.unhandled': '처리되지 않은 오류로 끝냅니다 ({why})',
     'cli.logOff': '디버그 로그를 열 수 없어 끕니다 ({path})',
+    'cli.profOff': 'AITOP_PROF 파일을 열 수 없어 측정을 끕니다 ({path}: {code})',
+    'cli.profSummary': '측정 {ticks}틱 {dur} · {parts} · 루프 지연 p95 {p95} max {max} ms ({path})',
+    'cli.profOver': '기준 초과 (루프 지연 p95 {p95}ms 또는 max {max}ms)',
+    'cli.profStopped': '기록 중단: {code}',
+    'prof.agyApp': 'agy앱',
+    'prof.usage': '장부',
+    'prof.procs': '프로세스',
+    'prof.limits': '한도',
+    'prof.tools': '점검',
+    'prof.remote': '원격',
+    'prof.draw': '그리기',
     'cli.notifyLiveOnly': '--notify, --on-waiting 은 실시간 화면에서만 동작한다 (--once·--json·--doctor·파이프 출력에서는 무시)',
     'opt.langMissing': '--lang 값이 없습니다 (ko 또는 en)',
     'opt.langBad': '--lang 값 {value} 이 잘못되었습니다 (ko 또는 en)',
@@ -913,6 +928,17 @@ export const STRINGS = {
     'cli.themeMissing': '--theme needs a value (one of auto, dark, light, contrast)',
     'cli.unhandled': 'stopping on an unhandled error ({why})',
     'cli.logOff': 'cannot open the debug log, turning it off ({path})',
+    'cli.profOff': 'cannot open the AITOP_PROF file, profiling is off ({path}: {code})',
+    'cli.profSummary': 'profile {ticks} ticks {dur} · {parts} · loop delay p95 {p95} max {max} ms ({path})',
+    'cli.profOver': 'over the limit (loop delay p95 {p95}ms or max {max}ms)',
+    'cli.profStopped': 'recording stopped: {code}',
+    'prof.agyApp': 'agy app',
+    'prof.usage': 'usage',
+    'prof.procs': 'procs',
+    'prof.limits': 'limits',
+    'prof.tools': 'tools',
+    'prof.remote': 'remote',
+    'prof.draw': 'draw',
     'cli.notifyLiveOnly': '--notify and --on-waiting only work on the live screen (ignored with --once, --json, --doctor and piped output)',
     'opt.langMissing': '--lang needs a value (ko or en)',
     'opt.langBad': 'bad --lang value {value} (ko or en)',

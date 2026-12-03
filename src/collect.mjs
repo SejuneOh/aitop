@@ -6,6 +6,7 @@ import { collectCowork } from './sources/cowork.mjs';
 import { collectLedger } from './sources/claude-ledger.mjs';
 import { createBudget } from './tail.mjs';
 import { loadLimits } from './limits.mjs';
+import { timed } from './prof.mjs';
 
 const RANK = { waiting: 0, busy: 1, shell: 2, live: 3, idle: 4, ended: 5 };
 
@@ -25,29 +26,41 @@ export function bySession(a, b) {
 // budgetBytes·budgetMs: 이번 갱신에서 세션 기록을 읽을 최대 바이트와 시간. 실시간 화면은 작게 잡아 큰 기록을 여러 번에 나눠 읽는다.
 // 돌려주는 more 가 true 면 한도 때문에 덜 읽은 기록이 있다.
 // 도구마다, 그리고 날짜별 사용량 장부에 한도를 따로 줘서 서로의 읽기를 막지 않게 한다.
-export function collect({ budgetBytes = Infinity, budgetMs = Infinity, ...opts } = {}) {
+// prof: AITOP_PROF (#372) 가 켜졌을 때만 참. 수집원별 읽은 바이트·남은 한도를 data.prof 로 붙인다 (수집원에는 넘기지 않는다).
+export function collect({ budgetBytes = Infinity, budgetMs = Infinity, prof = false, ...opts } = {}) {
+  const t0 = prof ? performance.now() : 0;
   // 이름별 읽기 한도. 'usage' 는 장부, 나머지는 도구별 세션 기록이다.
   const budgets = {};
   const budgetOf = (name, bytes, ms) => (budgets[name] = createBudget(bytes, ms));
+  // 남은 시간 한도를 재려고 수집원마다 끝난 시각을 둔다.
+  const endedAt = {};
   const sessions = [];
   const errors = [];
   for (const [tool, fn] of [['claude', collectClaude], ['cowork', collectCowork], ['codex', collectCodex], ['gemini', collectGemini], ['agy', collectAgy]]) {
     try {
-      sessions.push(...fn({ ...opts, budget: budgetOf(tool, budgetBytes, budgetMs) }));
+      sessions.push(...timed(tool, () => fn({ ...opts, budget: budgetOf(tool, budgetBytes, budgetMs) })));
     } catch (err) {
       errors.push(`${tool}: ${err.message}`);
     }
+    if (prof) endedAt[tool] = Date.now();
   }
   // 장부는 세션 화면보다 덜 급하니 한 번 갱신에 세션 한도의 1/3 만 읽는다 (처음 한 번 다 읽은 뒤에는 캐시와 새 줄만 읽는다).
   let usage = null;
   try {
-    usage = collectLedger({ budget: budgetOf('usage', budgetBytes / 3, budgetMs / 2) });
+    usage = timed('usage', () => collectLedger({ budget: budgetOf('usage', budgetBytes / 3, budgetMs / 2) }));
   } catch (err) {
     errors.push(`usage: ${err.message}`);
   }
+  if (prof) endedAt.usage = Date.now();
   sessions.sort(bySession);
   // --statusline 이 저장한 Claude 한도 (#332). 작은 파일 하나라 갱신마다 읽는다. 만료 검사는 보이는 쪽(freshLimits)이 한다.
-  const limits = loadLimits();
+  const limits = timed('limits', loadLimits);
   // sessionsMore: 세션 기록(장부 빼고)만 덜 읽었는지. 시작할 때의 준비 완료는 이 값으로 정한다 (7일 장부는 헤더 진행 줄로만 보인다).
-  return { sessions, usage, limits, errors, at: Date.now(), more: Object.values(budgets).some((b) => b.exhausted), sessionsMore: Object.entries(budgets).some(([name, b]) => name !== 'usage' && b.exhausted) };
+  const data = { sessions, usage, limits, errors, at: Date.now(), more: Object.values(budgets).some((b) => b.exhausted), sessionsMore: Object.entries(budgets).some(([name, b]) => name !== 'usage' && b.exhausted) };
+  if (prof) {
+    const out = {};
+    for (const [name, b] of Object.entries(budgets)) out[name] = { read: b.read, left: b.left, deadline: b.deadline, exhausted: b.exhausted, endedAt: endedAt[name] ?? data.at };
+    data.prof = { ms: performance.now() - t0, budgets: out };
+  }
+  return data;
 }
