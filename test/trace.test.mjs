@@ -226,9 +226,26 @@ test('텍스트: 80열 안, 트리 기호, 묶음 수, 상태 기호, 비용 칸
   assert.match(txt, /Grep ×3/);
   assert.match(txt, /Agent Explore/);
   assert.match(txt, /│  ├─ ✓ Read/);
-  assert.match(txt, /● Read/);
+  // 실행 중은 확인 전 ● 와 겹치지 않게 작업 중 ⠿ 로 그린다 (#376).
+  assert.match(txt, /⠿ Read/);
+  assert.doesNotMatch(txt, /●/);
   assert.match(txt, /진행 중/);
   assert.match(txt, /\$0\.\d\d/);
+});
+
+test('AITOP_AMBIGUOUS=wide 호출 트리: 완료 ✓·실패 ✗·실행 중 ⠿ 가 묶음 수 x·접힘 +·확인 전 * 와 겹치지 않는다 (#376)', async () => {
+  const { setAmbiguous } = await import('../src/text.mjs');
+  setAmbiguous('wide');
+  try {
+    const txt = formatTrace(build(main, { subagents }), { id: SID, name: 'fix-login' });
+    assert.match(txt, /\|- ✗ Bash/);
+    assert.match(txt, /✓ Read/);
+    assert.match(txt, /⠿ Read/);
+    assert.match(txt, /Grep x3/);
+    assert.doesNotMatch(txt, /[-|] [+*x] /, '상태 자리에 + * x 가 없다');
+  } finally {
+    setAmbiguous('narrow');
+  }
 });
 
 test('Markdown 은 코드 블록 트리, JSON 은 영어 키·ISO 시각·중첩 children', () => {

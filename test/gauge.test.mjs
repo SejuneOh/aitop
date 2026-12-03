@@ -22,7 +22,8 @@ test('막대는 늘 같은 폭이고 채움과 빈칸 모두 ▃ (색으로 구�
     assert.match(segs[0].t + segs[1].t, /^▃{11}$/);
   }
   assert.equal(glyphs().bar.fill, '▃');
-  assert.match(gauge(900, 1000, 11).at(-1).t, /!90%/);
+  // 단계 기호(! ~)는 붙이지 않는다: ! 는 멈춤의 뜻이다 (#376).
+  assert.equal(gauge(900, 1000, 11).at(-1).t, '  90%');
   assert.equal(width(gauge(0, 0, 11)[0].t), 16, '컨텍스트 크기를 모를 때도 같은 폭');
   for (const used of [NaN, -5, 5000]) assert.equal(width(gauge(used, 1000, 11).map((x) => x.t).join('')), 16, `used=${used}`);
   assert.match(gauge(-5, 1000, 11).at(-1).t, / 0%/);

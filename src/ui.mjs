@@ -19,7 +19,7 @@ export { money } from './ui/draw.mjs';
 export { filterSessions } from './ui/table.mjs';
 export { detailOpen, layoutOf } from './ui/layout.mjs';
 
-// 프레임마다 바뀌는 표시(세션 스피너·응답 대기 깜빡임, 일하는 팀원 스피너)가 화면에 있는지.
+// 프레임마다 바뀌는 표시(세션 스피너, 일하는 팀원 스피너)가 화면에 있는지.
 // 표에서 가려진 세션까지 셈에 넣으므로, 실제보다 조금 더 자주 그릴 수는 있어도 덜 그리지는 않는다.
 export function animating(view) {
   if (!view.data || view.help) return false;

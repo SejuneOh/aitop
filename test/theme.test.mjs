@@ -177,13 +177,15 @@ test('▲ 가 붙어도 큰 금액이 잘리지 않는다', () => {
   assert.match(row, /▲\$12,345(?!\d)/);
 });
 
-test('비용 상위에는 ▲, 컨텍스트 85% 이상에는 ! 를 붙인다 (색 없이도 보이게)', () => {
+test('비용 상위에는 ▲ 를 붙이고, 컨텍스트 85% 이상은 ! 없이 숫자로 보인다 (#376)', () => {
   const at = Date.now();
   const s = (id, cost, used) => ({ tool: 'claude', id, name: id, cwd: '/w', status: 'idle', live: true, phase: { kind: 'idle' }, updatedAt: at, tokens: { total: 1000 }, cost, context: { used, window: 1_000_000 }, members: [], events: [] });
   const lines = render({ data: { sessions: [s('aa', 50, 900_000), s('bb', 40, 100_000), s('cc', 1, 100_000)], usage: null, errors: [], at }, selectedId: 'aa', showDetail: false, frame: 0 }, 140, 20).map((l) => l.replace(/\x1b\[[0-9;]*m/g, ''));
   const row = (id) => lines.find((l) => l.includes(` ${id} `));
   assert.match(row('aa'), /▲\$50\.00/);
-  assert.match(row('aa'), /!90%/);
+  // ! 는 멈춤의 뜻이라 게이지에 붙이지 않는다.
+  assert.match(row('aa'), / 90%/);
+  assert.doesNotMatch(row('aa'), /!90%/);
   assert.match(row('bb'), /▲\$40\.00/);
   assert.doesNotMatch(row('cc'), /▲/);
   assert.match(row('cc'), / 10%/);

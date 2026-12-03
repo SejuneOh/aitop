@@ -183,16 +183,15 @@ test('Claude: 서브에이전트가 Edit 허락을 기다리는 동안(부모가
   assert.equal(x.json.stalled, true);
 });
 
-test('팀원 경과 시간 앞 표시: 기본 ◷, SAFE ~. 상태 기호·응답 대기 ?·멈춘 듯 ? 와 겹치지 않고 1칸이다 (#265)', async () => {
+test('팀원 경과 시간 앞 표시: 두 세트 모두 ◷ (#376). 상태 기호·응답 대기 ?·멈춘 듯 ? 와 겹치지 않고 1칸이다 (#265)', async () => {
   const { glyphSets, STATUS_KEYS } = await import('../src/ui/glyphs.mjs');
   const { setAmbiguous, width } = await import('../src/text.mjs');
   const { NORMAL, SAFE } = glyphSets();
   assert.equal(NORMAL.elapsed, '◷');
-  assert.equal(SAFE.elapsed, '~');
+  assert.equal(SAFE.elapsed, '◷');
   for (const [name, G] of Object.entries({ NORMAL, SAFE })) {
     assert.ok(!STATUS_KEYS.filter((k) => k !== 'elapsed').map((k) => G[k]).includes(G.elapsed), `${name}: 상태 기호와 겹침`);
     assert.notEqual(G.elapsed, '?', `${name}: 멈춘 듯 ? 와 겹침`);
-    assert.notEqual(G.elapsed, G.waitingBlink, name);
   }
   for (const mode of ['narrow', 'wide']) {
     setAmbiguous(mode);
@@ -200,8 +199,8 @@ test('팀원 경과 시간 앞 표시: 기본 ◷, SAFE ~. 상태 기호·응답
   }
   setAmbiguous('wide');
   try {
-    assert.match(row(member(), 140).trimEnd(), / ~3m12s$/, 'SAFE 세트 행');
-    assert.match(row(member({ lastActivityAt: AT - MEMBER_STALL_MS }), 44).trimEnd(), / ~3m12s\?$/, '좁은 화면 ? 는 뒤에 그대로');
+    assert.match(row(member(), 140).trimEnd(), / ◷3m12s$/, 'SAFE 세트 행');
+    assert.match(row(member({ lastActivityAt: AT - MEMBER_STALL_MS }), 44).trimEnd(), / ◷3m12s\?$/, '좁은 화면 ? 는 뒤에 그대로');
   } finally {
     setAmbiguous('narrow');
   }
