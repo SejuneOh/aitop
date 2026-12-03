@@ -33,7 +33,7 @@
 - [Features](#features)
 - [Subagents](#subagents) · [Daily and monthly reports](#daily-and-monthly-reports) · [Session report](#session-report) · [Call tree](#call-tree)
 - [Notifications](#notifications) · [tmux status line](#tmux-status-line) · [Several Claude or Codex profiles](#several-claude-or-codex-profiles)
-- [Resume a session elsewhere](#resume-a-session-elsewhere) · [Remote hosts and WSL distros](#remote-hosts-and-wsl-distros) · [JSON output](#json-output) · [Language](#language)
+- [Resume a session elsewhere](#resume-a-session-elsewhere) · [Remote hosts and WSL distros](#remote-hosts-and-wsl-distros) · [JSON output](#json-output) · [Language](#language) · [Measuring refresh time](#measuring-refresh-time)
 - [What aitop can't see](#what-aitop-cant-see) · [How it differs from similar tools](#how-it-differs-from-similar-tools) · [Install](#install) · [License](#license)
 
 ## Quick start
@@ -109,7 +109,7 @@
 - **Tokens and cost** per session and for today / last 7 days, estimated at public API list prices. This is not your bill.
 - **Changed files and diffs** per session and per prompt.
 - **Artifacts** a Claude or Cowork session (or its subagents) published with the Artifact tool, with clickable links.
-- **Read-only**: no network, no ports, no dependencies. It only reads the session logs each CLI already writes, and writes only to its cache folder (`~/.cache/aitop`: read positions and totals, plus small files like `summary.json` and the first-run hint `hints.json`). Only [`--remote`](#remote-hosts-and-wsl-distros), when you turn it on, uses the network (through your `ssh`).
+- **Read-only**: no network, no ports, no dependencies. It only reads the session logs each CLI already writes, and writes only to its cache folder (`~/.cache/aitop`: read positions and totals, plus small files like `summary.json` and the first-run hint `hints.json`). The debug log (`--debug`) and the [`AITOP_PROF`](#measuring-refresh-time) file are written only when you turn them on. Only [`--remote`](#remote-hosts-and-wsl-distros), when you turn it on, uses the network (through your `ssh`).
 
 <details>
 <summary>Details: stopped sessions, cache countdown, tool run time, context gauge, artifacts, tool line</summary>
@@ -693,6 +693,36 @@ The UI follows your locale: English by default, Korean when the locale starts wi
 - Korean when the locale starts with `ko`, English otherwise (including `C.UTF-8` and unset).
 - If you used aitop on a `C.UTF-8` or `en_US` locale before, the screen, help and doctor output are now in English.
 - Set `AITOP_LANG=ko` to keep Korean.
+
+</details>
+
+## Measuring refresh time
+
+See where each refresh spends its time when the screen feels slow.
+
+> `AITOP_PROF=/tmp/aitop-prof.jsonl aitop`
+
+- Live screen only. Appends one JSON line per refresh to that file.
+- On exit (`q`), prints p50 and p95 per source, the p95 and max time one refresh blocked the loop, and the loop delay max to stderr in one line.
+- Blocking before the first full read finishes (startup) is shown apart as `startup max` and is not judged.
+- After that, if the refresh block time p95 is over 100 ms or the loop delay max is over 300 ms, the line ends with `over the limit`.
+- Off by default: no file is created, and the screen is the same when it is on.
+- Silently ignored with `--once`, `--json`, `--line`, `--report` and piped output.
+
+<details>
+<summary>Details: what it records</summary>
+
+- Time, bytes read and remaining read budget per source (claude, cowork, codex, gemini, agy, agy app, 7 day ledger, process list).
+- Bytes read by agy are shown in one `agy` entry for both the CLI and the app. Only the time is split out as `agyApp`.
+- Draw time and block time per refresh (`syncMs`: from collecting to drawing).
+- Loop delay is how late a 10 ms timer wakes (delays under 10 ms are not visible). The whole run `monitorEventLoopDelay` p50, p95 and max are also in the summary line.
+- Process checks made inside a source (`isSessionAlive` and the like) count toward that source. Cache writes (`flushCache` and the like) count toward no source, only toward the block time.
+- No session names, paths or log contents. Numbers only.
+- A leading `~` is expanded to your home folder. Relative paths are from the folder you run aitop in.
+- It does not create folders. If the folder is missing or not writable, it says so in one line and only profiling is turned off.
+- A new file is created as 0600. An existing file keeps its permissions and each run appends to it.
+- If the path is not a regular file (a FIFO, for example), it is not opened: it says so in one line and only profiling is turned off.
+- On WSL, keep the file on the Linux side, not under `/mnt/c`, so writing it does not skew the numbers.
 
 </details>
 

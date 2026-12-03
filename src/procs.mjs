@@ -6,6 +6,7 @@ import { execFileSync, spawn } from 'node:child_process';
 import { platform } from 'node:os';
 import { exeName } from './paths.mjs';
 import { windowsPowerShell } from './notify.mjs';
+import { timed } from './prof.mjs';
 
 const OS = platform();
 const HAS_PROC = existsSync('/proc/self');
@@ -157,7 +158,12 @@ function cwdOf(pid) {
 // Windows 는 작업 폴더를 모르므로 cwd: null, cwdUnknown: true 로 돌려준다 (Codex 는 시작 시각으로 짝짓는다).
 // 같은 도구가 자식을 띄우면(node codex.js → codex-*.exe) 둘 다 맞으므로, 부모도 맞는 프로세스는 빼고 맨 위 하나만 센다.
 // Windows 는 부모가 끝난 뒤 그 pid 를 다른 프로세스가 다시 쓸 수 있으므로, 부모가 자식보다 먼저 뜬 경우만 부모로 본다.
+// AITOP_PROF (#372): 프로세스 목록·작업 폴더 읽기는 부른 수집원과 따로 'procs' 로 잰다.
 export function findProcesses(match) {
+  return timed('procs', () => scanProcesses(match));
+}
+
+function scanProcesses(match) {
   const all = scanAll();
   if (win) {
     const hit = all.filter((p) => match(p.argv));
@@ -249,6 +255,10 @@ export function isAgy(argv) {
 
 // 프로세스가 열어 둔 파일 경로들. Linux·WSL 의 /proc 에서만 알 수 있고, 그 밖의 OS 나 읽을 권한이 없으면 null.
 export function openFiles(pid) {
+  return timed('procs', () => readOpenFiles(pid));
+}
+
+function readOpenFiles(pid) {
   if (!HAS_PROC) return null;
   let fds;
   try {

@@ -13,6 +13,7 @@ import { addActivity, emptyTokens, mergeActivity, pushEvent, describeTool, toolD
 import { contextWindow, geminiCost } from '../pricing.mjs';
 import { debug, debugIo } from '../log.mjs';
 import { isWsl } from '../notify.mjs';
+import { timed } from '../prof.mjs';
 import { agyAppEnv, agyAppSetting, expandHome, wslPathOf, wslWindowsHomes } from './dirs.mjs';
 
 const isDir = (p) => {
@@ -915,10 +916,13 @@ const appCache = new Map();
 function appSnapshot(root) {
   const c = appCache.get(root);
   if (c && Date.now() - c.at < APP_TTL_MS) return c;
-  const exists = existsSync(root);
-  const snap = { at: Date.now(), exists, rows: exists ? readSummaries(root, 'app') : [], wal: exists ? appWal(root) : new Map() };
-  appCache.set(root, snap);
-  return snap;
+  // AITOP_PROF (#372): 앱 폴더 쪽 시간은 agy 와 따로 'agyApp' 으로 잰다.
+  return timed('agyApp', () => {
+    const exists = existsSync(root);
+    const snap = { at: Date.now(), exists, rows: exists ? readSummaries(root, 'app') : [], wal: exists ? appWal(root) : new Map() };
+    appCache.set(root, snap);
+    return snap;
+  });
 }
 
 // 앱 폴더의 -wal 목록 가운데 이미 읽어 둔 것 (대화 id → 수정 시각). 새로 읽지 않는다 (장부가 쓰는 중인 기록을 먼저 보는 데 쓴다, #326).
@@ -980,10 +984,12 @@ export function collectAgy({ showEnded, budget, roots = agyRoots() }) {
   for (const r of tops) {
     const isLive = live.has(r.id);
     const ttlOf = (x) => (x.source === 'app' ? APP_TTL_MS : 0);
-    const g = readConversation(r.id, budget, r.root, ttlOf(r));
+    // 앱 대화 읽기는 'agyApp' 으로 잰다. 바이트는 CLI 와 같은 한도를 써서 agy 한 칸에 합쳐 보인다.
+    const read = (x) => (ttlOf(x) > 0 ? timed('agyApp', () => readConversation(x.id, budget, x.root, ttlOf(x))) : readConversation(x.id, budget, x.root, 0));
+    const g = read(r);
     const kids = children.get(r.id) ?? [];
     // 서브에이전트 기록은 한 번만 읽어 행과 합계가 같은 값을 쓰게 한다.
-    const kidUsage = kids.map((c) => readConversation(c.id, budget, c.root, ttlOf(c)));
+    const kidUsage = kids.map(read);
     const kidWaits = kids.map((c, i) => subWait(isLive, c, kidUsage[i]));
     // 끝난 서브에이전트는 Claude 팀원처럼 잠시 "완료"로 보였다가 행에서 빠진다. 합계에는 그대로 남는다.
     const members = kids
