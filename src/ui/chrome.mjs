@@ -218,7 +218,7 @@ export function footer(view, W, matched, sel) {
     ...(order ? [order] : []),
     // 상세 열기·닫기는 좁은 화면(#373)에서 접힌 패널을 여는 길이라 f·e·c 보다 앞에 두어 늦게 빠지게 한다.
     // footer 의 view.showDetail 은 render 가 넘긴 판정 결과(boolean)다.
-    { k: 'd', t: t(view.showDetail ? 'foot.hideDetail' : 'foot.showDetail') },
+    ...(view.detailToggle === false ? [] : [{ k: 'd', t: t(view.showDetail ? 'foot.hideDetail' : 'foot.showDetail') }]),
     ...(sel?.files?.length ? [{ k: 'f', t: t('foot.files') }] : []),
     // 아티팩트 목록(v)은 상세 패널이 열려 있고 게시한 것이 있을 때만 안내한다 (#307).
     ...(view.showDetail && sel?.artifacts?.length ? [{ k: 'v', t: t('foot.artifacts') }] : []),

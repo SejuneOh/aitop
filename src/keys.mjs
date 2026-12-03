@@ -40,7 +40,7 @@ export function fixFocus(view) {
   if (!view.focus) return;
   // 원본 화면은 연 원본(artDoc)이 있는 동안 그대로 둔다. 목록은 아티팩트가 없어지면 닫는다.
   if (view.focus === 'artifact') {
-    if (!view.artDoc) view.focus = artsOf(view).length ? 'artifacts' : null;
+    if (!view.artDoc) backToArtifacts(view);
     return;
   }
   if (viewLayout(view) === 'min') {
@@ -189,11 +189,20 @@ function artifactKey(view, key, act) {
     const before = view.artifactId;
     stepArtifact(view, key === '[' ? -1 : 1);
     if (view.artifactId !== before) openArtifact(view, act);
-  } else if (isBack(key) || key === KEY.left) {
-    view.focus = 'artifacts';
-    view.artDoc = null;
-  }
+  } else if (isBack(key) || key === KEY.left) backToArtifacts(view);
   return true;
+}
+
+// 원본에서 목록으로 돌아간다. 원본을 보는 사이 화면이 줄었으면 지금 배치를 따른다 (#373):
+// 최소는 패널이 없어 표로, 그 밖에는 그 배치에서 패널을 열고 목록으로.
+function backToArtifacts(view) {
+  view.artDoc = null;
+  if (viewLayout(view) === 'min' || !artsOf(view).length) {
+    view.focus = null;
+    return;
+  }
+  openDetail(view);
+  view.focus = 'artifacts';
 }
 
 // 검색 중에는 글자를 검색어로 받는다. Enter 는 검색어를 남기고 목록으로, Esc 는 검색을 지운다.

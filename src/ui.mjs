@@ -121,7 +121,7 @@ export function render(view, W, H) {
   // 표 줄을 먼저 확보하고 상세는 남는 자리(최소 DETAIL_ROWS)를 쓴다. 상세 앞에는 빈 줄 하나.
   let minDetail = wantDetail ? DETAIL_ROWS : 0;
   const used = lines.length + table.length + (boxed ? 2 : 0);
-  // 표 아래: 빈 줄 + 상세, 또는 미리보기, 또는 (오류 알림 자리로 쓰는) 빈 줄 하나. 마지막 1 은 키 줄.
+  // 표 아래: 빈 줄 + 상세, 또는 미리보기, 또는 (예전과 같은) 여백 한 줄. 마지막 1 은 키 줄.
   const below = wantDetail ? minDetail + 1 : preview || 1;
   let room = Math.max(1, Math.min(Math.max(1, rows.length), H - used - below - 1));
   // 표가 다 들어가지 않으면 마지막 줄에 몇 개가 가려졌는지 알린다.
@@ -163,6 +163,7 @@ export function render(view, W, H) {
   if (errors?.length) lines[lines.length - 1] = line([{ t: ' ! ' + errors.join(' / '), fg: PALETTE.alert }], W);
   while (lines.length < H - 1) lines.push(line([], W));
   lines.length = H - 1;
-  lines.push(footer({ ...view, showDetail: open }, W, sessions.length, sel));
+  // 최소 배치는 상세를 열 수 없으므로 d 안내를 숨긴다 (#373).
+  lines.push(footer({ ...view, showDetail: open, detailToggle: layoutOf(W, H) !== 'min' }, W, sessions.length, sel));
   return lines;
 }

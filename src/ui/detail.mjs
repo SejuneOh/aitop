@@ -478,7 +478,7 @@ export function previewLines(s, w, frame, view) {
   return [first, [{ t: ' ' }, ...second, ...quote]];
 }
 
-// 이어 열기 명령의 꼬리:도구별 이어 여는 부분 ('claude --resume <id>', 'codex resume <id>', 'agy --conversation <id>').
+// 이어 열기 명령의 꼬리: 도구별 이어 여는 부분 ('claude --resume <id>', 'codex resume <id>', 'agy --conversation <id>').
 const RESUME_TAIL = /(?:^| )((?:claude|codex|agy) \S+ \S+)$/;
 
 // 글 가운데를 … 로 줄이는 함수를 만든다. 돌려준 함수(k)는 폭 k 안에 앞(cd 경로 머리)과 끝(&& 앞)을 남긴다.

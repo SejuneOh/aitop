@@ -3,7 +3,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { render } from '../src/ui.mjs';
 import { detailOpen, layoutOf, tableWindow, viewDetailOpen } from '../src/ui/layout.mjs';
-import { onKey, fixFocus } from '../src/keys.mjs';
+import { onKey, fixFocus, KEY } from '../src/keys.mjs';
 import { width } from '../src/text.mjs';
 
 const at = Date.now();
@@ -119,4 +119,33 @@ test('좁은 배치의 미리보기 두 줄: 키 줄 바로 위, 이름·폴더�
   // 보통 배치와 최소 배치에는 미리보기가 없다.
   assert.ok(!screen(list, 140, 40, { selectedId: 'a' }).some((l) => /d 상세 ─$/.test(l)));
   assert.ok(!screen(list, 50, 24, { selectedId: 'a' }).some((l) => /d 상세 ─$/.test(l)));
+});
+
+test('원본을 보다 화면이 줄면 Esc 는 지금 배치를 따른다: 최소는 표로, 좁음은 패널을 열고 아티팩트 목록으로', () => {
+  const art = { id: 'x1', title: '보고서', url: 'https://claude.ai/x', updatedAt: at };
+  const act = { notice() {}, quit() {}, refresh() {}, move() {}, next() {}, loadArtifact: () => ({ kind: 'none' }) };
+  const start = () => {
+    const view = { data: { sessions: [mk('a', { artifacts: [art] })] }, selectedId: 'a', showDetail: 'auto', detailBy: { narrow: null, normal: null }, filter: '', focus: null, cols: 140, rows: 40 };
+    onKey(view, 'v', act);
+    onKey(view, KEY.enter, act);
+    assert.equal(view.focus, 'artifact');
+    return view;
+  };
+  const small = start();
+  Object.assign(small, { cols: 50, rows: 20 });
+  onKey(small, KEY.esc, act);
+  assert.deepEqual([small.focus, small.artDoc], [null, null], '최소: 그려지지 않는 목록에 남지 않는다');
+  const narrow = start();
+  Object.assign(narrow, { cols: 80, rows: 24 });
+  onKey(narrow, KEY.esc, act);
+  assert.deepEqual([narrow.focus, viewDetailOpen(narrow)], ['artifacts', true], '좁음: 목록이 보이게 패널을 연다');
+  const lines = render({ ...narrow, data: { ...narrow.data, usage: null, errors: [], at }, frame: 0, pins: [] }, 80, 24).map(strip);
+  assert.ok(lines.some((l) => l.includes('보고서')), '목록이 화면에 있다');
+});
+
+test('최소 배치의 키 줄에는 d 안내가 없다', () => {
+  const foot = (W, H) => screen([mk('a'), mk('b')], W, H).at(-1);
+  assert.match(foot(80, 24), / d {2}상세 열기/);
+  assert.doesNotMatch(foot(50, 24), / d {2}상세/);
+  assert.doesNotMatch(foot(140, 11), / d {2}상세/);
 });

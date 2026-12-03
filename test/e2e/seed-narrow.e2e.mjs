@@ -3,8 +3,9 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
-import { rmSync } from 'node:fs';
-import { dirname } from 'node:path';
+import { realpathSync, rmSync } from 'node:fs';
+import { basename, dirname } from 'node:path';
+import { tmpdir } from 'node:os';
 import { fileURLToPath } from 'node:url';
 import { BIN } from './session.mjs';
 import { width } from '../../src/text.mjs';
@@ -13,9 +14,11 @@ const SEED = fileURLToPath(new URL('../../scripts/demo/seed.mjs', import.meta.ur
 
 test('seed 80x24 --once --all: 세션이 모두 보이고 … +N 줄이 없으며, 상세 대신 미리보기 두 줄이 온다', { timeout: 60_000 }, () => {
   const out = execFileSync(process.execPath, [SEED, '--keep'], { encoding: 'utf8' });
-  const env = { ...process.env };
-  for (const m of out.matchAll(/^export (\w+)=(.*)$/gm)) env[m[1]] = m[2];
-  const root = dirname(env.HOME);
+  const vars = Object.fromEntries([...out.matchAll(/^export (\w+)=(.*)$/gm)].map((m) => [m[1], m[2]]));
+  // seed 가 만든 임시 홈(임시 폴더 아래 aitop-demo-*)이 아니면 실제 기록을 읽거나 지우지 않게 여기서 멈춘다.
+  const root = vars.HOME ? dirname(vars.HOME) : '';
+  assert.ok(root && basename(root).startsWith('aitop-demo-') && dirname(root) === realpathSync(tmpdir()), `seed 임시 홈이 아니다: ${vars.HOME}`);
+  const env = { ...process.env, ...vars };
   try {
     const run = (args, extra = {}) => execFileSync(process.execPath, [BIN, ...args], { encoding: 'utf8', env: { ...env, ...extra } });
     const names = JSON.parse(run(['--json', '--all'])).sessions.map((s) => s.name);
