@@ -9,10 +9,16 @@ import { tmpdir } from 'node:os';
 import { fileURLToPath } from 'node:url';
 import { BIN } from './session.mjs';
 import { width } from '../../src/text.mjs';
+import { loadSqlite } from '../../src/sqlite.mjs';
 
 const SEED = fileURLToPath(new URL('../../scripts/demo/seed.mjs', import.meta.url));
 
-test('seed 80x24 --once --all: 세션이 모두 보이고 … +N 줄이 없으며, 상세 대신 미리보기 두 줄이 온다', { timeout: 60_000 }, () => {
+// 데모 seed 는 Windows 경로(C:\...)로 기록 폴더 이름을 만들지 못한다 (scripts/demo/seed.mjs 는 이번 범위 밖).
+const skip = process.platform === 'win32' && '데모 seed(scripts/demo/seed.mjs)가 Windows 경로를 지원하지 않음';
+// agy 대화 하나는 SQLite 기록이라 node:sqlite 로 file: 주소를 열 수 있을 때만 읽힌다 (Node 22.13·22.14 는 못 함, src/sqlite.mjs).
+const EXPECTED = loadSqlite() ? 7 : 6;
+
+test('seed 80x24 --once --all: 세션이 모두 보이고 … +N 줄이 없으며, 상세 대신 미리보기 두 줄이 온다', { skip, timeout: 60_000 }, () => {
   const out = execFileSync(process.execPath, [SEED, '--keep'], { encoding: 'utf8' });
   const vars = Object.fromEntries([...out.matchAll(/^export (\w+)=(.*)$/gm)].map((m) => [m[1], m[2]]));
   // seed 가 만든 임시 홈(임시 폴더 아래 aitop-demo-*)이 아니면 실제 기록을 읽거나 지우지 않게 여기서 멈춘다.
@@ -21,8 +27,9 @@ test('seed 80x24 --once --all: 세션이 모두 보이고 … +N 줄이 없으�
   const env = { ...process.env, ...vars };
   try {
     const run = (args, extra = {}) => execFileSync(process.execPath, [BIN, ...args], { encoding: 'utf8', env: { ...env, ...extra } });
-    const names = JSON.parse(run(['--json', '--all'])).sessions.map((s) => s.name);
-    assert.ok(names.length >= 7, `데모 세션 수 ${names.length}`);
+    // 같은 기계에서 도는 다른 시험의 가짜 프로세스가 세션으로 잡힐 수 있어, 폴더가 seed 임시 홈 아래인 것만 센다.
+    const names = JSON.parse(run(['--json', '--all'])).sessions.filter((s) => s.cwd?.startsWith(root)).map((s) => s.name);
+    assert.equal(names.length, EXPECTED, `데모 세션 수 (SQLite ${loadSqlite() ? '읽음' : '못 읽음'}): ${names.join(', ')}`);
     // 파이프로 내면 키 줄과 높이 맞춤 빈 줄을 빼고 낸다 (#292). 화면 크기는 COLUMNS·LINES 로 정한다.
     const strip = (l) => l.replace(/\x1b\[[0-9;]*m|\x1b\]8;[^\x07\x1b]*(?:\x07|\x1b\\)/g, '');
     const lines = run(['--once', '--all'], { COLUMNS: '80', LINES: '24' }).trimEnd().split('\n').map(strip);
