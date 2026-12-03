@@ -36,13 +36,15 @@ test('이 버전보다 낮은 캐시 폴더는 바로 지우고, 같은 형식�
   for (const d of ['v2', `v${V - 1}-ff9e7b58`, `v${V}-other`, `v${V}-stale`, `v${V + 5}-future`]) mkdirSync(join(cacheRoot, d), { recursive: true });
   const old = Date.now() / 1000 - 8 * 86400;
   utimesSync(join(cacheRoot, `v${V}-stale`), old, old);
+  // 첫 실행 표시(hints.json, #375, fixture 가 미리 씀)는 오래돼도 남긴다. 지우면 토스트가 다시 뜬다.
+  utimesSync(join(cacheRoot, 'hints.json'), old, old);
   const src = join(fx.home, 'x.jsonl');
   writeFileSync(src, '{}\n');
   markDirty(src, () => ({ offset: 3 }));
   flushCache();
   const left = readdirSync(cacheRoot).sort();
   assert.ok(existsSync(CACHE_DIR));
-  assert.deepEqual(left.filter((d) => d !== basename(CACHE_DIR)), [`v${V + 5}-future`, `v${V}-other`].sort());
+  assert.deepEqual(left.filter((d) => d !== basename(CACHE_DIR)), ['hints.json', `v${V + 5}-future`, `v${V}-other`].sort());
 });
 
 test('상세 패널 컨텍스트 줄은 왼쪽 칸 폭 안에 % 까지 들어간다', async () => {

@@ -117,6 +117,9 @@ const write = (p, text) => {
   writeFileSync(p, text);
 };
 
+// 첫 실행 토스트(#375)를 본 것으로 적어 둔다. 녹화와 화면 확인에 토스트가 끼지 않게 (판을 올려도 뜨지 않게 큰 값).
+write(join(dirs.cache, 'aitop', 'hints.json'), JSON.stringify({ v: 1, firstRun: 999, at: now }));
+
 // 가짜 프로젝트 폴더. 가짜 프로세스의 작업 폴더로도 쓰므로 실제로 만든다.
 const project = (name) => {
   const p = join(HOME, 'work', name);

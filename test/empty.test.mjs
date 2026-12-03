@@ -28,7 +28,7 @@ test('세션이 없으면 도구별 점검 줄과 종료 세션 보기 안내를
 test('세션이 없으면 키 줄은 e, ?, q 만 보인다', () => {
   const foot = strip(render(view(), 120, 24).at(-1));
   assert.doesNotMatch(foot, /다음|상세|검색|선택/);
-  assert.match(foot, /종료 포함.*도움.*나가기/);
+  assert.match(foot, /종료 포함.*키.*끝/);
 });
 
 test('도구 줄은 기록 폴더가 없는 도구를 미설치로 보인다 (오래 안 쓴 도구 숨기기를 끈 때)', () => {

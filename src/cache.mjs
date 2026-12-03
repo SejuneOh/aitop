@@ -1,5 +1,6 @@
 // 큰 세션 기록을 매번 처음부터 다시 읽지 않도록, 파일별로 "어디까지 읽었고 그때 합계가 얼마였는지"를
 // ~/.cache/aitop 에 저장한다. 이 프로그램이 디스크에 쓰는 곳은 여기와 --debug 때의 디버그 로그(log.mjs)뿐이다.
+// 같은 루트에 작은 파일도 둔다: summary.json(--line 요약), sdk-parents.json, hints.json(첫 실행 토스트를 본 적 있음, #375).
 import { readFileSync, writeFileSync, mkdirSync, statSync, readdirSync, rmSync } from 'node:fs';
 import { renameSync, RENAME_RETRIES } from './rename.mjs';
 import { join } from 'node:path';
@@ -21,6 +22,8 @@ const ROOT = appDir('cache', { home: homedir() });
 export const CACHE_ROOT = ROOT;
 // claude -p 실행의 기억된 부모 (sources/claude.mjs knownParents). 버전 폴더 밖에 두고 removeOldDirs 가 지우지 않는다.
 export const PARENTS_FILE = 'sdk-parents.json';
+// 첫 실행 토스트를 본 적 있음 (hints.mjs, #375). 이것도 버전 폴더 밖에 두고 지우지 않는다.
+export const HINTS_NAME = 'hints.json';
 const NAME = `v${VERSION}-${PRICE_TAG}`;
 const DIR = join(ROOT, NAME);
 export const CACHE_DIR = DIR;
@@ -38,7 +41,8 @@ function removeOldDirs() {
       // monthly.json(월별 보관함, monthly.mjs)과 깨져서 옆으로 옮긴 monthly.json.bad-* 도 사용자 기록이라 지우지 않는다.
       // sdk-parents.json(claude -p 실행의 기억된 부모)도 형식 버전과 상관없이 남긴다.
       // claude-limits.json(--statusline 이 저장한 Claude 한도, limits.mjs)도 남긴다. 오래된 값은 읽는 쪽이 숨긴다.
-      if (d === NAME || d === 'summary.json' || d === 'claude-limits.json' || d === 'monthly.json' || d === PARENTS_FILE || d.startsWith('monthly.json.bad-')) continue;
+      // hints.json(첫 실행 토스트를 본 적 있음)을 지우면 토스트가 다시 뜨므로 남긴다.
+      if (d === NAME || d === 'summary.json' || d === 'claude-limits.json' || d === 'monthly.json' || d === PARENTS_FILE || d === HINTS_NAME || d.startsWith('monthly.json.bad-')) continue;
       const p = join(ROOT, d);
       // 이 버전보다 낮은 형식(v2, v6-… 등)은 더 이상 어떤 버전도 쓰지 않으므로 바로 지운다.
       const ver = Number(/^v(\d+)(?:-|$)/.exec(d)?.[1]);
