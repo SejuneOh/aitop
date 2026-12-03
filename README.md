@@ -727,7 +727,7 @@ Requires Node.js 22+ on Linux, macOS, WSL or Windows. Antigravity details and Co
 <summary>Windows: what works and how</summary>
 
 - Windows Terminal is recommended.
-- In the old console (conhost) the `▕█░` bars and braille (`⠋`, the logo) may show as boxes, and `--doctor` says so. Run with `AITOP_AMBIGUOUS=wide` (ASCII tables and bars) or `NO_COLOR` (progress bar as `[#.]`) there.
+- In the old console (conhost) the `▕█░` bars and braille (`⠋`, the logo) may show as boxes, and `--doctor` says so. Run with `AITOP_AMBIGUOUS=wide` (ASCII tables and bars; a few 1-column Unicode marks stay: the braille spinner and `⠿`, call tree `✓` `✗`, and subagent elapsed `◷`) or `NO_COLOR` (progress bar as `[#.]`) there.
 - When antivirus or another aitop briefly holds a cache or summary file, replacing it is retried 3 times, 50ms apart.
 - Works: Claude Code and Codex sessions, `--once`, `--json`, `--report`, `--doctor`, `--notify` and `--on-waiting`.
 - `--on-waiting` runs through `%COMSPEC%` (usually `cmd.exe`) `/d /v:on /s /c` with no window, and `taskkill /T /F` ends it and its children.

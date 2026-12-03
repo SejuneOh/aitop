@@ -10,15 +10,17 @@ import { existsSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
 import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { GLYPH_MEANING, STRUCTURE_KEYS, STATUS_KEYS, glyphSets } from '../src/ui/glyphs.mjs';
-import { gauge } from '../src/ui/draw.mjs';
+import { gauge, SPIN } from '../src/ui/draw.mjs';
 import { render } from '../src/ui.mjs';
 import { setAmbiguous } from '../src/text.mjs';
+import { NO_COLOR } from '../src/ui/theme.mjs';
 
 afterEach(() => setAmbiguous('narrow'));
 
 const ROOT = fileURLToPath(new URL('..', import.meta.url));
 const SNAP = new URL('./glyph-screen.snapshot.json', import.meta.url);
 const UPDATE = process.env.UPDATE_GLYPH_SNAPSHOT === '1';
+const SPIN_0 = SPIN[0];
 
 // 같은 글자를 여러 키가 써도 되는 경우. 늘리면 리뷰에서 보이도록 이유를 적는다.
 const EXCEPTIONS = [
@@ -26,8 +28,9 @@ const EXCEPTIONS = [
   { set: 'SAFE', char: '#', keys: ['pin', 'bar', 'edge', 'progress', 'week'], why: '고정은 SESSION 칸, 막대는 CONTEXT 칸·진행 막대에만 선다' },
   { set: 'SAFE', char: '-', keys: ['event', 'rule', 'edge', 'member', 'memberLast', 'week'], why: '목록 점 - 는 줄 머리에만 서고, 가로줄·가지는 구조 글자다' },
   { set: 'SAFE', char: '.', keys: ['ended', 'bar', 'progress', 'week'], why: 'NO_COLOR 막대의 빈칸 . 은 CONTEXT 칸에만 선다' },
-  { set: 'SAFE', char: '*', keys: ['unseen', 'week'], why: '7일 막대 높이 글자는 헤더 막대 안에만 선다' },
-  { set: 'NORMAL', char: '▏', keys: ['cursor', 'progress'], why: '입력 커서와 집계 진행 막대의 오른쪽 끝, 둘 다 세로 막대 모양이고 같은 화면에 서지 않는다' },
+  { set: 'SAFE', char: '*', keys: ['unseen', 'week'], why: '확인 전 * 는 상태 칸과 헤더 `* N 확인 전` 에 서고, 같은 헤더 줄의 7일 막대에도 높이 글자 * 가 선다. 막대는 여러 글자가 이어진 덩어리라 수와 이름이 붙는 홀로 선 * 와 모양으로 갈린다' },
+  // 색이 있을 때만 진행 막대가 ▕█░▏ 이다. NO_COLOR 에서는 [#.] 라 겹치지 않는다.
+  { set: 'NORMAL', char: '▏', keys: ['cursor', 'progress'], when: !NO_COLOR, why: '입력 커서와 집계 진행 막대의 오른쪽 끝, 둘 다 세로 막대 모양이고 같은 화면에 서지 않는다' },
 ];
 
 // 글자 하나씩 모은다. 여러 글자 값(가지 '├─ ', 막대 '▁▂…', 합계 'sum')은 글자마다 센다. 단 sum 처럼 낱말인 값은 통째로 본다.
@@ -63,7 +66,7 @@ for (const [name, G] of Object.entries(glyphSets())) {
       for (const k of keys.keys()) assert.ok(ok.keys.includes(k), `${name}: '${c}' 예외에 없는 키 ${k}: ${desc}`);
     }
     // 더 겹치지 않게 된 예외는 지운다.
-    for (const e of EXCEPTIONS.filter((x) => x.set === name)) assert.ok(used.has(e), `${name}: 쓰이지 않는 예외 '${e.char}'`);
+    for (const e of EXCEPTIONS.filter((x) => x.set === name && x.when !== false)) assert.ok(used.has(e), `${name}: 쓰이지 않는 예외 '${e.char}'`);
   });
 }
 
@@ -94,54 +97,56 @@ test('세션 행의 도구 이름은 굵게 그리지 않는다: 행에서 가�
   assert.match(cell('◆'), /\x1b\[1m/, '응답 대기 기호는 굵게');
 });
 
-// 자식 프로세스로 NO_COLOR 화면을 그린다.
+// 자식 프로세스로 NO_COLOR 화면을 그린다. 사용자 환경(AITOP_*, COLORFGBG, LANG 등)이 끼지 않게 환경 변수를 좁혀 넘긴다.
 const screen = (ambiguous) => {
-  const r = spawnSync(process.execPath, [fileURLToPath(new URL('./glyph-screen.fixture.mjs', import.meta.url))], { env: { ...process.env, NO_COLOR: '1', AITOP_AMBIGUOUS: ambiguous }, encoding: 'utf8' });
+  const keep = ['PATH', 'SYSTEMROOT', 'SystemRoot', 'TEMP', 'TMP', 'TMPDIR'];
+  const env = { ...Object.fromEntries(keep.filter((k) => process.env[k] != null).map((k) => [k, process.env[k]])), NO_COLOR: '1', AITOP_AMBIGUOUS: ambiguous, AITOP_LANG: 'ko', LANG: 'C', TZ: 'UTC' };
+  const r = spawnSync(process.execPath, [fileURLToPath(new URL('./glyph-screen.fixture.mjs', import.meta.url))], { env, encoding: 'utf8' });
   assert.equal(r.status, 0, r.stderr);
   return JSON.parse(r.stdout);
 };
 
+// 스냅숏은 기호 자리(상태 칸, 헤더 수, 고정·비용 상위·컨텍스트, 경과 시간, 묶음 머리)만 담는다. 표 배치가 바뀌어도 기호가 같으면 통과한다.
 test('NO_COLOR·ASCII 스냅숏: 상태 기호는 상태 칸과 헤더 수 자리에만, 게이지·ctx 에는 숫자만', () => {
   const got = { narrow: screen('narrow'), wide: screen('wide') };
   for (const [mode, s] of Object.entries(got)) {
     const G = glyphSets()[mode === 'wide' ? 'SAFE' : 'NORMAL'];
-    const rows = s.table.slice(4).filter((l) => /^.\S /.test(l) && l.trim());
-    // 상태 칸(2번째 칸)을 뺀 행 나머지와 헤더 수 자리 밖에는 ! (멈춤) 이 없다. ~ 는 어디에도 없다.
-    for (const l of rows) {
-      const rest = l.slice(2);
-      assert.ok(!rest.includes('!'), `${mode}: 행 안의 ! '${l}'`);
-      assert.ok(!rest.includes('~'), `${mode}: 행 안의 ~ '${l}'`);
-      assert.ok(!rest.includes(G.unseen) || G.unseen === '*', `${mode}: 행 안의 확인 전 기호 '${l}'`);
-    }
-    assert.equal(rows.filter((l) => l[1] === G.stopped).length, 1, `${mode}: 멈춤 행 하나`);
-    assert.match(s.table[0], new RegExp(`\\${G.stopped} 1 멈춤`));
-    assert.match(s.table[0], new RegExp(`${G.working} 1 작업 중`));
-    assert.match(s.table[0], new RegExp(`${G.sum} 7\\.0k tok`));
-    for (const g of s.group) assert.ok(g.startsWith(`  ${G.group} `), g);
+    // 상태 칸(행의 앞 두 칸) 밖에는 ! (멈춤) 도 ~ 도 없다.
+    assert.deepEqual(s.stray, [], `${mode}: 상태 칸 밖의 ! ~`);
+    assert.deepEqual(Object.values(s.rows).map((r) => r.status), [G.waiting, G.unseen, SPIN_0, G.idle, G.stopped, G.live, G.ended], mode);
+    assert.equal(s.rows.idle.pin, G.pin);
+    assert.deepEqual([s.rows.busy.hot, s.rows.stop.hot], [G.hot, G.hot]);
+    for (const r of Object.values(s.rows)) assert.match(r.ctx, /^\d+%$/, `${mode}: 컨텍스트 칸에 단계 기호 없음`);
+    assert.deepEqual(s.header, [`${G.waiting} 1 응답 대기`, `${G.stopped} 1 멈춤`, `${G.working} 1 작업 중`, `${G.unseen} 1 확인 전`, `${G.idle} 2 지시 대기`, `${G.sum} 7.0k tok`]);
+    assert.deepEqual(s.elapsed, [`${G.elapsed}3m12s`]);
+    assert.ok(s.group.length && s.group.every((g) => g === G.group), mode);
     for (const [u, t] of Object.entries(s.gauge)) assert.match(t, /[^!~]\d+%$/, `${mode} ${u}: ${t}`);
-    assert.match(s.ctx, /ctx 92%$/);
+    assert.equal(s.ctx, 'ctx 92%');
   }
-  assert.ok(!got.wide.table.join('\n').match(/[◆●○◐▾Σ▌▍★]/u), 'SAFE 화면에 기본 세트 기호가 남지 않는다');
   if (UPDATE || !existsSync(SNAP)) writeFileSync(SNAP, JSON.stringify(got, null, 2) + '\n');
   assert.deepEqual(got, JSON.parse(readFileSync(SNAP, 'utf8')));
 });
 
-// 세트 밖에 적어 둔 기호 글자 (화살표·상자·도형·딩뱃·점자·그리스 대문자). 파일마다 지금 있는 것만 허용한다.
+// 세트 밖에 적어 둔 기호 글자 (그리스 대문자·화살표·기술 기호·상자·도형·기타 기호·딩뱃·점자). 파일마다 지금 있는 것만 허용한다.
 // 새 기호가 필요하면 glyphs.mjs 세트에 키로 넣어 ASCII 대체를 갖게 한다.
 const KNOWN = {
-  'src/ui/glyphs.mjs': { chars: '─█░▃▁▂▄▅▆▇▕▏◆●◐○✓▌▍▲├└│✗◷⠿Σ▾', why: '기호 세트 자체' },
+  'src/ui/glyphs.mjs': { chars: '─█░▃▁▂▄▅▆▇▕▏◆●◐○✓▌▍▲├└│✗★◷⠿Σ▾', why: '기호 세트 자체' },
   'src/ui/theme.mjs': { chars: '╭╮╰╯─│┏┓┗┛━┃', why: '상자 테두리 EDGE (SAFE 는 glyphs.mjs)' },
   'src/ui/draw.mjs': { chars: '⠋⠙⠹⠸⠼⠴⠦⠧⠇⠏', why: '스피너 SPIN, 점자라 폭이 N' },
-  'src/ui/chrome.mjs': { chars: '⠋◆●○◐✓▲↑↓←→', why: '범례 LEGEND_IDS (legendMark 로 세트 기호로 바뀜), 키 이름 화살표' },
-  'src/ui/artifact-view.mjs': { chars: '→←↑↓✓✗', why: '키 이름 화살표, 아티팩트 결과 표시 (U5: 이번 범위 밖)' },
+  'src/ui/chrome.mjs': { chars: '⠋◆●○◐★✓▲↑↓←→⏎', why: '범례 LEGEND_IDS (legendMark 로 세트 기호로 바뀜), 키 이름 화살표·⏎' },
+  'src/ui/artifact-view.mjs': { chars: '→←↑↓✓✗☆★', why: '키 이름 화살표, 아티팩트 결과 표시(U5: 이번 범위 밖), HTML 이름 붙은 문자(&check; &starf; 등) 풀이 표' },
   'src/ui/detail.mjs': { chars: '▸❯↳→←', why: '상세 목록 고른 줄·지시·답 머리, 키 화살표 (U7: 이번 범위 밖)' },
   'src/ui/table.mjs': { chars: '→', why: '빈 화면 안내 글의 화살표' },
   'src/attention.mjs': { chars: '◆●', why: '창 제목 (2◆ 1●): 표와 같은 뜻' },
+  'src/sources/common.mjs': { chars: '▸', why: '서브에이전트 호출 글 머리 (U7: 이번 범위 밖)' },
 };
-const SYMBOL = /[←-⇿─-◿✀-➿⠀-⣿Α-Ω]/gu;
+const SYMBOL = /[Α-Ω←-⇿⌀-⏿─-◿☀-⛿✀-➿⠀-⣿]/gu;
 
 test('소스: 세트 밖에 새 기호 글자를 적지 않는다 (KNOWN 만 허용)', () => {
-  const files = [...readdirSync(`${ROOT}/src/ui`).filter((f) => f.endsWith('.mjs')).map((f) => `src/ui/${f}`), 'src/trace.mjs', 'src/attention.mjs'];
+  const dir = (d) => readdirSync(`${ROOT}/${d}`).filter((f) => f.endsWith('.mjs')).map((f) => `${d}/${f}`);
+  const files = [...dir('src/ui'), ...dir('src/sources'), 'src/trace.mjs', 'src/attention.mjs', 'src/line.mjs'];
+  // 허용 목록이 쓰이지 않게 되면(파일이 없어지거나 기호가 빠지면) 지운다.
+  for (const f of Object.keys(KNOWN)) assert.ok(files.includes(f), `KNOWN 의 ${f} 가 검사 대상에 없다`);
   for (const f of files) {
     const allowed = KNOWN[f]?.chars ?? '';
     readFileSync(`${ROOT}/${f}`, 'utf8').split('\n').forEach((l, i) => {

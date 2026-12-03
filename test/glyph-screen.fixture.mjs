@@ -32,10 +32,28 @@ const sessions = [
 ];
 const view = (extra = {}) => ({ data: { sessions, usage: null, errors: [], at }, selectedId: 'idle', showDetail: false, frame: 0, pins: ['idle'], ...extra });
 
+// 표 배치(열 폭·순서·키 줄)가 바뀌어도 기호가 같으면 같은 결과가 나오도록 기호 자리만 뽑는다.
+const lines = render(view(), 140, 16).map(strip);
+const names = sessions.map((x) => x.name);
+const rowOf = (name) => lines.find((l) => new RegExp(`\\s(\\S )?${name}\\s`).test(l) && /^.\S /.test(l));
+const rows = Object.fromEntries(names.map((name) => {
+  const l = rowOf(name) ?? '';
+  return [name, {
+    status: l[1],
+    pin: l.match(new RegExp(`(\\S) ${name}\\s`))?.[1] ?? null,
+    hot: l.match(/(\S)\$\d/)?.[1] ?? null,
+    ctx: l.match(/\s(\S*\d+%)/)?.[1] ?? null,
+  }];
+}));
 const out = {
-  table: render(view(), 140, 16).map(strip),
-  group: render(view({ group: 'project' }), 140, 20).map(strip).filter((l) => /^ {2}\S /.test(l)),
+  // 헤더 상태 수 자리: 기호 · 수 · 이름.
+  header: [...lines[0].matchAll(/(\S+) (\d+(?:\.\d+k)?) (응답 대기|멈춤|작업 중|확인 전|지시 대기|tok)/g)].map((m) => m.slice(1).join(' ')),
+  rows,
+  // 상태 칸(행의 앞 두 칸) 밖에 ! 나 ~ 가 선 세션 행. 비어 있어야 한다.
+  stray: names.map(rowOf).filter((l) => l && /[!~]/.test(l.slice(2))),
+  elapsed: lines.map((l) => l.match(/(\S)\d+m\d+s/)?.[0]).filter(Boolean),
+  group: render(view({ group: 'project' }), 140, 20).map(strip).filter((l) => /^ {2}\S /.test(l)).map((l) => l.trim().split(' ')[0]),
   gauge: Object.fromEntries([0, 590, 600, 840, 850, 1000].map((u) => [u, text(gauge(u, 1000, 10))])),
-  ctx: text(summaryLines({ ...sessions[4], context: { used: 920, window: 1000 } }, 120, 0, {})[1]),
+  ctx: text(summaryLines({ ...sessions[4], context: { used: 920, window: 1000 } }, 120, 0, {})[1]).match(/ctx \S+/)?.[0],
 };
 console.log(JSON.stringify(out));
