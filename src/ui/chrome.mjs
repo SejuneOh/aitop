@@ -7,14 +7,6 @@ import { COMMON, VIEWS, helpContext, keysLine, options, settingsLine, viewText }
 import { getLang, t } from '../i18n.mjs';
 import { resumeCmd } from '../resume.mjs';
 
-// 상세 패널을 기본으로 여는 최소 화면 높이. 이보다 낮으면 세션 표에 줄을 준다.
-export const DETAIL_MIN_H = 24;
-
-// view.showDetail: 'auto' 는 화면 높이로 정하고, true/false 는 사용자가 d·f 로 고른 값이라 높이와 상관없이 따른다.
-export function detailOpen(view, H) {
-  return view.showDetail === 'auto' ? H >= DETAIL_MIN_H : Boolean(view.showDetail);
-}
-
 // 상태 기호와 열 설명 [기호·열 이름, i18n 키]. 키는 help.mjs 의 VIEWS 에서 화면별로 고른다.
 const LEGEND_IDS = [
   ['help.legend', null],
@@ -224,10 +216,12 @@ export function footer(view, W, matched, sel) {
     { k: '↑↓', t: t('key.select') },
     { k: 'n', t: t('foot.next') },
     ...(order ? [order] : []),
+    // 상세 열기·닫기는 좁은 화면(#373)에서 접힌 패널을 여는 길이라 f·e·c 보다 앞에 두어 늦게 빠지게 한다.
+    // footer 의 view.showDetail 은 render 가 넘긴 판정 결과(boolean)다.
+    ...(view.detailToggle === false ? [] : [{ k: 'd', t: t(view.showDetail ? 'foot.hideDetail' : 'foot.showDetail') }]),
     ...(sel?.files?.length ? [{ k: 'f', t: t('foot.files') }] : []),
     // 아티팩트 목록(v)은 상세 패널이 열려 있고 게시한 것이 있을 때만 안내한다 (#307).
     ...(view.showDetail && sel?.artifacts?.length ? [{ k: 'v', t: t('foot.artifacts') }] : []),
-    { k: 'd', t: t(view.showDetail ? 'foot.hideDetail' : 'foot.showDetail') },
     ended,
     { k: 'c', t: t('foot.costMode') },
     // 고정은 폭이 모자라면 복사 다음으로 빠진다.

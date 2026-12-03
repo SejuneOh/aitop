@@ -23,10 +23,11 @@ async function screenAt(cols, rows, env = {}) {
   const screen = () => out.split('\x1b[H').at(-1).replace(/\x1b\[[0-9;?]*[A-Za-z]/g, '').replace(/\x1b\][^\x07]*\x07/g, '');
   try {
     const end = Date.now() + WAIT_MS;
-    while (Date.now() < end && !/e2e 세션/.test(screen())) await sleep(50);
+    // 최소 배치(#373, 폭 60 미만)는 상세 패널 없이 표만 그리고 이름 칸이 … 로 줄 수 있으므로, 고른 세션 행(▌, ASCII 기호면 >)으로 본다.
+    while (Date.now() < end && !/[▌>]. claude/.test(screen())) await sleep(50);
     await sleep(300);
     const lines = screen().split('\r\n').map((l) => l.replace(/\r$/, ''));
-    assert.match(lines.join('\n'), /e2e 세션/, '세션 화면이 나온다');
+    assert.match(lines.join('\n'), /[▌>]. claude/, '세션 화면이 나온다');
     return lines;
   } finally {
     child.stdin.write('q');

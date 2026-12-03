@@ -323,7 +323,7 @@ if (opt.remotes?.length) {
 const showRequests = opt.showRequests;
 // settings: 도움말(?)에 보이는 지금 설정 값.
 const settings = { budgetDay: opt.budgetDay, notify: Boolean(alerts.notify), events: alerts.events, onWaiting: Boolean(alerts.onWaiting), debug: log.on, configPath: config.path };
-const view = { showRequests, budgetDay: opt.budgetDay, hideIdleTools: opt.hideIdleTools, settings, data: null, selectedId: null, showDetail: 'auto', showEnded: opt.all, frame: 0, filter: '', searching: false, help: false, focus: null, filePath: null, diffScroll: 0, tab: 'now', costMode: 'api', sort: 'default', group: 'none', pins: [] };
+const view = { showRequests, budgetDay: opt.budgetDay, hideIdleTools: opt.hideIdleTools, settings, data: null, selectedId: null, showDetail: 'auto', detailBy: { narrow: null, normal: null }, showEnded: opt.all, frame: 0, filter: '', searching: false, help: false, focus: null, filePath: null, diffScroll: 0, tab: 'now', costMode: 'api', sort: 'default', group: 'none', pins: [] };
 const once = args.has('--once') || args.has('--json') || !process.stdout.isTTY;
 // ready: 시작할 때 세션 기록을 다 읽었는지 (loading.mjs). 그 전에는 비용·컨텍스트 정렬과 ▲ 를 고정한다. 한 번에 다 읽는 --once·--json 은 처음부터 준비 완료다.
 view.ready = once;
@@ -450,7 +450,9 @@ const frames = frameTimer({
 
 function draw() {
   frames.sync();
+  // 키 처리가 지금 배치(layout.mjs)를 알 수 있게 마지막으로 그린 화면 크기를 남긴다.
   view.rows = out.rows;
+  view.cols = out.columns;
   const frame = render(view, out.columns, out.rows).join('\r\n');
   const title = windowTitle(view.data?.sessions ?? [], BRAND.tab);
   if (title !== lastTitle) {
@@ -516,6 +518,10 @@ process.on('uncaughtException', (err) => {
 });
 out.on('resize', () => {
   last = '';
+  // 다음 프레임에 배치가 바뀐다. 포커스가 있으면 새 배치에서도 지킨다 (#373).
+  view.rows = out.rows;
+  view.cols = out.columns;
+  fixFocus(view);
   out.write('\x1b[2J');
   draw();
 });

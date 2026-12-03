@@ -1,6 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { onKey, fixFocus, KEY } from '../src/keys.mjs';
+import { viewDetailOpen } from '../src/ui/layout.mjs';
 
 // 시각을 고정한다. Date.now() 를 쓰면 만드는 도중 밀리초가 바뀌어 최근순 정렬이 /a, /b, /c 순서를 바꿀 수 있다 (#205).
 const AT = 1_700_000_000_000;
@@ -39,7 +40,7 @@ test('f → ↓ → Enter → Esc → Esc 로 파일 목록과 diff 를 거쳐 �
   const { view, press, calls } = setup({ showDetail: false });
   press('f');
   assert.equal(view.focus, 'files');
-  assert.equal(view.showDetail, true, '상세 패널이 닫혀 있으면 연다');
+  assert.equal(viewDetailOpen(view), true, '상세 패널이 닫혀 있으면 연다');
   assert.equal(view.filePath, '/a');
   press(KEY.down, KEY.down, KEY.down);
   assert.equal(view.filePath, '/c', '끝에서 멈춘다');
@@ -79,14 +80,14 @@ test('갱신 뒤 고른 파일이 사라지면 목록의 첫 파일로, 파일�
 test('d 로 상세를 닫으면 포커스도 풀린다', () => {
   const { view, press } = setup();
   press('f', 'd');
-  assert.deepEqual([view.showDetail, view.focus], [false, null]);
+  assert.deepEqual([viewDetailOpen(view), view.focus], [false, null]);
 });
 
-test("자동('auto') 상태에서 d 는 지금 화면 높이에서 보이는 상태를 뒤집는다", () => {
+test("자동('auto') 상태에서 d 는 지금 화면 배치에서 보이는 상태를 뒤집는다", () => {
   const low = setup({ showDetail: 'auto', rows: 14 });
   low.press('d');
-  assert.equal(low.view.showDetail, true, '낮은 화면에서 접혀 있던 상세를 연다');
+  assert.equal(viewDetailOpen(low.view), true, '낮은 화면에서 접혀 있던 상세를 연다');
   const high = setup({ showDetail: 'auto', rows: 30 });
   high.press('d');
-  assert.equal(high.view.showDetail, false, '높은 화면에서 열려 있던 상세를 닫는다');
+  assert.equal(viewDetailOpen(high.view), false, '높은 화면에서 열려 있던 상세를 닫는다');
 });
