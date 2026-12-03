@@ -59,10 +59,10 @@ test('목록에서 고른 파일은 표시되고, 아래쪽 파일을 고르면 
   // 목록에 들어가면 구획 왼쪽에 ▌, 고른 행에 ▸. 색이 없어도 글자로 구분된다.
   assert.ok(lines.some((l) => /▌▸ src\/deep\/folder\/file8\.mjs/.test(l)));
   assert.ok(lines.some((l) => /▌── 변경 파일 ─+ 편집 기록 · Bash 제외 · 9개 ─/.test(l)));
-  assert.match(lines.at(-1), /파일 선택.*diff 보기.*세션으로/);
+  assert.match(lines.at(-1), /파일 선택.*diff 보기.*Esc +상세로/);
 });
 
-test('diff 는 오른쪽 칸 전체에 시각 · 누가 · 위치 머리와 함께 보인다', () => {
+test('diff 는 전체 보기 틀(#374)에 시각 · 누가 · 위치 머리와 함께 보인다', () => {
   const f = { ...files[1], hunks: [hunk('general-purpose', 40, ['-a', '+b']), hunk('메인', 5, [' ctx', '-old', '+new'])] };
   const lines = render(view(session([files[0], f]), { focus: 'diff', filePath: f.path }), 120, 30).map(strip).map(px);
   const all = lines.join('\n');

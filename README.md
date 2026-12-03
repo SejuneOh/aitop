@@ -76,7 +76,10 @@
 
 - `↑↓` select · `n` next session to check · `/` search · `s` sort · `g` group
 - `p` pin · `f` changed files · `v` artifacts (Enter views the source) · `a` waiting alerts on/off · `?` help · `q` quit
-- `d` shows or hides the detail panel, remembered per screen size. Below 100x30 (for example 80x24) the panel starts folded and a two-line preview of the selected session sits above the key bar (name, folder, branch; status, cache, cost, ctx, file and artifact counts). For a waiting session the second line shows the wait, plus the first line of the request only with `--show-requests`. Below 60x12 only the table shows and the `d` hint is hidden.
+- The same keys work everywhere. `Enter` or `l` goes one level in (table → detail → list → diff or source), `Esc` or `h` one level out. `Esc` never quits; on the table it only clears the search. `↑↓ j k` moves one line, `PgUp PgDn space` one page, `Home End` to the first or last, in the table, lists, diff, source and help alike. In the detail `Tab` switches between changed files and artifacts. `←→` only changes the prompt tab in the file list.
+- The diff and the artifact source open full screen in the same frame. Table keys (`c e y d s g p n /`) are ignored there.
+- Until the next minor version the old habits still work with a hint: `←` in the diff or source goes back ("Back is Esc or h"), and `Tab` on the table still opens the file list.
+- `d` shows or hides the detail panel, remembered per screen size. Below 100x30 (for example 80x24) the panel starts folded and a two-line preview of the selected session sits above the key bar (name, folder, branch; status, cache, cost, ctx, file and artifact counts). For a waiting session the second line shows the wait, plus the first line of the request only with `--show-requests`. `Enter` opens the folded panel at its usual size while you are inside it, and it folds again when you are back on the table. Below 60x12 only the table shows and the `Enter`, `d`, `f` hints are hidden.
 - When the table overflows, waiting and stopped sessions stay on screen. The hidden-sessions line counts the rest, like `… +12 sessions (1 waiting · 2 stopped)`.
 
 **Themes**

@@ -38,7 +38,7 @@ test('seed 80x24 --once --all: 세션이 모두 보이고 … +N 줄이 없으�
     for (const n of names) assert.ok(text.includes(n.slice(0, 8)), `${n} 이 보인다\n${text}`);
     assert.doesNotMatch(text, /… \+\d+ (session|세션)/, '가려진 세션이 없다');
     assert.ok(!lines.some((l) => l.startsWith('╭')), '좁은 배치는 상세 패널을 접은 채 시작한다');
-    assert.match(lines.at(-2), /^── .+ d (detail|상세) ─$/, '미리보기 첫 줄: 이름 · 폴더 · 브랜치와 d 안내');
+    assert.match(lines.at(-2), /^── .+ ⏎ (detail|상세) ─$/, '미리보기 첫 줄: 이름 · 폴더 · 브랜치와 ⏎ 안내');
     assert.ok(lines.every((l) => width(l) <= 80), '모든 줄이 80칸 안');
   } finally {
     rmSync(root, { recursive: true, force: true });

@@ -221,6 +221,9 @@ test('키: v 로 아티팩트 목록, ↑↓ 로 고르고 Enter 로 원본, Esc
   onKey(view, KEY.esc, act);
   assert.equal(view.focus, 'artifacts');
   assert.equal(view.artDoc, null);
+  // 목록에서 Esc 는 한 단계 밖인 상세로, 한 번 더 누르면 표로 (#374).
+  onKey(view, KEY.esc, act);
+  assert.deepEqual([view.focus, view.section], ['detail', 'artifacts']);
   onKey(view, KEY.esc, act);
   assert.equal(view.focus, null);
   // 아티팩트가 없는 세션에서는 v 가 아무것도 하지 않는다.
@@ -243,9 +246,10 @@ test('목록 초점: 고른 줄에 ▸, 가로줄 끝 v 안내는 목록 밖에�
   view.data.sessions[0].artifacts = [ART];
   fixFocus(view);
   assert.equal(view.artifactId, 'art-307');
+  // 아티팩트가 모두 없어지면 한 단계 위인 상세로 (#374).
   view.data.sessions[0].artifacts = [];
   fixFocus(view);
-  assert.equal(view.focus, null);
+  assert.equal(view.focus, 'detail');
 });
 
 test('원본 화면: 머리에 제목 · 버전 · 출처 · 경고, 좁은 폭·한글 폭에서도 줄이 넘치지 않는다', () => {

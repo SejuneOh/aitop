@@ -17,16 +17,19 @@ export const VIEWS = {
     keys: [
       k('table.search', '/', 'search'),
       k('table.select', '↑↓ j k', 'select', '↑↓/jk'),
+      k('table.enter', 'Enter l', 'into'),
+      k('table.page', 'PgUp PgDn', 'page', 'PgUp/PgDn'),
+      k('table.ends', 'Home End', 'ends', 'Home/End'),
       k('table.next', 'n', 'next'),
       k('table.sort', 's', 'sort'),
       k('table.group', 'g', 'group'),
       k('table.costMode', 'c', 'costMode'),
       k('table.notify', 'a', 'notify'),
       k('table.pin', 'p', 'pin'),
-      k('table.files', 'f Tab', 'files'),
+      k('table.files', 'f', 'files'),
       k('table.detail', 'd', 'detail'),
       k('table.ended', 'e', 'ended'),
-      k('table.back', 'Esc', 'back'),
+      k('table.back', 'Esc h', 'clearSearch'),
     ],
   },
   detail: {
@@ -34,10 +37,13 @@ export const VIEWS = {
     title: ko('view.detail'),
     keys: [
       k('detail.switch', '↑↓ j k', 'switchSession', '↑↓/jk'),
-      k('detail.files', 'f Tab', 'files'),
+      k('detail.enter', 'Enter l', 'list'),
+      k('detail.tab', 'Tab', 'section'),
+      k('detail.files', 'f', 'files'),
       k('detail.artifacts', 'v', 'artifacts'),
       k('detail.copy', 'y', 'copy'),
       k('detail.close', 'd', 'close'),
+      k('detail.back', 'Esc h', 'back'),
     ],
   },
   files: {
@@ -45,9 +51,13 @@ export const VIEWS = {
     title: ko('view.files'),
     keys: [
       k('files.pick', '↑↓ j k', 'pick', '↑↓/jk'),
+      k('files.page', 'PgUp PgDn', 'page', 'PgUp/PgDn'),
+      k('files.ends', 'Home End', 'ends', 'Home/End'),
       k('files.tabs', '←→', 'promptTab'),
       k('files.diff', 'Enter l', 'diff'),
-      k('files.back', 'Esc h f Tab', 'back'),
+      k('files.tab', 'Tab', 'artifacts'),
+      k('files.back', 'Esc h', 'back'),
+      k('files.exit', 'f', 'toTable'),
     ],
   },
   diff: {
@@ -56,8 +66,9 @@ export const VIEWS = {
     keys: [
       k('diff.scroll', '↑↓ j k', 'scroll', '↑↓/jk'),
       k('diff.page', 'space PgDn PgUp', 'page', 'space'),
+      k('diff.ends', 'Home End', 'ends', 'Home/End'),
       k('diff.prevNext', '[ ]', 'prevNext', '[ ]'),
-      k('diff.back', 'Esc h ← f Tab', 'back'),
+      k('diff.back', 'Esc h', 'back'),
     ],
   },
   artifacts: {
@@ -65,8 +76,12 @@ export const VIEWS = {
     title: ko('view.artifacts'),
     keys: [
       k('artifacts.pick', '↑↓ j k', 'pick', '↑↓/jk'),
+      k('artifacts.page', 'PgUp PgDn', 'page', 'PgUp/PgDn'),
+      k('artifacts.ends', 'Home End', 'ends', 'Home/End'),
       k('artifacts.open', 'Enter l', 'source'),
-      k('artifacts.back', 'Esc h v', 'back'),
+      k('artifacts.tab', 'Tab', 'files'),
+      k('artifacts.back', 'Esc h', 'back'),
+      k('artifacts.exit', 'v', 'toTable'),
     ],
   },
   artifact: {
@@ -77,7 +92,7 @@ export const VIEWS = {
       k('artifact.page', 'space PgDn PgUp', 'page', 'space'),
       k('artifact.ends', 'Home End', 'ends', 'Home/End'),
       k('artifact.prevNext', '[ ]', 'prevNextArt', '[ ]'),
-      k('artifact.back', 'Esc h ←', 'back'),
+      k('artifact.back', 'Esc h', 'back'),
     ],
   },
   filtered: {
@@ -130,9 +145,9 @@ const OPTION_IDS = [
 export const options = (lang = getLang()) => OPTION_IDS.map(([o, d]) => [o.startsWith('hopt.') ? t(o, null, { lang }) : o, t(d, null, { lang })]);
 export const OPTIONS = options('ko');
 
-// 지금 보는 화면: 파일 목록·diff·아티팩트 목록·원본에 들어가 있으면 그 화면, 아니면 세션 표. 검색어는 표에 붙는 것이라 helpSections 가 따로 본다.
+// 지금 보는 화면: 상세·파일 목록·diff·아티팩트 목록·원본에 들어가 있으면 그 화면, 아니면 세션 표. 검색어는 표에 붙는 것이라 helpSections 가 따로 본다.
 export function helpContext(view) {
-  if (['diff', 'files', 'artifacts', 'artifact'].includes(view.focus)) return view.focus;
+  if (['detail', 'diff', 'files', 'artifacts', 'artifact'].includes(view.focus)) return view.focus;
   return 'table';
 }
 

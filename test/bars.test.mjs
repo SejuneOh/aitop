@@ -45,7 +45,9 @@ test('키 안내는 폭이 모자라면 오른쪽부터 빼고 ? 와 q 는 남�
     assert.ok(width(foot) <= W, `${W} 폭`);
     assert.match(foot, /\?\s+(도움|키 전체)\s+q\s+나가기/, `${W}`);
   }
-  assert.match(screen(140).at(-1), /f\s+파일.*⊘ 읽기전용/);
+  // ⏎ 상세 칩(#374)이 늘어 140칸에서는 오른쪽 ⊘ 읽기전용이 빠진다. 160칸에서는 함께 보인다.
+  assert.match(screen(140).at(-1), /f\s+파일.*⏎\s+상세/);
+  assert.match(screen(160).at(-1), /f\s+파일.*⊘ 읽기전용/);
   // 다 보이면 ? 칩은 짧은 라벨 그대로 (빠진 키가 있을 때의 키 전체 라벨은 help-wrap.test.mjs, #265).
   assert.match(screen(140).at(-1), /\?\s+도움\s+q/);
   assert.doesNotMatch(screen(60).at(-1), /종료 포함/);

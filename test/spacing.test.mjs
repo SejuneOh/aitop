@@ -61,9 +61,19 @@ test('목록에 들어가 있으면 빈 줄 두 곳에도 ▌ 막대가 이어�
   assert.equal(R[act - 1], '▌');
 });
 
+// diff 는 전체 보기 틀(#374)이라 상세 패널 칸이 아니라 화면 전체 상자 안을 본다.
+function bodyBox(H) {
+  const lines = render({ data: { sessions: [session(3)], usage: null, errors: [], at }, selectedId: 's', showDetail: true, frame: 0, tab: 'now', focus: 'diff', filePath: '/work/demo/f2.mjs' }, 120, H).map(strip);
+  const top = lines.findIndex((l) => l.startsWith('╭'));
+  return lines.slice(top + 1).map((l) => l.slice(2, -2).trimEnd());
+}
+
 test('diff 는 16줄 이상에서 머리 아래 빈 줄 하나를 둔다', () => {
-  const R = right(34, { focus: 'diff', filePath: '/work/demo/f2.mjs' });
+  const R = bodyBox(34);
   assert.match(R[0], /^── ‹ f2\.mjs/);
   assert.equal(R[1], '');
   assert.match(R[2], /^ \d\d:\d\d:\d\d · 메인 · @@/);
+  const low = bodyBox(16);
+  assert.match(low[0], /^── ‹ f2\.mjs/);
+  assert.match(low[1], /^ \d\d:\d\d:\d\d · 메인 · @@/, '낮으면 빈 줄 없이');
 });
