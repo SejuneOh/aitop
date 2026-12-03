@@ -17,16 +17,19 @@ export const VIEWS = {
     keys: [
       k('table.search', '/', 'search'),
       k('table.select', '↑↓ j k', 'select', '↑↓/jk'),
+      k('table.enter', 'Enter l', 'into'),
+      k('table.page', 'PgUp PgDn', 'page', 'PgUp/PgDn'),
+      k('table.ends', 'Home End', 'ends', 'Home/End'),
       k('table.next', 'n', 'next'),
       k('table.sort', 's', 'sort'),
       k('table.group', 'g', 'group'),
       k('table.costMode', 'c', 'costMode'),
       k('table.notify', 'a', 'notify'),
       k('table.pin', 'p', 'pin'),
-      k('table.files', 'f Tab', 'files'),
-      k('table.detail', 'd', 'detail'),
+      k('table.files', 'f', 'files'),
+      k('table.detail', 'd', 'panel'),
       k('table.ended', 'e', 'ended'),
-      k('table.back', 'Esc', 'back'),
+      k('table.back', 'Esc h', 'clearSearch'),
     ],
   },
   detail: {
@@ -34,10 +37,16 @@ export const VIEWS = {
     title: ko('view.detail'),
     keys: [
       k('detail.switch', '↑↓ j k', 'switchSession', '↑↓/jk'),
-      k('detail.files', 'f Tab', 'files'),
+      k('detail.page', 'PgUp PgDn', 'page', 'PgUp/PgDn'),
+      k('detail.ends', 'Home End', 'ends', 'Home/End'),
+      k('detail.enter', 'Enter l', 'list'),
+      k('detail.tab', 'Tab', 'section'),
+      k('detail.files', 'f', 'files'),
       k('detail.artifacts', 'v', 'artifacts'),
       k('detail.copy', 'y', 'copy'),
+      k('detail.pin', 'p', 'pin'),
       k('detail.close', 'd', 'close'),
+      k('detail.back', 'Esc h', 'back'),
     ],
   },
   files: {
@@ -45,9 +54,13 @@ export const VIEWS = {
     title: ko('view.files'),
     keys: [
       k('files.pick', '↑↓ j k', 'pick', '↑↓/jk'),
+      k('files.page', 'PgUp PgDn', 'page', 'PgUp/PgDn'),
+      k('files.ends', 'Home End', 'ends', 'Home/End'),
       k('files.tabs', '←→', 'promptTab'),
       k('files.diff', 'Enter l', 'diff'),
-      k('files.back', 'Esc h f Tab', 'back'),
+      k('files.tab', 'Tab', 'artifacts'),
+      k('files.back', 'Esc h', 'back'),
+      k('files.exit', 'f', 'toTable'),
     ],
   },
   diff: {
@@ -56,8 +69,9 @@ export const VIEWS = {
     keys: [
       k('diff.scroll', '↑↓ j k', 'scroll', '↑↓/jk'),
       k('diff.page', 'space PgDn PgUp', 'page', 'space'),
+      k('diff.ends', 'Home End', 'ends', 'Home/End'),
       k('diff.prevNext', '[ ]', 'prevNext', '[ ]'),
-      k('diff.back', 'Esc h ← f Tab', 'back'),
+      k('diff.back', 'Esc h', 'back'),
     ],
   },
   artifacts: {
@@ -65,8 +79,12 @@ export const VIEWS = {
     title: ko('view.artifacts'),
     keys: [
       k('artifacts.pick', '↑↓ j k', 'pick', '↑↓/jk'),
+      k('artifacts.page', 'PgUp PgDn', 'page', 'PgUp/PgDn'),
+      k('artifacts.ends', 'Home End', 'ends', 'Home/End'),
       k('artifacts.open', 'Enter l', 'source'),
-      k('artifacts.back', 'Esc h v', 'back'),
+      k('artifacts.tab', 'Tab', 'files'),
+      k('artifacts.back', 'Esc h', 'back'),
+      k('artifacts.exit', 'v', 'toTable'),
     ],
   },
   artifact: {
@@ -77,7 +95,7 @@ export const VIEWS = {
       k('artifact.page', 'space PgDn PgUp', 'page', 'space'),
       k('artifact.ends', 'Home End', 'ends', 'Home/End'),
       k('artifact.prevNext', '[ ]', 'prevNextArt', '[ ]'),
-      k('artifact.back', 'Esc h ←', 'back'),
+      k('artifact.back', 'Esc h', 'back'),
     ],
   },
   filtered: {
@@ -112,6 +130,35 @@ export const COMMON = {
   ],
 };
 
+// 표 키 줄의 칩 (#375). 배열 순서가 보이는 자리, prio 는 폭이 모자랄 때 빠지는 순서다 (큰 숫자부터, 0 은 늘 남김).
+// 1 은 short 라벨로 줄인 뒤에야 빠진다. label 은 i18n 키, word 는 --help 요약·첫 실행 토스트에 쓰는 짧은 이름(key.*).
+// 언제 보일지(고른 세션, 상세 열림 등)는 화면(ui/chrome.mjs)이 정한다.
+export const BAR = [
+  { id: 'search', key: '/', label: 'key.search', word: 'key.search', prio: 2 },
+  { id: 'select', key: '↑↓', label: 'key.select', word: 'key.select', prio: 5 },
+  { id: 'enter', key: '⏎', label: 'key.detail', word: 'key.detail', prio: 0 },
+  { id: 'next', key: 'n', label: 'foot.next', word: 'key.next', prio: 3 },
+  { id: 'files', key: 'f', label: 'foot.files', word: 'key.files', prio: 4 },
+  { id: 'artifacts', key: 'v', label: 'foot.artifacts', word: 'key.artifacts', prio: 6 },
+  { id: 'sort', key: 's', label: 'foot.sort', word: 'key.sort', prio: 1 },
+  { id: 'group', key: 'g', label: 'foot.group', word: 'key.group', prio: 1 },
+  { id: 'panel', key: 'd', label: 'foot.showDetail', word: 'key.panel', prio: 1 },
+  { id: 'pin', key: 'p', label: 'key.pin', word: 'key.pin', prio: 7 },
+  { id: 'ended', key: 'e', label: 'foot.showEnded', word: 'key.ended', prio: 8 },
+  { id: 'cost', key: 'c', label: 'foot.costMode', word: 'key.costMode', prio: 9 },
+  { id: 'copy', key: 'y', label: 'key.copy', word: 'key.copy', prio: 10 },
+  { id: 'notify', key: 'a', label: 'foot.notify', word: 'key.notify', prio: 11 },
+  { id: 'help', key: '?', label: 'foot.help', word: 'key.help', prio: 0 },
+  { id: 'quit', key: 'q', label: 'key.quit', word: 'key.quit', prio: 0 },
+];
+export const BAR_BY_ID = Object.fromEntries(BAR.map((c) => [c.id, c]));
+
+const briefOf = (ids, lang) => ids.map((id) => `${BAR_BY_ID[id].key} ${t(BAR_BY_ID[id].word, null, { lang })}`).join(' · ');
+// aitop --help 요약의 키 줄: 표 키 줄에서 늘 남기는 칩(우선순위 0~2)만, 키 줄과 같은 순서로.
+export const keysBrief = (lang = getLang()) => briefOf(BAR.filter((c) => c.prio <= 2).map((c) => c.id), lang);
+// 첫 실행 토스트의 키 (#375): 들어가기, 다음 볼 세션, 키 목록. 최소 배치는 상세를 열 수 없어 enter: false 로 ⏎ 를 뺀다.
+export const firstRunKeys = (lang = getLang(), { enter = true } = {}) => briefOf([...(enter ? ['enter'] : []), 'next', 'help'], lang);
+
 // 화면 안 도움말의 옵션 묶음. 자세한 설명은 aitop --help. [옵션(값을 받는 옵션은 i18n 키), 설명 i18n 키]
 const OPTION_IDS = [
   ['hopt.notifyOpt', 'hopt.notify'],
@@ -130,9 +177,9 @@ const OPTION_IDS = [
 export const options = (lang = getLang()) => OPTION_IDS.map(([o, d]) => [o.startsWith('hopt.') ? t(o, null, { lang }) : o, t(d, null, { lang })]);
 export const OPTIONS = options('ko');
 
-// 지금 보는 화면: 파일 목록·diff·아티팩트 목록·원본에 들어가 있으면 그 화면, 아니면 세션 표. 검색어는 표에 붙는 것이라 helpSections 가 따로 본다.
+// 지금 보는 화면: 상세·파일 목록·diff·아티팩트 목록·원본에 들어가 있으면 그 화면, 아니면 세션 표. 검색어는 표에 붙는 것이라 helpSections 가 따로 본다.
 export function helpContext(view) {
-  if (['diff', 'files', 'artifacts', 'artifact'].includes(view.focus)) return view.focus;
+  if (['detail', 'diff', 'files', 'artifacts', 'artifact'].includes(view.focus)) return view.focus;
   return 'table';
 }
 

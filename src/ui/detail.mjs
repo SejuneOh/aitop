@@ -9,6 +9,8 @@ import { glyphs } from './glyphs.mjs';
 import { STRINGS, phaseText, t as tr } from '../i18n.mjs';
 import { resumeCmd } from '../resume.mjs';
 import { artifactLink, audienceKind } from '../sources/artifacts.mjs';
+import { sectionOf } from './layout.mjs';
+import { bodyScreen } from './body-view.mjs';
 
 // 탭 이름: 이번 지시·전체 탭은 turns.mjs 가 ko 이름을 붙이므로 지금 언어로 바꾼다. 지시 탭(T5)은 그대로.
 const tabLabel = (tab, short = false) => (tab.key === 'now' ? tr('detail.tabNow', null, { short }) : tab.key === 'all' ? tr('detail.tabAll') : tab.label);
@@ -86,21 +88,21 @@ export function diffBody(f, w) {
   return out.map((r) => [INDENT, ...r]);
 }
 
-// diff 는 오른쪽 칸 전체를 쓴다. 스크롤 위치는 여기서 내용 길이에 맞춰 다시 맞춘다.
-export function diffView(s, files, f, w, rows, view) {
-  const body = diffBody(f, w);
-  const gap = rows >= ROOMY ? 1 : 0;
-  const page = rows - 1 - gap;
-  view.diffPage = Math.max(1, page - 1);
-  const top = Math.min(Math.max(0, view.diffScroll ?? 0), Math.max(0, body.length - page));
-  view.diffScroll = top;
-  const meta = `${files.indexOf(f) + 1}/${files.length}${body.length > page ? ` · ${Math.round(((top + page) / body.length) * 100)}%` : ''}`;
-  // 좁으면 편집 수를 줄이거나 빼고, 파일 위치와 스크롤 위치는 남긴다.
-  const room = w - 10 - width(meta);
-  const stats = [tr('detail.diffStats', { e: f.edits, a: f.add, d: f.del }), ` · ×${f.edits}`, ''].find((x) => room - width(x) >= 12) ?? '';
-  const name = truncateLeft(relPath(s.cwd, f.path), Math.max(8, room - width(stats)));
-  const label = [{ t: '‹ ', fg: PALETTE.brand, bold: true }, { t: name, fg: PALETTE.text, bold: true }, { t: stats, fg: PALETTE.info }];
-  return [rule(label, meta, w, PALETTE.brand), ...(gap ? [[]] : []), ...body.slice(top, top + page)];
+// diff 전체 보기 (#374): 본문 공통 틀(body-view.mjs) 안에 '‹ 경로 · 편집 ×N ─ 2/4 · 40%' 머리 가로줄과 변경 조각.
+// 안쪽이 넉넉하면(ROOMY 줄 이상) 머리 아래 빈 줄 하나를 둔다.
+export function diffScreen(s, files, f, W, H, view) {
+  const inner = Math.max(1, W - 4);
+  const head = (pos, w, rows) => {
+    const meta = `${files.indexOf(f) + 1}/${files.length}${pos ? ` · ${pos}` : ''}`;
+    // 좁으면 편집 수를 줄이거나 빼고, 파일 위치와 스크롤 위치는 남긴다.
+    const room = w - 10 - width(meta);
+    const stats = [tr('detail.diffStats', { e: f.edits, a: f.add, d: f.del }), ` · ×${f.edits}`, ''].find((x) => room - width(x) >= 12) ?? '';
+    const name = truncateLeft(relPath(s.cwd, f.path), Math.max(8, room - width(stats)));
+    const label = [{ t: '‹ ', fg: PALETTE.brand, bold: true }, { t: name, fg: PALETTE.text, bold: true }, { t: stats, fg: PALETTE.info }];
+    return [rule(label, meta, w, PALETTE.brand), ...(rows >= ROOMY ? [[]] : [])];
+  };
+  const title = [{ t: `${tr('view.diff')} · `, fg: PALETTE.brand, bold: true }, { t: s.name ?? s.tool ?? '', fg: PALETTE.text, bold: true }];
+  return bodyScreen({ title, head, body: diffBody(f, inner), W, H, view, scrollKey: 'diffScroll', pageKey: 'diffPage' });
 }
 
 // 사용자 입력(❯)만 진하게 두고 나머지 본문은 흐리게. 파일 목록에 들어가 있으면(dim) 전부 흐리게.
@@ -283,32 +285,36 @@ export function artifactRow(a, w, selected = false) {
 }
 
 // view.focus 가 'artifacts' 면 고른 줄(view.artifactId)이 보이게 창을 옮기고, 구획 왼쪽에 ▌ 막대를 세운다 (변경 파일 목록과 같은 모양).
-// 목록에 들어가 있지 않으면 가로줄 끝에 들어가는 키(v)를 알린다.
-export function artifactBlock(s, w, max = ARTIFACT_LINES + 1, view = null) {
+// 목록에 들어가 있지 않으면 가로줄 끝에 들어가는 키(v)를 알린다. lit: 상세(깊이 1)에서 고른 구획이라 가로줄만 강조한다 (#374).
+export function artifactBlock(s, w, max = ARTIFACT_LINES + 1, view = null, lit = false) {
   const list = s.artifacts ?? [];
   if (!list.length || max < 2) return [];
   const focused = view?.focus === 'artifacts';
   const gutter = focused ? [{ t: glyphs().select, fg: PALETTE.brand }] : [];
   const inner = w - segsWidth(gutter);
   const slots = max - 1;
+  // PgUp·PgDn 한 번에 옮길 줄 수 (keys.mjs 가 쓴다).
+  if (focused) view.listPage = Math.max(1, slots - 1);
   const sel = focused ? list.findIndex((a) => a.id === view.artifactId) : -1;
   const start = sel >= slots ? sel - slots + 1 : 0;
   const shown = list.slice(start, start + slots);
   const more = list.length - shown.length;
   const meta = [more ? `+${more}` : '', focused ? '' : 'v'].filter(Boolean).join(' · ');
-  const head = rule([{ t: tr('detail.artifacts', { n: list.length }), fg: focused ? PALETTE.brand : PALETTE.text, bold: true }], meta, inner, focused ? PALETTE.brand : PALETTE.line);
+  const hot = focused || lit;
+  const head = rule([{ t: tr('detail.artifacts', { n: list.length }), fg: hot ? PALETTE.brand : PALETTE.text, bold: true }], meta, inner, hot ? PALETTE.brand : PALETTE.line);
   return [head, ...shown.map((a, k) => artifactRow(a, inner, start + k === sel))].map((r) => [...gutter, ...r]);
 }
 
-// 오른쪽 칸: 고친 파일이 없으면 최근 활동만, 있으면 위쪽 절반까지 변경 파일 구획(배경 띠), 파일을 열면 diff.
+// 오른쪽 칸: 고친 파일이 없으면 최근 활동만, 있으면 위쪽 절반까지 변경 파일 구획(배경 띠). diff 는 전체 보기 틀(diffScreen)이 그린다 (#374).
 // 머리는 안쪽 줄 수에 따라: 16 이상 가로줄+탭+지시, 11~15 가로줄+탭(지시는 탭 줄 오른쪽), 10 이하 가로줄만.
-export function rightColumn(s, w, rows, view) {
+// lit: 상세(깊이 1)에서 고른 구획. 아래 호출은 아티팩트를 비운 세션을 넘기므로 맨 처음 호출에서 한 번만 정한다.
+export function rightColumn(s, w, rows, view, lit = view?.focus === 'detail' ? sectionOf(view, s) : null) {
   // --show-requests 를 켰고 응답 대기 중이면 요청 내용을 맨 위에 두고, 아래 구획에는 적어도 4줄을 남긴다.
   const req = view?.showRequests ? requestBlock(s, w, Math.min(REQUEST_LINES, rows - 5)) : [];
-  if (req.length) return [...req, ...rightColumn({ ...s, waitDetail: null }, w, rows - req.length, view)];
-  // 아티팩트 구획은 diff 를 열지 않았을 때 그 아래에 둔다. 아래 구획(변경 파일·최근 활동)에 적어도 6줄을 남긴다.
-  const art = view?.focus === 'diff' ? [] : artifactBlock(s, w, Math.min(ARTIFACT_LINES + 1, rows - 6), view);
-  if (art.length) return [...art, ...rightColumn({ ...s, waitDetail: null, artifacts: [] }, w, rows - art.length, view)];
+  if (req.length) return [...req, ...rightColumn({ ...s, waitDetail: null }, w, rows - req.length, view, lit)];
+  // 아티팩트 구획은 맨 위에 둔다. 아래 구획(변경 파일·최근 활동)에 적어도 6줄을 남긴다.
+  const art = artifactBlock(s, w, Math.min(ARTIFACT_LINES + 1, rows - 6), view, lit === 'artifacts');
+  if (art.length) return [...art, ...rightColumn({ ...s, waitDetail: null, artifacts: [] }, w, rows - art.length, view, lit)];
   const all = s.files ?? [];
   const focused = view?.focus === 'files';
   // 가로줄 끝에 '─' 두 칸은 남긴다 (── 3칸 + 최근 활동 이름(한국어 9칸) + 막대 + ' ─' 2칸).
@@ -317,11 +323,9 @@ export function rightColumn(s, w, rows, view) {
   if (!all.length) return [activityRule(), ...activity(s, rows - 1)];
   const tab = currentTab(s, view?.tab);
   const files = filesForTab(s, tab);
-  const open = view?.focus === 'diff' && files.find((f) => f.path === view.filePath);
-  if (open) return diffView(s, files, open, w, rows, view);
   // 이번 지시에 고친 파일이 없으면 한 줄로 접고 남는 줄을 최근 활동에 준다. 목록에 들어가면(f) 다시 펼친다.
   if (!files.length && !focused) {
-    const folded = rule([{ t: tr('detail.files'), fg: PALETTE.text, bold: true }, { t: tr('detail.tabNone', { tab: tabLabel(tab) }), fg: PALETTE.muted }], tr('detail.allFiles', { n: all.length }), w);
+    const folded = rule([{ t: tr('detail.files'), fg: PALETTE.text, bold: true }, { t: tr('detail.tabNone', { tab: tabLabel(tab) }), fg: PALETTE.muted }], tr('detail.allFiles', { n: all.length }), w, lit === 'files' ? PALETTE.brand : PALETTE.line);
     return [folded, activityRule(), ...activity(s, rows - 2)];
   }
 
@@ -329,10 +333,11 @@ export function rightColumn(s, w, rows, view) {
   const gutter = focused ? [{ t: glyphs().select, fg: PALETTE.brand }] : [];
   const inner = w - segsWidth(gutter);
   const tier = rows >= ROOMY ? 3 : rows >= 11 ? 2 : 1;
-  const label = [{ t: tr('detail.files'), fg: focused ? PALETTE.brand : PALETTE.text, bold: true }, ...(tier === 1 ? [{ t: ` · ${tabLabel(tab)}`, fg: PALETTE.muted }] : [])];
+  const hot = focused || lit === 'files';
+  const label = [{ t: tr('detail.files'), fg: hot ? PALETTE.brand : PALETTE.text, bold: true }, ...(tier === 1 ? [{ t: ` · ${tabLabel(tab)}`, fg: PALETTE.muted }] : [])];
   // git diff 가 아니라 Edit/Write 기록이고 Bash 로 바꾼 파일은 빠진다는 것을 화면에서 바로 알 수 있게 한다.
   const meta = `${tr('detail.filesMeta', { n: files.length })}${focused ? '' : ' · f'}`;
-  const head = [rule(label, meta, inner, focused ? PALETTE.brand : PALETTE.line)];
+  const head = [rule(label, meta, inner, hot ? PALETTE.brand : PALETTE.line)];
   // 11~15 줄에서는 지시 문장이 탭에 밀려 사라지지 않게 그 자리를 먼저 남긴다.
   const note = tabNote(tab, files);
   const noteW = tier === 2 ? Math.min(note.reduce((a, x) => a + width(x.t), 0), Math.floor(inner / 2)) + 1 : 0;
@@ -346,6 +351,7 @@ export function rightColumn(s, w, rows, view) {
   const listRows = Math.max(1, Math.ceil(rows / 2) - head.length - gap);
   const overflow = files.length > listRows;
   const slots = overflow ? listRows - 1 : listRows;
+  if (focused) view.listPage = Math.max(1, slots - 1);
   const start = selIdx >= slots ? selIdx - slots + 1 : 0;
   const shown = files.slice(start, start + slots);
   const list = [];
@@ -429,12 +435,53 @@ export function summaryLines(s, w, frame, view) {
   if (s.context?.window) {
     const r = Math.min(1, Math.max(0, s.context.used / s.context.window || 0));
     const hot = r >= 0.85;
-    ctx = { segs: [sep, { t: 'ctx ', fg: PALETTE.info }, { t: `${hot ? '!' : ''}${Math.round(r * 100)}%`, fg: hot ? PALETTE.alert : PALETTE.muted, bold: hot }], drop: 1 };
+    ctx = { segs: [sep, { t: 'ctx ', fg: PALETTE.info }, { t: `${Math.round(r * 100)}%`, fg: hot ? PALETTE.alert : PALETTE.muted }], drop: 1 };
   }
   const pid = s.pid ? { segs: [sep, { t: `pid ${s.pid}`, fg: PALETTE.info }], drop: 4 } : null;
   // 둘째 줄은 상태 글자 아래에 맞춰 2칸 들여 쓴다.
   const second = fitGroups([total, sub, parts, cost, ctx, pid], w - 2);
   return [first, [{ t: '  ' }, ...second]];
+}
+
+// 좁은 배치(#373)에서 상세 패널을 접었을 때 키 줄 바로 위에 두는 미리보기 두 줄.
+// 1줄: ── 이름 · 폴더 · 브랜치 ───── d 상세 ─. 폭이 모자라면 브랜치 → 폴더 순으로 뺀다.
+// 2줄: 상태 · 캐시 · 비용 · ctx · 파일 N · 아티팩트 N. 아티팩트 → 파일 → 캐시 → ctx 순으로 뺀다.
+// 응답 대기면 --show-requests 를 켰을 때만 남는 폭에 요청 첫 줄을 붙인다 (요청 본문은 그 옵션 없이 내보내지 않는다).
+export function previewLines(s, w, frame, view) {
+  const sep = { t: ' · ', fg: PALETTE.info };
+  const meta = tr('preview.open');
+  // rule 의 머리(── ) 3칸, 라벨 뒤 ' ─' 2칸, 메타 꼬리(' d 상세 ─') 를 뺀 폭이 라벨 자리다.
+  const labelW = Math.max(1, w - 5 - (width(meta) + 3));
+  const name = { segs: [{ t: truncate(s.name ?? s.tool ?? '', Math.max(1, labelW)), fg: PALETTE.text, bold: true }] };
+  const path = tilde(s.cwd ?? '');
+  const room = labelW - segsWidth(name.segs) - 3;
+  const folder = path && room >= 8 ? { segs: [sep, { t: truncateLeft(path, Math.min(width(path), room)), fg: PALETTE.muted }], drop: 1 } : null;
+  const branch = s.branch ? { segs: [sep, { t: s.branch, fg: PALETTE.info }], drop: 2 } : null;
+  const first = rule(fitGroups([name, folder, branch], labelW), meta, w);
+
+  const g = glyph(s, frame);
+  const phase = { segs: [{ ...g, t: g.t + ' ' }, { t: phaseText(s.phase) || s.status, fg: PHASE_COLOR[s.phase?.kind] ?? PALETTE.text, bold: true }] };
+  const cache = cacheState(s);
+  const cacheG = cache ? { segs: [sep, { t: cache.text, fg: cache.fg, bold: cache.bold }], drop: 2 } : null;
+  const net = view?.costMode === 'net';
+  const cost = s.cost != null ? { segs: [sep, { t: money(net ? s.costNoCache : s.cost, s.costUnknown), fg: PALETTE.money, bold: true }] } : null;
+  let ctx = null;
+  if (s.context?.window) {
+    const r = Math.min(1, Math.max(0, s.context.used / s.context.window || 0));
+    const hot = r >= 0.85;
+    ctx = { segs: [sep, { t: 'ctx ', fg: PALETTE.info }, { t: `${hot ? '!' : ''}${Math.round(r * 100)}%`, fg: hot ? PALETTE.alert : PALETTE.muted, bold: hot }], drop: 1 };
+  }
+  const nFiles = s.files?.length ?? 0;
+  const nArts = s.artifacts?.length ?? 0;
+  const files = nFiles ? { segs: [sep, { t: tr('preview.files', { n: nFiles }), fg: PALETTE.info }], drop: 3 } : null;
+  const arts = nArts ? { segs: [sep, { t: tr('preview.artifacts', { n: nArts }), fg: PALETTE.info }], drop: 4 } : null;
+  const waiting = s.status === 'waiting';
+  // 대기 중에는 파일·아티팩트 수 대신 요청 글에 자리를 준다.
+  const second = fitGroups(waiting ? [phase, cacheG, cost, ctx] : [phase, cacheG, cost, ctx, files, arts], w - 1);
+  const req = waiting && view?.showRequests && s.waitDetail ? String(s.waitDetail).split('\n').find((l) => l.trim())?.trim() : '';
+  const left = w - 1 - segsWidth(second) - 3;
+  const quote = req && left >= 8 ? [sep, { t: truncate(req, left), fg: PALETTE.text }] : [];
+  return [first, [{ t: ' ' }, ...second, ...quote]];
 }
 
 // 이어 열기 명령의 꼬리: 도구별 이어 여는 부분 ('claude --resume <id>', 'codex resume <id>', 'agy --conversation <id>').

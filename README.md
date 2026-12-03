@@ -33,7 +33,7 @@
 - [Features](#features)
 - [Subagents](#subagents) · [Daily and monthly reports](#daily-and-monthly-reports) · [Session report](#session-report) · [Call tree](#call-tree)
 - [Notifications](#notifications) · [tmux status line](#tmux-status-line) · [Several Claude or Codex profiles](#several-claude-or-codex-profiles)
-- [Resume a session elsewhere](#resume-a-session-elsewhere) · [Remote hosts and WSL distros](#remote-hosts-and-wsl-distros) · [JSON output](#json-output) · [Language](#language)
+- [Resume a session elsewhere](#resume-a-session-elsewhere) · [Remote hosts and WSL distros](#remote-hosts-and-wsl-distros) · [JSON output](#json-output) · [Language](#language) · [Measuring refresh time](#measuring-refresh-time)
 - [What aitop can't see](#what-aitop-cant-see) · [How it differs from similar tools](#how-it-differs-from-similar-tools) · [Install](#install) · [License](#license)
 
 ## Quick start
@@ -69,13 +69,20 @@
 
 > `aitop --help`
 
-- All options.
+- A short summary (about 15 lines, fits 80x24): the main options and the always-shown keys. `aitop --help all` (also `-h all`, `--help=all`) prints every option and the keys of each view.
 - A mistyped option prints the error with the closest match and a pointer to `aitop --help` (two lines, no full help), like `unknown option --notfy (did you mean --notify?)`, and exits with 2. A bad `--theme` value works the same way.
 
 **Keys on the live screen**
 
 - `↑↓` select · `n` next session to check · `/` search · `s` sort · `g` group
-- `p` pin · `f` changed files · `v` artifacts (Enter views the source) · `a` waiting alerts on/off · `?` help · `q` quit
+- `p` pin · `f` changed files · `v` artifacts (Enter views the source) · `a` waiting alerts on/off · `?` keys · `q` quit
+- The key bar keeps its order at any width. When it runs short the less used keys drop out first (alerts, copy, cost, ended, pin, …, then `d`, `g`, `s`); `? keys` and `q quit` always stay, and every hidden key is listed under `?`. `⏎ detail` stays too, except on narrow screens where the preview line above already shows it. A non-default sort or group shows its value on the chip (`s sort:cost`, just `cost` when narrow).
+- On the first live run a one-line hint (`Tip: ⏎ detail · n next to check · ? keys`) shows in the key bar for 10 seconds. It does not block the screen and is remembered in `hints.json` in the cache folder, so it shows once.
+- The same keys work everywhere. `Enter` or `l` goes one level in (table → detail → list → diff or source), `Esc` or `h` one level out. `Esc` never quits; on the table it only clears the search. `↑↓ j k` moves one line, `PgUp PgDn space` one page, `Home End` to the first or last, in the table, lists, diff, source and help alike. In the detail `Tab` switches between changed files and artifacts. `←→` only changes the prompt tab in the file list.
+- The diff and the artifact source open full screen in the same frame. Table keys (`c e y d s g p n /`) are ignored there.
+- Until the next minor version the old habits still work: `←` in the diff or source and `f` or `Tab` in the diff go back with a hint ("Back is Esc or h"), and `Tab` on the table still opens the file list.
+- `d` shows or hides the detail panel, remembered per screen size. Below 100x30 (for example 80x24) the panel starts folded and a two-line preview of the selected session sits above the key bar (name, folder, branch; status, cache, cost, ctx, file and artifact counts). For a waiting session the second line shows the wait, plus the first line of the request only with `--show-requests`. `Enter` opens the folded panel at its usual size while you are inside it, and it folds again when you are back on the table. Below 60x12 only the table shows and the `Enter`, `d`, `f` hints are hidden.
+- When the table overflows, waiting and stopped sessions stay on screen. The hidden-sessions line counts the rest, like `… +12 sessions (1 waiting · 2 stopped)`.
 
 **Themes**
 
@@ -89,7 +96,7 @@
 **Config file**
 
 - Settings can also go in `~/.config/aitop/config.json` (`%APPDATA%\aitop\config.json` on Windows).
-- See `aitop --help` or the [detailed manual (Korean)](https://github.com/SejuneOh/aitop/blob/main/docs/README.ko.md).
+- See `aitop --help all` or the [detailed manual (Korean)](https://github.com/SejuneOh/aitop/blob/main/docs/README.ko.md).
 
 ## Features
 
@@ -102,7 +109,7 @@
 - **Tokens and cost** per session and for today / last 7 days, estimated at public API list prices. This is not your bill.
 - **Changed files and diffs** per session and per prompt.
 - **Artifacts** a Claude or Cowork session (or its subagents) published with the Artifact tool, with clickable links.
-- **Read-only**: no network, no ports, no dependencies. It only reads the session logs each CLI already writes. Only [`--remote`](#remote-hosts-and-wsl-distros), when you turn it on, uses the network (through your `ssh`).
+- **Read-only**: no network, no ports, no dependencies. It only reads the session logs each CLI already writes, and writes only to its cache folder (`~/.cache/aitop`: read positions and totals, plus small files like `summary.json` and the first-run hint `hints.json`). The debug log (`--debug`) and the [`AITOP_PROF`](#measuring-refresh-time) file are written only when you turn them on. Only [`--remote`](#remote-hosts-and-wsl-distros), when you turn it on, uses the network (through your `ssh`).
 
 <details>
 <summary>Details: stopped sessions, cache countdown, tool run time, context gauge, artifacts, tool line</summary>
@@ -129,7 +136,7 @@
 
 **Context gauge**
 
-- `~` marks 60% and up, `!` 85% and up, so the levels show without color. Under `NO_COLOR` the bar is `███░░`, and a gauge that reads 0% has no filled cell.
+- The percent is always shown next to the bar; from 85% the bar and number turn the warning color. Under `NO_COLOR` the bar is `███░░`, and a gauge that reads 0% has no filled cell.
 
 **Artifacts**
 
@@ -152,7 +159,7 @@ Subagents show as `├─` rows under their session, on the live screen.
 
 > `aitop`
 
-- While one works, its row shows how long it has run, marked with `◷` so it is not read as IDLE (`◷42s`, `◷3m12s`, `◷1h05m`; `~3m12s` with `AITOP_AMBIGUOUS=wide`).
+- While one works, its row shows how long it has run, marked with `◷` so it is not read as IDLE (`◷42s`, `◷3m12s`, `◷1h05m`).
 - A dim `stalled?` appears when a working subagent's log has not changed for 3 minutes. It is only a guess.
 - While it runs a tool that can be slow, the limit is 10 minutes.
 - When an Antigravity subagent waits for your approval, its parent row waits too, as `<agent>: <tool>`.
@@ -307,7 +314,7 @@ The call tree of one Claude Code session with cost per tool call: each prompt, t
 - Repeated calls of one tool are grouped (`Grep ×38`).
 - Branches deeper than a subagent's own steps are folded.
 - Past 300 lines, the oldest prompts, and then the earliest steps inside a prompt or subagent, are left out and marked `N earlier steps left out`.
-- Failed calls show `✗`, calls without a result yet `●`.
+- Failed calls show `✗`, calls without a result yet `⠿`.
 - `(no result)` shows when a later prompt came first or the log has not changed for over 15 minutes.
 
 </details>
@@ -689,6 +696,36 @@ The UI follows your locale: English by default, Korean when the locale starts wi
 
 </details>
 
+## Measuring refresh time
+
+See where each refresh spends its time when the screen feels slow.
+
+> `AITOP_PROF=/tmp/aitop-prof.jsonl aitop`
+
+- Live screen only. Appends one JSON line per refresh to that file.
+- On exit (`q`), prints p50 and p95 per source, the p95 and max time one refresh blocked the loop, and the loop delay max to stderr in one line.
+- Blocking before the first full read finishes (startup) is shown apart as `startup max` and is not judged.
+- After that, if the refresh block time p95 is over 100 ms or the loop delay max is over 300 ms, the line ends with `over the limit`.
+- Off by default: no file is created, and the screen is the same when it is on.
+- Silently ignored with `--once`, `--json`, `--line`, `--report` and piped output.
+
+<details>
+<summary>Details: what it records</summary>
+
+- Time, bytes read and remaining read budget per source (claude, cowork, codex, gemini, agy, agy app, 7 day ledger, process list).
+- Bytes read by agy are shown in one `agy` entry for both the CLI and the app. Only the time is split out as `agyApp`.
+- Draw time and block time per refresh (`syncMs`: from collecting to drawing).
+- Loop delay is how late a 10 ms timer wakes (delays under 10 ms are not visible). The whole run `monitorEventLoopDelay` p50, p95 and max are also in the summary line.
+- Process checks made inside a source (`isSessionAlive` and the like) count toward that source. Cache writes (`flushCache` and the like) count toward no source, only toward the block time.
+- No session names, paths or log contents. Numbers only.
+- A leading `~` is expanded to your home folder. Relative paths are from the folder you run aitop in.
+- It does not create folders. If the folder is missing or not writable, it says so in one line and only profiling is turned off.
+- A new file is created as 0600. An existing file keeps its permissions and each run appends to it.
+- If the path is not a regular file (a FIFO, for example), it is not opened: it says so in one line and only profiling is turned off.
+- On WSL, keep the file on the Linux side, not under `/mnt/c`, so writing it does not skew the numbers.
+
+</details>
+
 ## What aitop can't see
 
 - Sessions that run in the cloud or on another host (Claude Code on the web/`--cloud`, Cowork cloud tasks, Codex cloud tasks, Antigravity `--remote-agent`, SSH hosts) leave no history on this machine, so aitop can't show them.
@@ -727,7 +764,7 @@ Requires Node.js 22+ on Linux, macOS, WSL or Windows. Antigravity details and Co
 <summary>Windows: what works and how</summary>
 
 - Windows Terminal is recommended.
-- In the old console (conhost) the `▕█░` bars and braille (`⠋`, the logo) may show as boxes, and `--doctor` says so. Run with `AITOP_AMBIGUOUS=wide` (ASCII tables and bars) or `NO_COLOR` (progress bar as `[#.]`) there.
+- In the old console (conhost) the `▕█░` bars and braille (`⠋`, the logo) may show as boxes, and `--doctor` says so. Run with `AITOP_AMBIGUOUS=wide` (ASCII tables and bars; a few 1-column Unicode marks stay: the braille spinner and `⠿`, call tree `✓` `✗`, and subagent elapsed `◷`) or `NO_COLOR` (progress bar as `[#.]`) there.
 - When antivirus or another aitop briefly holds a cache or summary file, replacing it is retried 3 times, 50ms apart.
 - Works: Claude Code and Codex sessions, `--once`, `--json`, `--report`, `--doctor`, `--notify` and `--on-waiting`.
 - `--on-waiting` runs through `%COMSPEC%` (usually `cmd.exe`) `/d /v:on /s /c` with no window, and `taskkill /T /F` ends it and its children.

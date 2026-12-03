@@ -85,7 +85,7 @@ export function header(view, W) {
   // 빼고 나서 남는 상태 수가 없으면 live 수는 남긴다.
   const leftOf = (narrow, drop = 0) => {
     const others = [
-      ...stat('⠿', working, 'hdr.working', PALETTE.busy, false, narrow),
+      ...stat(G.working, working, 'hdr.working', PALETTE.busy, false, narrow),
       ...stat(G.unseen, unseen, 'hdr.unseen', PALETTE.busy, true, narrow),
       ...(drop < 2 ? stat(G.idle, idle, 'hdr.idle', PALETTE.idle, false, narrow) : []),
     ];
@@ -139,7 +139,7 @@ export function header(view, W) {
   const bar = u?.loading == null && u?.days7?.length ? [{ t: ' ', bg: B }, ...weekBar(u.days7, view.costMode).map((x) => ({ ...x, bg: B }))] : null;
   const week = (tok, withBar = false) => period(t('hdr.week'), u.week, tok, [], withBar && bar ? bar : []);
   // 장부를 못 읽었으면 화면에 있는 세션(모든 도구)의 누적 토큰이라도 보인다.
-  const fallback = [{ t: `Σ ${fmtTokens(sessions.reduce((a, s) => a + (s.host ? 0 : (s.tokens?.total ?? 0)), 0))} tok`, fg: PALETTE.muted, bg: B }];
+  const fallback = [{ t: `${glyphs().sum} ${fmtTokens(sessions.reduce((a, s) => a + (s.host ? 0 : (s.tokens?.total ?? 0)), 0))} tok`, fg: PALETTE.muted, bg: B }];
   const clockSeg = { t: clock(view.data.at), fg: PALETTE.muted, bg: B };
   // 비용은 API 정가 환산이다 (구독 요금제의 실제 청구액이 아님). 폭이 되면 그렇다고 적는다.
   const api = { t: `${t(net ? 'hdr.netLong' : 'hdr.apiLong')}  `, fg: net ? PALETTE.brand : PALETTE.info, bg: B };
@@ -364,7 +364,7 @@ export function sessionRow(s, c, W, selected, frame, hot, costMode = 'api', pinn
   const segs = [
     { t: selected ? glyphs().select : ' ', fg: PALETTE.brand, bold: true },
     { ...g, t: g.t + ' ' },
-    { t: pad(s.tool, c.tool) + ' ', fg: ended ? PALETTE.ended : tc, bold: !ended },
+    { t: pad(s.tool, c.tool) + ' ', fg: ended ? PALETTE.ended : tc },
   ];
   if (c.showModel) segs.push({ t: pad(shortModel(s.model), c.model) + ' ', fg: ended ? PALETTE.ended : PALETTE.muted });
   // 좁아도 고정 표시는 남기고 이름 칸을 먼저 줄인다 (이름 칸이 2칸 이하면 기호만).
@@ -541,7 +541,7 @@ const groupName = (g) => (g.waiting ? t('group.waiting') : g.pinned ? t('group.p
 // 묶기(g) 화면의 묶음 머리 한 줄: 이름 · 세션 수 · 묶음 비용. 세션 행보다 한 단계 흐리게 둔다.
 export function groupRow(g, W) {
   return line([
-    { t: '  ▾ ', fg: PALETTE.info },
+    { t: `  ${glyphs().group} `, fg: PALETTE.info },
     { t: groupName(g), fg: PALETTE.muted, bold: true },
     { t: `  ${t('group.count', { n: g.count })}`, fg: PALETTE.info },
     ...(g.cost > 0 || g.unknown ? [{ t: ' · ', fg: PALETTE.info }, { t: money(g.cost, g.unknown), fg: PALETTE.muted }] : []),

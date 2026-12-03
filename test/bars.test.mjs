@@ -39,21 +39,22 @@ test('비용이 없는 세션은 비용 대신 컨텍스트 구획 제목을 쓴
   assert.ok(!lines.some((l) => l.includes('── 비용 ─')));
 });
 
-test('키 안내는 폭이 모자라면 오른쪽부터 빼고 ? 와 q 는 남긴다', () => {
+test('키 안내는 폭이 모자라면 덜 쓰는 칩부터 빼고 ? 와 q 는 남긴다', () => {
   for (const W of [60, 80, 120, 140]) {
     const foot = screen(W).at(-1);
     assert.ok(width(foot) <= W, `${W} 폭`);
-    assert.match(foot, /\?\s+(도움|키 전체)\s+q\s+나가기/, `${W}`);
+    assert.match(foot, /\?\s+키\s+q\s+끝/, `${W}`);
   }
-  assert.match(screen(140).at(-1), /f\s+파일.*⊘ 읽기전용/);
-  // 다 보이면 ? 칩은 짧은 라벨 그대로 (빠진 키가 있을 때의 키 전체 라벨은 help-wrap.test.mjs, #265).
-  assert.match(screen(140).at(-1), /\?\s+도움\s+q/);
+  // ⏎ 상세(#374)는 ↑↓ 다음 제자리에 있고 (#375), 140칸에서 오른쪽 ⊘ 읽기전용도 함께 보인다.
+  assert.match(screen(140).at(-1), /↑↓\s+선택\s+⏎\s+상세\s+n\s+다음\s+f\s+파일.*⊘ 읽기전용/);
+  // ? 칩 이름은 폭과 상관없이 하나 (#290).
+  assert.match(screen(140).at(-1), /\?\s+키\s+q/);
   assert.doesNotMatch(screen(60).at(-1), /종료 포함/);
 });
 
 test('파일 목록·diff 에서도 Esc 와 ? q 는 남는다', () => {
   for (const focus of ['files', 'diff']) {
     const foot = screen(60, { focus, filePath: '/w/a.mjs', tab: 'all' }).at(-1);
-    assert.match(foot, /Esc.*\?\s+(도움|키 전체)\s+q\s+나가기/, focus);
+    assert.match(foot, /Esc.*\?\s+키\s+q\s+끝/, focus);
   }
 });

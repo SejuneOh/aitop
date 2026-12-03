@@ -56,8 +56,11 @@ test('f → ←/→ → Enter → Esc 로 오가고, Esc 로는 끝나지 않고
     await waitFor(/── ‹ src\/(app|footer)\.mjs/, 'diff');
     await press(KEY.esc);
     await waitFor(/파일 선택/, 'diff 에서 Esc');
+    // 목록에서 Esc 는 상세(깊이 1)로, 한 번 더 누르면 표로 (#374).
     await press(KEY.esc);
-    await waitFor(/n +다음/, '목록에서 Esc');
+    await waitFor(/Esc +표로/, '목록에서 Esc');
+    await press(KEY.esc);
+    await waitFor(/n +다음/, '상세에서 Esc');
     await press(KEY.esc);
     await sleep(1_500);
     assert.equal(child.exitCode, null, 'Esc 로는 끝나지 않는다');
@@ -203,7 +206,7 @@ test('p 로 세션을 맨 위에 고정·해제하고, s 로 정렬을 바꿔도
     assert.ok(pinnedFirst(), '고정한 세션이 맨 위로');
     assert.match(screen(), /\[p\] 고정 해제/, '색이 없어도 키 안내에 보인다');
     await press('s');
-    await waitFor(() => /s:비용/.test(screen()), '비용순');
+    await waitFor(() => /\[s\] 정렬:비용/.test(screen()), '비용순');
     assert.ok(pinnedFirst(), '정렬을 바꿔도 맨 위');
     await press('p');
     await waitFor(() => !screen().includes('★'), '고정 해제');
@@ -252,5 +255,42 @@ test('터미널에서 --once 는 지금처럼 화면 높이만큼 내고 키 안
   const lines = r.stdout.replace(/\x1b\[[0-9;?]*[A-Za-z]/g, '').replace(/\r/g, '').replace(/\n$/, '').split('\n');
   assert.equal(lines.length, 30);
   // NO_COLOR 이면 색 없이 키를 [q] 처럼 괄호로 보인다.
-  assert.match(lines.at(-1), /\[\?\] (help|all keys)\s+\[q\] quit/);
+  assert.match(lines.at(-1), /\[\?\] keys\s+\[q\] quit/);
+});
+
+// 첫 실행 토스트 (#375): 캐시에 본 적 있음(hints.json)이 없으면 실시간 화면 키 줄에 한 번 띄우고 파일을 쓴다.
+// 다시 띄우면 안 보이고, --once 는 띄우지도 쓰지도 않는다.
+test('첫 실행 토스트는 hints.json 이 없을 때 한 번만 뜨고, --once 는 파일을 만들지 않는다', { skip: !hasScript && 'util-linux script 없음', timeout: 60_000 }, async () => {
+  makeSession();
+  const file = join(process.env.XDG_CACHE_HOME, 'aitop', 'hints.json');
+  rmSync(file, { force: true });
+  const env = { ...process.env, NO_COLOR: '1', AITOP_NODE: process.execPath, AITOP_BIN: BIN };
+  const once = spawnSync('script', ['-qfec', 'stty cols 120 rows 30; exec "$AITOP_NODE" "$AITOP_BIN" --once', '/dev/null'], { env, encoding: 'utf8', timeout: 20_000 });
+  assert.equal(once.status, 0, once.stderr);
+  assert.doesNotMatch(once.stdout, /처음이면:/);
+  assert.ok(!existsSync(file), '--once 는 쓰지 않는다');
+  // 실시간 화면을 띄워 세션 줄이 보인 뒤 잠깐 더 보고 끝낸다. 토스트가 한 번이라도 그려졌는지 돌려준다.
+  const live = async () => {
+    const child = spawn('script', ['-qfec', 'stty cols 120 rows 30; exec "$AITOP_NODE" "$AITOP_BIN"', '/dev/null'], { env });
+    let out = '';
+    child.stdout.setEncoding('utf8');
+    child.stdout.on('data', (d) => (out += d));
+    const exited = new Promise((resolve) => child.on('exit', resolve));
+    const toast = () => /처음이면: ⏎ 상세 · n 다음 볼 세션 · \? 키 목록/.test(out.replace(/\x1b\[[0-9;?]*[A-Za-z]/g, ''));
+    try {
+      const end = Date.now() + WAIT_MS;
+      while (!out.includes('e2e 세션') && Date.now() < end) await sleep(50);
+      const more = Date.now() + 2_000;
+      while (!toast() && Date.now() < more) await sleep(50);
+      const seen = toast();
+      child.stdin.write('q');
+      await Promise.race([exited, sleep(5_000)]);
+      return seen;
+    } finally {
+      if (child.exitCode == null) child.kill('SIGKILL');
+    }
+  };
+  assert.equal(await live(), true, '처음에는 뜬다');
+  assert.ok(JSON.parse(readFileSync(file, 'utf8')).firstRun >= 1, '띄울 때 파일을 쓴다');
+  assert.equal(await live(), false, '다시 띄우면 안 뜬다');
 });

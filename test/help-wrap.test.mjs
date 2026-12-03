@@ -63,7 +63,7 @@ test('두 칸(100칸 이상) 도움말은 예전처럼 한 줄씩 두고 120x40 
 test('키 안내: hintBar 의 cut 라벨 때문에 보이던 항목이 더 빠지지 않는다 (? 칩은 #290 부터 cut 을 쓰지 않는다)', () => {
   const v = (extra) => ({ data: { sessions: [{ id: 'a' }] }, showDetail: false, ...extra });
   const bar = (extra, W) => strip(footer(v(extra), W, 1, { id: 'a', files: [{ path: '/a' }] }));
-  for (const [lang, short] of [['ko', '도움'], ['en', 'help']]) {
+  for (const [lang, short] of [['ko', '키'], ['en', 'keys']]) {
     setLang(lang);
     for (const W of [40, 80, 120, 200]) assert.match(bar({}, W), new RegExp(`\\?\\s+${short}\\s+q`), `${lang} W=${W}: 라벨 하나`);
   }
@@ -77,8 +77,9 @@ test('키 안내: hintBar 의 cut 라벨 때문에 보이던 항목이 더 빠�
     assert.ok(width(a) <= W);
   }
   setLang('ko');
-  assert.match(bar({ sort: 'cost', group: 'project' }, 80), /s:비용 g:프로젝트/, '정렬·묶기 표시는 남는다');
-  for (const W of [30, 34, 40]) assert.match(bar({}, W), /q\s+나가기/, `${W}`);
+  assert.match(bar({ sort: 'cost', group: 'project' }, 140), /s\]?\s+정렬:비용\s+g\]?\s+묶기:프로젝트/, '정렬·묶기 칩에 지금 값이 붙는다');
+  assert.match(bar({ sort: 'cost', group: 'project' }, 60), /s\]?\s+비용\s+g\]?\s+프로젝트/, '좁으면 값만 남긴다');
+  for (const W of [30, 34, 40]) assert.match(bar({}, W), /q\s+끝/, `${W}`);
 });
 
 test('키 안내: 바꾼 라벨 때문에 오른쪽 ⊘ 읽기전용이 밀려 사라지면 라벨을 바꾸지 않는다 (#265)', () => {

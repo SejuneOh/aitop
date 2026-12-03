@@ -155,7 +155,10 @@ test('키 줄: y 안내와 복사 알림, 도움말·--help 에 y', () => {
   const view = { data: { sessions: [sel] }, showDetail: true };
   assert.match(strip(footer(view, 200, 1, sel)), /y\s+명령 복사/);
   assert.doesNotMatch(strip(footer({ ...view, showDetail: false }, 200, 1, sel)), /명령 복사/);
-  assert.match(strip(footer({ ...view, toast: { key: 'foot.copied', until: Date.now() + 2000 } }, 60, 1, sel)), /^ 이어 여는 명령을 클립보드로 보냄 \(OSC 52\)/);
+  const copied = (W) => strip(footer({ ...view, toast: { key: 'foot.copied', until: Date.now() + 2000 } }, W, 1, sel));
+  assert.match(copied(80), /^ 이어 여는 명령을 클립보드로 보냄 \(OSC 52\)/);
+  // 좁으면 알림 글을 … 로 줄이고 ? q 는 남긴다 (#375).
+  assert.match(copied(60), /^ 이어 여는 명령을 클립보드로.*…\s+\?\s+키\s+q\s+끝/);
   assert.doesNotMatch(strip(footer({ ...view, toast: { key: 'foot.copied', until: Date.now() - 1 } }, 200, 1, sel)), /클립보드로 보냄/);
   assert.match(keysText('ko'), /y 명령 복사/);
   assert.match(keysText('en'), /y copy cmd/);

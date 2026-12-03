@@ -1,0 +1,146 @@
+{
+  "narrow": {
+    "header": [
+      "◆ 1 응답 대기",
+      "! 1 멈춤",
+      "⠿ 1 작업 중",
+      "● 1 확인 전",
+      "○ 2 지시 대기",
+      "Σ 7.0k tok"
+    ],
+    "rows": {
+      "wait": {
+        "status": "◆",
+        "pin": null,
+        "hot": null,
+        "ctx": "59%"
+      },
+      "unseen": {
+        "status": "●",
+        "pin": null,
+        "hot": null,
+        "ctx": "60%"
+      },
+      "busy": {
+        "status": "⠋",
+        "pin": null,
+        "hot": "▲",
+        "ctx": "84%"
+      },
+      "idle": {
+        "status": "○",
+        "pin": "★",
+        "hot": null,
+        "ctx": "85%"
+      },
+      "stop": {
+        "status": "!",
+        "pin": null,
+        "hot": "▲",
+        "ctx": "100%"
+      },
+      "live": {
+        "status": "◐",
+        "pin": null,
+        "hot": null,
+        "ctx": "10%"
+      },
+      "old": {
+        "status": "·",
+        "pin": null,
+        "hot": null,
+        "ctx": "5%"
+      }
+    },
+    "stray": [],
+    "elapsed": [
+      "◷3m12s"
+    ],
+    "group": [
+      "▾",
+      "▾",
+      "▾"
+    ],
+    "gauge": {
+      "0": "░░░░░░░░░░   0%",
+      "590": "██████░░░░  59%",
+      "600": "██████░░░░  60%",
+      "840": "████████░░  84%",
+      "850": "█████████░  85%",
+      "1000": "██████████ 100%"
+    },
+    "ctx": "ctx 92%"
+  },
+  "wide": {
+    "header": [
+      "? 1 응답 대기",
+      "! 1 멈춤",
+      "⠿ 1 작업 중",
+      "* 1 확인 전",
+      "o 2 지시 대기",
+      "sum 7.0k tok"
+    ],
+    "rows": {
+      "wait": {
+        "status": "?",
+        "pin": null,
+        "hot": null,
+        "ctx": "59%"
+      },
+      "unseen": {
+        "status": "*",
+        "pin": null,
+        "hot": null,
+        "ctx": "60%"
+      },
+      "busy": {
+        "status": "⠋",
+        "pin": null,
+        "hot": "^",
+        "ctx": "84%"
+      },
+      "idle": {
+        "status": "o",
+        "pin": "#",
+        "hot": null,
+        "ctx": "85%"
+      },
+      "stop": {
+        "status": "!",
+        "pin": null,
+        "hot": "^",
+        "ctx": "100%"
+      },
+      "live": {
+        "status": "@",
+        "pin": null,
+        "hot": null,
+        "ctx": "10%"
+      },
+      "old": {
+        "status": ".",
+        "pin": null,
+        "hot": null,
+        "ctx": "5%"
+      }
+    },
+    "stray": [],
+    "elapsed": [
+      "◷3m12s"
+    ],
+    "group": [
+      "v",
+      "v",
+      "v"
+    ],
+    "gauge": {
+      "0": "..........   0%",
+      "590": "######....  59%",
+      "600": "######....  60%",
+      "840": "########..  84%",
+      "850": "#########.  85%",
+      "1000": "########## 100%"
+    },
+    "ctx": "ctx 92%"
+  }
+}

@@ -97,20 +97,24 @@ test('영어 화면: 폭 40~160, 높이 10~40 에서 모든 줄이 화면 폭 �
 test('영어 화면: 주요 문구가 영어로 나온다', () => {
   const text = (v, W = 140, H = 40) => render({ ...base(), ...v }, W, H).map(strip).join('\n');
   const t = text({});
-  for (const s of ['Sessions 5', 'API cost', 'today $12.30/$10', '7d $50.00', '◆ 1 wait','Changed files', 'Recent activity', 'Latest prompt', 'Session', 'Folder', 'Started', 'Tokens', 'cache read', 'Cost', 'API cost', 'show ended', 'unused 7d', 'Approve tool', 'Team · 2']) assert.ok(t.includes(s), s);
+  for (const s of ['Sessions 5', 'API cost', 'today $12.30/$10', '7d $50.00', '◆ 1 wait','Changed files', 'Recent activity', 'Latest prompt', 'Session', 'Folder', 'Started', 'Tokens', 'cache read', 'Cost', 'API cost', 'hide panel', 'sort', 'group', 'keys', 'unused 7d', 'Approve tool', 'Team · 2']) assert.ok(t.includes(s), s);
   assert.match(text({}, 160), /⊘ read-only$/m);
-  assert.match(text({ help: true }), /Help {2}· {2}\? or Esc to close/);
+  // e 는 덜 쓰는 칩이라 140칸에서는 빠지고 넓으면 보인다 (#375).
+  assert.match(text({}, 200), /show ended/);
+  assert.match(text({ help: true }), /Keys {2}· {2}\? or Esc to close/);
   assert.match(text({ help: true }), /Session table {2}\(this view\)/);
   assert.match(text({ help: true }), /Now +budget \$10 · notify on · on-waiting set/);
   assert.match(text({ group: 'project' }), /▾ Waiting {2}1/);
   assert.match(text({ group: 'project', pins: ['t'] }), /▾ Pinned {2}1/);
   assert.match(text({ group: 'project' }), /▾ \(no folder\)/);
-  assert.match(text({ sort: 'cost', group: 'tool' }), /s:cost g:tool/);
+  assert.match(text({ sort: 'cost', group: 'tool' }), /s\s+sort:cost\s+g\s+group:tool/);
   assert.match(text({ focus: 'diff', filePath: `${ROOT}/src/ui/draw.mjs` }), /\d\d:\d\d:\d\d · main · @@/);
   assert.match(text({ filter: 'zzz' }), /No sessions match 'zzz'\./);
   assert.match(text({ data: data([]) }), /No AI sessions running\./);
   assert.match(text({ data: data([]) }), /not found|missing/);
-  assert.match(text({ selectedId: 'e' }, 140, 10), /… \+\d+ sessions \(1 waiting\) {2}↑↓ to move/);
+  // 대기 세션은 창 밖으로 밀리지 않으므로(#373) 가려진 세션 줄에 대기 수가 붙지 않는다.
+  assert.match(text({ selectedId: 'e' }, 140, 10), /… \+\d+ sessions {2}↑↓ to move/);
+  assert.match(text({ selectedId: 'e' }, 140, 10), /◆ claude .*Approve tool/);
   assert.match(text({ data: null }), /Reading session logs…/);
 });
 
@@ -135,8 +139,8 @@ test('영어 화면: 표·상세 스냅숏 (en)', (t) => {
 });
 
 test('keysLine·settingsLine·describe 는 지금 언어가 기본이다', () => {
-  assert.equal(keysLine('common'), '? help · q quit');
-  assert.equal(keysLine('common', 'ko'), '? 도움말 · q 나가기');
+  assert.equal(keysLine('common'), '? keys · q quit');
+  assert.equal(keysLine('common', 'ko'), '? 키 목록 · q 끝');
   assert.equal(settingsLine({ budgetDay: 0, notify: false, debug: true }), 'budget none · notify off · debug on');
   assert.equal(describe({ tool: 'codex', state: 'missing', path: '~/.codex', running: 0 }, at).state, 'missing');
   assert.equal(describe({ tool: 'codex', state: 'missing', path: '~/.codex', running: 0 }, at, 'ko').state, '없음');

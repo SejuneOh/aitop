@@ -63,16 +63,16 @@ test('작업 중 세션이 있으면 120ms 마다 그리고, 멈추면 타이머
 });
 
 test('sync 를 여러 번 불러도 타이머는 하나만 돈다', () => {
-  const v = view([session({ status: 'waiting', phase: { kind: 'waiting' } })]);
+  const v = view([session({ status: 'busy', phase: { kind: 'tool' } })]);
   const { timers, frames } = setup(v);
   for (let i = 0; i < 5; i++) frames.sync();
   assert.equal(timers.count, 1);
 });
 
-test('animating: 응답 대기 깜빡임·스피너·일하는 팀원만 움직이는 표시로 본다', () => {
+test('animating: 스피너·일하는 팀원만 움직이는 표시로 본다 (응답 대기는 깜빡이지 않는다, #376)', () => {
   assert.equal(animating(view([session()])), false);
   assert.equal(animating(view([session({ phase: { kind: 'unseen' } })])), false);
-  assert.equal(animating(view([session({ status: 'waiting', phase: { kind: 'waiting' } })])), true);
+  assert.equal(animating(view([session({ status: 'waiting', phase: { kind: 'waiting' } })])), false);
   assert.equal(animating(view([session({ phase: { kind: 'thinking' } })])), true);
   assert.equal(animating(view([session({ members: [{ status: 'done' }] })])), false);
   assert.equal(animating(view([session({ members: [{ status: 'running' }] })])), true);

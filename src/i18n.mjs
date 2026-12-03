@@ -111,6 +111,8 @@ const HELP_KO = `{logo} aitop - 터미널에서 Claude Code · Codex · Antigrav
 
   AITOP_ICONS=plain  창 제목의 Nerd Font 아이콘과 WezTerm 탭 값을 끈다 (ascii 면 로고도 ASCII)
   AITOP_AMBIGUOUS=wide  ·, →, ─, ● 같은 폭이 모호한 기호를 2칸으로 그리는 터미널(동아시아 폭 설정)용. 표·상자 기호를 1칸 기호로 바꿔 줄이 밀리지 않게 한다 (설정 파일 ambiguous)
+  AITOP_PROF=<파일>  실시간 화면의 갱신마다 수집원별 시간·읽은 바이트·갱신 동기 시간을 JSON 한 줄씩 그 파일에 덧붙인다.
+                   끝낼 때 요약 한 줄(갱신 동기 시간 p95, 루프 지연 max, 시작 구간은 따로)을 stderr 로. 성능 확인용 (실시간 화면에서만, --once·--json·--line·--report 에서는 무시)
 
   설정 파일: {configPath}
     예) { "theme": "light", "icons": "plain", "bell": true, "notify": true, "onWaiting": "say 대기", "budgetDay": 50, "ambiguous": "wide", "hideIdleTools": false }
@@ -124,7 +126,7 @@ const HELP_KO = `{logo} aitop - 터미널에서 Claude Code · Codex · Antigrav
     옵션 > 환경 변수 > 설정 파일 순서로 정한다. 잘못된 값은 무시하고 --doctor 에 알린다.
 
 {keys}
-  실시간 화면에서 ? 를 누르면 지금 화면의 키부터 보인다
+  실시간 화면에서 ? 를 누르면 키 목록이 지금 화면의 키부터 보인다
   y 는 고른 세션을 이어 여는 명령을 OSC 52 로 클립보드에 복사한다. 지원하지 않는 터미널(tmux 는 set-clipboard on 필요)은 조용히 무시하니 상세 패널의 명령을 직접 복사한다`;
 
 const HELP_EN = `{logo} aitop - watch Claude Code, Codex, Antigravity and Gemini sessions live in your terminal
@@ -185,6 +187,8 @@ const HELP_EN = `{logo} aitop - watch Claude Code, Codex, Antigravity and Gemini
 
   AITOP_ICONS=plain  turn off the Nerd Font icon in the window title and the WezTerm tab values (ascii also makes the logo ASCII)
   AITOP_AMBIGUOUS=wide  for terminals that draw ambiguous width symbols like ·, →, ─, ● as 2 columns (East Asian width). Uses 1 column symbols so lines stay aligned (config ambiguous)
+  AITOP_PROF=<file>  append one JSON line per refresh to that file: time per source, bytes read and how long the refresh blocked.
+                   Prints a one line summary to stderr on exit (refresh block time p95, loop delay max, startup kept apart). For performance checks (live screen only, ignored with --once, --json, --line, --report)
 
   Config file: {configPath}
     e.g. { "theme": "light", "icons": "plain", "bell": true, "notify": true, "onWaiting": "say waiting", "budgetDay": 50, "ambiguous": "wide", "hideIdleTools": false, "lang": "en" }
@@ -201,9 +205,47 @@ const HELP_EN = `{logo} aitop - watch Claude Code, Codex, Antigravity and Gemini
   Press ? on the live screen to see the keys for the current view first
   y copies the selected session's resume command to the clipboard with OSC 52. Terminals without it (tmux needs set-clipboard on) ignore it silently, so copy it from the detail panel`;
 
+// aitop --help 요약 (#375). 80칸 안, 20줄 이하. 폭을 보지 않는 고정 글이다. 전체는 --help all (HELP_KO).
+const SUMMARY_KO = `{logo} aitop - Claude Code · Codex · Antigravity · Gemini 세션 실시간 모니터
+
+  aitop            실시간 화면. 화면에서 ? 를 누르면 키 목록
+  aitop --once     현재 상태를 한 번 출력하고 끝낸다 (--all: 끝난 세션도)
+  aitop --json     세션 목록과 사용량 합계를 JSON 으로 한 번 출력한다
+  aitop --line     tmux 상태줄용 한 줄 (오늘 비용 · 응답 대기 · 작업 중)
+  aitop --report daily|monthly|sessions|trace  날짜별·달별·세션별 비용 보고서
+  aitop --remote <호스트,...>  SSH 원격과 WSL 배포판의 세션도 함께 본다
+  aitop --notify   응답 대기 세션이 생기면 데스크톱 알림 (--bell: 터미널 벨)
+  aitop --budget-day <달러>  하루 예산을 헤더에 보이고 넘을 것 같으면 알린다
+  aitop --theme auto|dark|light|contrast  색 테마
+  aitop --lang ko|en  화면 · 도움말 · 오류 문구의 언어
+  aitop --doctor   기록 · 실행 중인 프로세스 · 설정 파일 점검
+
+  키: {keys}
+  설정 파일: {configPath}
+  모든 옵션과 화면별 키: aitop --help all`;
+
+const SUMMARY_EN = `{logo} aitop - live monitor for Claude Code, Codex, Antigravity, Gemini sessions
+
+  aitop            live screen. Press ? there for the key list
+  aitop --once     print the current state once and exit (--all: ended too)
+  aitop --json     print the session list and usage totals as JSON once
+  aitop --line     one line for the tmux status bar (cost, waiting, running)
+  aitop --report daily|monthly|sessions|trace  usage and cost reports
+  aitop --remote <host,...>  also show sessions on SSH hosts and WSL distros
+  aitop --notify   desktop notification when a session waits (--bell: bell)
+  aitop --budget-day <usd>  daily budget, shown in the header
+  aitop --theme auto|dark|light|contrast  color theme
+  aitop --lang ko|en  language for the screen, help and errors
+  aitop --doctor   check logs, running processes and the config file
+
+  Keys: {keys}
+  Config file: {configPath}
+  All options and keys per view: aitop --help all`;
+
 export const STRINGS = {
   ko: {
     'help.usage': HELP_KO,
+    'help.summary': SUMMARY_KO,
     'help.keys': '키',
     // 키 안내의 화면 이름과 키 짧은 이름. 화면 안 도움말(help.mjs 의 VIEWS)도 이 ko 값을 쓴다.
     'view.table': '세션 표',
@@ -247,8 +289,14 @@ export const STRINGS = {
     'key.erase': '지우기',
     'key.apply': '적용',
     'key.cancel': '취소',
-    'key.help': '도움말',
-    'key.quit': '나가기',
+    'key.help': '키 목록',
+    'key.quit': '끝',
+    // d 의 짧은 이름 (#375). ⏎ 상세(key.detail)와 헷갈리지 않게 따로 둔다.
+    'key.panel': '칸',
+    'key.into': '상세로',
+    'key.list': '목록으로',
+    'key.section': '구획',
+    'key.toTable': '표로',
 
     'cli.unknown': '알 수 없는 옵션 {opts}',
     'cli.didYouMean': '(혹시 {opt}?)',
@@ -257,6 +305,18 @@ export const STRINGS = {
     'cli.themeMissing': '--theme 값이 없습니다 (auto, dark, light, contrast 중 하나)',
     'cli.unhandled': '처리되지 않은 오류로 끝냅니다 ({why})',
     'cli.logOff': '디버그 로그를 열 수 없어 끕니다 ({path})',
+    'cli.profOff': 'AITOP_PROF 파일을 열 수 없어 측정을 끕니다 ({path}: {code})',
+    'cli.profNotFile': 'AITOP_PROF 경로가 보통 파일이 아니라 측정을 끕니다 ({path})',
+    'cli.profSummary': '측정 {ticks}틱 {dur} · {parts} · 갱신 동기 p95 {p95} max {max} · 루프 지연 max {lag} · 시작 구간 max {startup} ms ({path})',
+    'cli.profOver': '기준 초과 (갱신 동기 p95 {p95}ms 또는 루프 지연 max {max}ms)',
+    'cli.profStopped': '기록 중단: {code}',
+    'prof.agyApp': 'agy앱',
+    'prof.usage': '장부',
+    'prof.procs': '프로세스',
+    'prof.limits': '한도',
+    'prof.tools': '점검',
+    'prof.remote': '원격',
+    'prof.draw': '그리기',
     'cli.notifyLiveOnly': '--notify, --on-waiting 은 실시간 화면에서만 동작한다 (--once·--json·--doctor·파이프 출력에서는 무시)',
     'opt.langMissing': '--lang 값이 없습니다 (ko 또는 en)',
     'opt.langBad': '--lang 값 {value} 이 잘못되었습니다 (ko 또는 en)',
@@ -477,7 +537,13 @@ export const STRINGS = {
     'ui.loading': '세션 기록을 읽는 중…',
     'ui.noMatch': "'{q}' 에 맞는 세션이 없습니다.",
     'ui.more': '… +{n} 세션',
-    'ui.moreWaiting': ' (응답 대기 {n})',
+    // 가려진 세션 줄 끝 괄호 안: (대기 1 · 멈춤 2). 0 인 항목은 뺀다 (#373).
+    'ui.moreWaiting': '대기 {n}',
+    'ui.moreStopped': '멈춤 {n}',
+    // 좁은 화면에서 상세를 접었을 때 키 줄 위 미리보기 두 줄 (#373).
+    'preview.open': '⏎ 상세',
+    'preview.files': '파일 {n}',
+    'preview.artifacts': '아티팩트 {n}',
     'ui.moveHint': '  ↑↓ 로 이동',
 
     'hdr.working': { long: '작업 중', short: '작업' },
@@ -538,8 +604,8 @@ export const STRINGS = {
     'empty.show': '지난 24시간 세션 보기: ',
     'empty.or': ' 또는 ',
 
-    'foot.help': '도움',
-    'foot.closeHelp': '도움 닫기',
+    'foot.help': '키',
+    'foot.closeHelp': '키 목록 닫기',
     'foot.readOnly': '⊘ 읽기전용',
     'foot.count': '{n}개',
     'foot.clear': '지우기',
@@ -556,21 +622,36 @@ export const STRINGS = {
     'foot.showEnded': '종료 포함',
     'foot.next': '다음',
     'foot.files': '파일',
-    'foot.hideDetail': '상세 닫기',
-    'foot.showDetail': '상세 열기',
+    'foot.hideDetail': '칸 닫기',
+    'foot.showDetail': '칸 열기',
     'foot.unpin': '고정 해제',
     'foot.costMode': '비용 기준',
     'foot.copied': '이어 여는 명령을 클립보드로 보냄 (OSC 52)',
     'foot.copyNone': '이 세션은 이어 여는 명령이 없다',
     'foot.remoteNoSource': '원격 세션은 아티팩트 원본을 열 수 없다 (링크만)',
+    'foot.tooSmall': '화면이 작아 상세를 열 수 없음 (60x12 이상)',
     'foot.notify': '알림:{v}',
     'foot.notifyHint': '응답 대기 알림 켜기: a',
     'foot.notifyOn': '응답 대기 알림 켬 (이번 실행만)',
     'foot.notifyOff': '응답 대기 알림 끔 (이번 실행만)',
     'foot.notifyNone': '알림 도구를 찾지 못함. aitop --doctor 로 확인',
     'foot.clearSearch': '검색 지우기',
+    // 표 키 줄의 정렬·묶기 칩 (#375). 기본이 아니면 지금 값을 붙이고, 자리가 모자라면 값만 보인다.
+    'foot.sort': '정렬',
+    'foot.group': '묶기',
+    'foot.sortOn': '정렬:{v}',
+    'foot.groupOn': '묶기:{v}',
+    // 첫 실행에 한 번 띄우는 토스트 (#375). keys 는 help.mjs 의 firstRunKeys.
+    'foot.firstRun': '처음이면: {keys}',
+    'foot.toDetail': '상세로',
+    'foot.toList': '목록',
+    'foot.section': '구획',
+    'foot.toTable': '표로',
+    // 0.46 에서 뺀다 (#374): 옛 키(←, 표·diff 의 Tab)를 누르면 띄우는 전환 알림.
+    'foot.backHint': '뒤로는 Esc 또는 h (← 는 다음 버전에서 빠짐)',
+    'foot.tabHint': 'Tab 은 다음 버전부터 칸 이동. 파일 목록은 f',
 
-    'help.title': '도움말  ·  ? 또는 Esc 로 닫기',
+    'help.title': '키 목록  ·  ? 또는 Esc 로 닫기',
     'help.more': '… {n}줄 더 · ↑↓ 로 스크롤',
     'help.here': '  (지금 화면)',
     'help.others': '다른 화면',
@@ -604,7 +685,7 @@ export const STRINGS = {
     'legend.status': '지금 단계. 큰 기록을 처음 읽는 동안은 기록 읽는 중 N%',
     'legend.tokens': '세션 누적 토큰 (서브에이전트 포함, 캐시 읽기 포함)',
     'legend.cost': 'API 정가로 환산한 비용 (Codex 는 OpenAI 정가 추정). 가격표에 없는 모델은 빼고 센다',
-    'legend.context': '마지막 요청의 컨텍스트 사용률 (모델별 창 크기 기준)',
+    'legend.context': '마지막 요청의 컨텍스트 사용률 (모델별 창 크기 기준). 85% 이상은 경고색',
     'legend.idleCol': '마지막 활동 후 지난 시간. 작업 중이면 now',
     'legend.missingKey': '미설치: N',
     'legend.missing': '도구 줄 끝: 기록 폴더가 없어 숨긴 도구',
@@ -626,25 +707,43 @@ export const STRINGS = {
     'hk.table.notify': '응답 대기 데스크톱 알림 켜기·끄기. 이번 실행에만, 설정 파일은 그대로',
     'hk.table.pin': '고른 세션을 맨 위(응답 대기 아래)에 고정·해제. 여러 개는 고정한 순서, 이번 실행에만',
     'hk.table.files': '고른 세션의 변경 파일 목록으로',
-    'hk.table.detail': '상세 패널 열기·닫기',
+    'hk.table.detail': '상세 패널 열기·닫기. 화면 크기마다 따로 기억 (좁은 화면은 접힌 채 시작)',
     'hk.table.ended': '종료된 세션(24시간) 보이기·숨기기',
-    'hk.table.back': '한 단계 뒤로 (도움말·검색 닫기, diff → 파일 목록 → 세션). 종료하지 않음',
+    'hk.table.back': '검색어 지우기. 표가 맨 바깥이라 더 나가지 않고 끝내지도 않는다',
+    'hk.table.enter': '고른 세션의 상세로 들어가기 (좁은 화면은 접힌 상세를 지금 크기로 열고 들어감)',
+    'hk.table.page': '한 쪽씩 (space 도 같다)',
+    'hk.table.ends': '처음·끝 세션',
+    'hk.detail.enter': '고른 구획의 목록으로 (변경 파일 · 아티팩트)',
+    'hk.detail.tab': '구획 바꾸기 (변경 파일 ↔ 아티팩트)',
+    'hk.detail.back': '세션 표로',
     'hk.detail.switch': '다른 세션을 고르면 상세도 따라 바뀐다',
+    'hk.detail.page': '세션을 한 쪽씩 넘긴다 (space 도 같다)',
+    'hk.detail.ends': '처음·끝 세션',
+    'hk.detail.pin': '고른 세션 고정·해제 (표와 같다)',
     'hk.detail.files': '변경 파일 목록으로',
     'hk.detail.close': '상세 패널 닫기',
     'hk.detail.copy': '이어 여는 명령을 클립보드로 복사 (OSC 52, 지원하지 않는 터미널은 조용히 무시)',
     'hk.files.pick': '파일 고르기',
     'hk.files.tabs': '지시 탭: 이번 지시 · 편집이 있던 이전 지시 T번호 · 전체',
     'hk.files.diff': '고른 파일의 diff 보기',
-    'hk.files.back': '세션 표로',
+    'hk.files.back': '상세로 (한 단계 밖)',
+    'hk.files.exit': '세션 표로 바로',
+    'hk.files.tab': '아티팩트 목록으로 (있을 때)',
+    'hk.files.page': '한 쪽씩 (space 도 같다)',
+    'hk.files.ends': '처음·끝으로',
     'hk.diff.scroll': '한 줄씩 스크롤',
     'hk.diff.page': '한 페이지씩',
     'hk.diff.prevNext': '이전·다음 파일',
     'hk.diff.back': '파일 목록으로',
+    'hk.diff.ends': '처음·끝으로',
     'hk.detail.artifacts': '아티팩트 목록으로 (게시한 것이 있을 때)',
     'hk.artifacts.pick': '아티팩트 고르기',
     'hk.artifacts.open': '고른 아티팩트의 원본을 전체 화면으로 (로컬 파일 → 기록의 Write 본문 순으로 찾는다)',
-    'hk.artifacts.back': '세션 표로',
+    'hk.artifacts.back': '상세로 (한 단계 밖)',
+    'hk.artifacts.exit': '세션 표로 바로',
+    'hk.artifacts.tab': '변경 파일 목록으로 (있을 때)',
+    'hk.artifacts.page': '한 쪽씩 (space 도 같다)',
+    'hk.artifacts.ends': '처음·끝으로',
     'hk.artifact.scroll': '한 줄씩 스크롤',
     'hk.artifact.page': '한 페이지씩',
     'hk.artifact.ends': '처음·끝으로',
@@ -657,7 +756,7 @@ export const STRINGS = {
     'hk.search.erase': '한 글자 지우기',
     'hk.search.apply': '검색어를 남기고 표로',
     'hk.search.cancel': '검색 취소 (검색어 지우기)',
-    'hk.common.help': '이 도움말 열기·닫기',
+    'hk.common.help': '키 목록 열기·닫기',
     'hk.common.quit': '나가기',
 
     // 화면 안 도움말의 옵션 묶음 (help.mjs 의 OPTIONS). 값이 있는 옵션은 이름도 언어마다 다르다.
@@ -772,6 +871,7 @@ export const STRINGS = {
   },
   en: {
     'help.usage': HELP_EN,
+    'help.summary': SUMMARY_EN,
     'help.keys': 'Keys',
     'view.table': 'Session table',
     'view.detail': 'Detail panel',
@@ -814,8 +914,13 @@ export const STRINGS = {
     'key.erase': 'erase',
     'key.apply': 'apply',
     'key.cancel': 'cancel',
-    'key.help': 'help',
+    'key.help': 'keys',
     'key.quit': 'quit',
+    'key.panel': 'panel',
+    'key.into': 'into detail',
+    'key.list': 'into list',
+    'key.section': 'section',
+    'key.toTable': 'to table',
 
     'cli.unknown': 'unknown option {opts}',
     'cli.didYouMean': '(did you mean {opt}?)',
@@ -824,6 +929,18 @@ export const STRINGS = {
     'cli.themeMissing': '--theme needs a value (one of auto, dark, light, contrast)',
     'cli.unhandled': 'stopping on an unhandled error ({why})',
     'cli.logOff': 'cannot open the debug log, turning it off ({path})',
+    'cli.profOff': 'cannot open the AITOP_PROF file, profiling is off ({path}: {code})',
+    'cli.profNotFile': 'the AITOP_PROF path is not a regular file, profiling is off ({path})',
+    'cli.profSummary': 'profile {ticks} ticks {dur} · {parts} · refresh block p95 {p95} max {max} · loop delay max {lag} · startup max {startup} ms ({path})',
+    'cli.profOver': 'over the limit (refresh block p95 {p95}ms or loop delay max {max}ms)',
+    'cli.profStopped': 'recording stopped: {code}',
+    'prof.agyApp': 'agy app',
+    'prof.usage': 'usage',
+    'prof.procs': 'procs',
+    'prof.limits': 'limits',
+    'prof.tools': 'tools',
+    'prof.remote': 'remote',
+    'prof.draw': 'draw',
     'cli.notifyLiveOnly': '--notify and --on-waiting only work on the live screen (ignored with --once, --json, --doctor and piped output)',
     'opt.langMissing': '--lang needs a value (ko or en)',
     'opt.langBad': 'bad --lang value {value} (ko or en)',
@@ -1037,7 +1154,11 @@ export const STRINGS = {
     'ui.loading': 'Reading session logs…',
     'ui.noMatch': "No sessions match '{q}'.",
     'ui.more': { one: '… +{n} session', other: '… +{n} sessions' },
-    'ui.moreWaiting': ' ({n} waiting)',
+    'ui.moreWaiting': '{n} waiting',
+    'ui.moreStopped': '{n} stopped',
+    'preview.open': '⏎ detail',
+    'preview.files': { one: '{n} file', other: '{n} files' },
+    'preview.artifacts': { one: '{n} artifact', other: '{n} artifacts' },
     'ui.moveHint': '  ↑↓ to move',
 
     'hdr.working': { long: 'working', short: 'busy' },
@@ -1095,8 +1216,8 @@ export const STRINGS = {
     'empty.show': 'Show the last 24 hours: ',
     'empty.or': ' or ',
 
-    'foot.help': 'help',
-    'foot.closeHelp': 'close help',
+    'foot.help': 'keys',
+    'foot.closeHelp': 'close keys',
     'foot.readOnly': '⊘ read-only',
     'foot.count': '{n} found',
     'foot.clear': 'clear',
@@ -1113,21 +1234,33 @@ export const STRINGS = {
     'foot.showEnded': 'show ended',
     'foot.next': 'next',
     'foot.files': 'files',
-    'foot.hideDetail': 'hide detail',
-    'foot.showDetail': 'show detail',
+    'foot.hideDetail': 'hide panel',
+    'foot.showDetail': 'show panel',
     'foot.unpin': 'unpin',
     'foot.costMode': 'cost',
     'foot.copied': 'resume command sent to clipboard (OSC 52)',
     'foot.copyNone': 'no resume command for this session',
     'foot.remoteNoSource': 'remote sessions cannot open artifact sources (link only)',
+    'foot.tooSmall': 'too small for the detail (needs 60x12)',
     'foot.notify': 'alerts:{v}',
     'foot.notifyHint': 'turn on waiting alerts: a',
     'foot.notifyOn': 'waiting alerts on (this run only)',
     'foot.notifyOff': 'waiting alerts off (this run only)',
     'foot.notifyNone': 'no alert tool found. Check with aitop --doctor',
     'foot.clearSearch': 'clear search',
+    'foot.sort': 'sort',
+    'foot.group': 'group',
+    'foot.sortOn': 'sort:{v}',
+    'foot.groupOn': 'group:{v}',
+    'foot.firstRun': 'Tip: {keys}',
+    'foot.toDetail': 'to detail',
+    'foot.toList': 'list',
+    'foot.section': 'section',
+    'foot.toTable': 'to table',
+    'foot.backHint': 'Back is Esc or h (← stops working in the next version)',
+    'foot.tabHint': 'Tab moves between panes from the next version. Files: f',
 
-    'help.title': 'Help  ·  ? or Esc to close',
+    'help.title': 'Keys  ·  ? or Esc to close',
     'help.more': { one: '… {n} more line · ↑↓ to scroll', other: '… {n} more lines · ↑↓ to scroll' },
     'help.here': '  (this view)',
     'help.others': 'Other views',
@@ -1161,7 +1294,7 @@ export const STRINGS = {
     'legend.status': 'Current step (Reading log N% on first load)',
     'legend.tokens': 'Tokens incl. subagents and cache reads',
     'legend.cost': 'API cost (Codex estimated). Unpriced models not counted',
-    'legend.context': 'Context used by the last request',
+    'legend.context': 'Context used by the last request (warning color from 85%)',
     'legend.idleCol': 'Time since last activity. now while working',
     'legend.missingKey': 'not installed: N',
     'legend.missing': 'Tools hidden because their log folder is missing',
@@ -1182,25 +1315,43 @@ export const STRINGS = {
     'hk.table.notify': 'Turn waiting alerts on or off (this run only)',
     'hk.table.pin': 'Pin on top, below waiting (this run only)',
     'hk.table.files': 'Changed files of the session',
-    'hk.table.detail': 'Show or hide the detail panel',
+    'hk.table.detail': 'Show or hide the detail panel, remembered per screen size (narrow starts folded)',
     'hk.table.ended': 'Show or hide ended sessions (24h)',
-    'hk.table.back': 'Go back one step. Never quits',
+    'hk.table.back': 'Clear the search. The table is the top level, so it never quits',
+    'hk.table.enter': 'Step into the session detail (narrow screens open the folded panel at its usual size)',
+    'hk.table.page': 'One page (space too)',
+    'hk.table.ends': 'First or last session',
+    'hk.detail.enter': 'Into the list of the section (files, artifacts)',
+    'hk.detail.tab': 'Switch section (files, artifacts)',
+    'hk.detail.back': 'Back to the session table',
     'hk.detail.switch': 'Pick another session, the detail follows',
+    'hk.detail.page': 'Sessions one page at a time (space too)',
+    'hk.detail.ends': 'First or last session',
+    'hk.detail.pin': 'Pin or unpin the session (same as the table)',
     'hk.detail.files': 'Open the changed files',
     'hk.detail.close': 'Close the detail panel',
     'hk.detail.copy': 'Copy the resume command to the clipboard (OSC 52, terminals without it ignore it silently)',
     'hk.files.pick': 'Pick a file',
     'hk.files.tabs': 'Prompt tabs: latest, earlier (T number), all',
     'hk.files.diff': 'View the diff of the file',
-    'hk.files.back': 'Back to the session table',
+    'hk.files.back': 'Back to the detail (one level up)',
+    'hk.files.exit': 'Straight to the session table',
+    'hk.files.tab': 'To the artifact list (when there is one)',
+    'hk.files.page': 'One page (space too)',
+    'hk.files.ends': 'Jump to top or bottom',
     'hk.diff.scroll': 'Scroll one line',
     'hk.diff.page': 'Scroll one page',
     'hk.diff.prevNext': 'Previous or next file',
     'hk.diff.back': 'Back to the file list',
+    'hk.diff.ends': 'Jump to top or bottom',
     'hk.detail.artifacts': 'Open the artifact list (when something was published)',
     'hk.artifacts.pick': 'Pick an artifact',
     'hk.artifacts.open': 'View the source full screen (local file first, then the Write body in the transcript)',
-    'hk.artifacts.back': 'Back to the session table',
+    'hk.artifacts.back': 'Back to the detail (one level up)',
+    'hk.artifacts.exit': 'Straight to the session table',
+    'hk.artifacts.tab': 'To the changed files (when there are some)',
+    'hk.artifacts.page': 'One page (space too)',
+    'hk.artifacts.ends': 'Jump to top or bottom',
     'hk.artifact.scroll': 'Scroll one line',
     'hk.artifact.page': 'Scroll one page',
     'hk.artifact.ends': 'Jump to top or bottom',
@@ -1213,7 +1364,7 @@ export const STRINGS = {
     'hk.search.erase': 'Erase one character',
     'hk.search.apply': 'Keep the search and go to the table',
     'hk.search.cancel': 'Cancel (clear the search)',
-    'hk.common.help': 'Open or close this help',
+    'hk.common.help': 'Open or close the key list',
     'hk.common.quit': 'Quit',
 
     'hopt.onWaiting': '--on-waiting <cmd>',

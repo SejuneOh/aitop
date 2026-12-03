@@ -66,12 +66,13 @@ test('100줄 미만 폭에서도 COST 는 남는다', () => {
   }
 });
 
-test('24줄 미만이면 상세 패널을 접어 표에 줄을 주고, d 로 고른 값은 그대로 따른다', () => {
+test('좁은 배치(W<100 또는 H<30)면 상세 패널을 접어 표에 줄을 주고 미리보기 두 줄을 두며, d 로 고른 값은 그대로 따른다', () => {
   const many = Array.from({ length: 12 }, (_, i) => mk(String.fromCharCode(97 + i), 1));
   for (const W of [60, 100]) {
-    for (const H of [14, 20, 24]) {
+    for (const H of [14, 20, 24, 30]) {
       for (const selectedId of ['a', 'f', 'l']) {
-        const lines = render({ ...view, data: { ...view.data, sessions: many }, selectedId, showDetail: 'auto' }, W, H).map(strip);
+        // 높이 30 부터는 표가 상자 안에 들어가므로 왼쪽 테두리를 떼고 본다.
+        const lines = render({ ...view, data: { ...view.data, sessions: many }, selectedId, showDetail: 'auto' }, W, H).map(strip).map((l) => l.replace(/^│ /, ''));
         const tag = `${W}x${H} ${selectedId}`;
         assert.equal(lines.length, H, `${tag} 높이`);
         const rows = lines.filter((l) => / claude  .*세션-/.test(l));
@@ -79,8 +80,10 @@ test('24줄 미만이면 상세 패널을 접어 표에 줄을 주고, d 로 고
         assert.equal(rows.length + (more ? Number(more[1]) : 0), many.length, `${tag} 행 수`);
         assert.ok(rows.some((l) => l.startsWith('▌') && l.includes(`세션-${selectedId}`)), `${tag} 고른 세션`);
         const panel = lines.some((l) => l.startsWith('╭─ 세션-'));
-        assert.equal(panel, H >= 24, `${tag} 상세 패널`);
-        if (W >= 100) assert.ok(lines[H - 1].includes(panel ? '상세 닫기' : '상세 열기'), `${tag} 키 안내`);
+        assert.equal(panel, W >= 100 && H >= 30, `${tag} 상세 패널`);
+        // 접혔으면 키 줄 바로 위 두 줄이 고른 세션의 미리보기다 (#373).
+        if (!panel) assert.ok(lines[H - 3].startsWith(`── 세션-${selectedId}`), `${tag} 미리보기`);
+        if (W >= 100) assert.ok(lines[H - 1].includes(panel ? '칸 닫기' : '칸 열기'), `${tag} 키 안내`);
       }
     }
   }

@@ -77,6 +77,17 @@ for (let i = 0; i < argv.length; i++) {
   if (!m) rest.push(argv[i]);
   else theme = m[1] ?? (argv[i + 1]?.startsWith('-') ? '' : (argv[++i] ?? ''));
 }
+// --help 는 요약, --help all · -h all · --help=all 은 전체 (#375). 바로 뒤의 all 하나만 꺼낸다 (aitop all 은 그대로 모르는 옵션).
+let helpAll = false;
+for (let i = 0; i < rest.length; i++) {
+  if (rest[i] === '--help=all') {
+    rest[i] = '--help';
+    helpAll = true;
+  } else if ((rest[i] === '-h' || rest[i] === '--help') && rest[i + 1] === 'all') {
+    rest.splice(i + 1, 1);
+    helpAll = true;
+  }
+}
 const args = new Set(rest);
 
 // 옵션 > 환경 변수 > 설정 파일 > 기본값. 잘못된 --theme 값은 아래에서 모르는 옵션으로 알린다.
@@ -111,7 +122,7 @@ const { setDataDirs } = await import('../src/sources/dirs.mjs');
 const chosen = (k) => (config.values[k].source === 'default' ? undefined : opt[k]);
 setDataDirs({ claude: opt.claudeDirs, codex: opt.codexHomes, agyApp: chosen('agyApp'), cowork: chosen('cowork') });
 const { BRAND, userVarsSeq } = await import('../src/brand.mjs');
-const { keysText } = await import('../src/help.mjs');
+const { keysBrief, keysText } = await import('../src/help.mjs');
 const { debug, initLog, logPath } = await import('../src/log.mjs');
 
 // 실시간 화면에 들어간 뒤에는 restore 가 터미널을 되돌리고 훅을 끝낸다. 그 전에는 할 일이 없다.
@@ -126,8 +137,8 @@ process.on('unhandledRejection', (reason) => {
   process.exit(1);
 });
 
-// --help 문구는 i18n.mjs 의 help.usage 표에 있다.
-const HELP = t('help.usage', { logo: BRAND.logo, logPath: logPath(), configPath: config.path, keys: keysText().replace(/^/gm, '  ') });
+// --help 문구는 i18n.mjs 의 help.summary(요약)와 help.usage(--help all) 표에 있다.
+const HELP = () => (helpAll ? t('help.usage', { logo: BRAND.logo, logPath: logPath(), configPath: config.path, keys: keysText().replace(/^/gm, '  ') }) : t('help.summary', { logo: BRAND.logo, configPath: config.path, keys: keysBrief() }));
 
 if (theme === '') {
   process.stderr.write(`aitop: ${t('cli.themeMissing')}\n`);
@@ -147,7 +158,7 @@ if (unknown.length) {
   process.exit(2);
 }
 if (args.has('-h') || args.has('--help')) {
-  console.log(HELP);
+  console.log(HELP());
   process.exit(0);
 }
 if (args.has('-v') || args.has('--version')) {
@@ -308,6 +319,8 @@ const { applyNotifyToggle, createNotifier, createNotifyToggle, notifyExplicitOff
 const { onKey, fixFocus } = await import('../src/keys.mjs');
 const { admit, createLoading, latchReady } = await import('../src/loading.mjs');
 const { osc52, resumeCmd } = await import('../src/resume.mjs');
+const { firstRunDue, markFirstRun } = await import('../src/hints.mjs');
+const { finishProf, noteDraw, prof, profPath, recordTick, startProf, timed } = await import('../src/prof.mjs');
 
 // --remote (#308): 원격을 켰을 때만 remote.mjs 를 불러온다 (--report·--line 은 위에서 이미 끝났다).
 // 폴러가 뒤에서 원격마다 aitop --json 을 부르고, refresh 가 그 마지막 결과를 로컬 세션 뒤에 붙인다.
@@ -323,7 +336,7 @@ if (opt.remotes?.length) {
 const showRequests = opt.showRequests;
 // settings: 도움말(?)에 보이는 지금 설정 값.
 const settings = { budgetDay: opt.budgetDay, notify: Boolean(alerts.notify), events: alerts.events, onWaiting: Boolean(alerts.onWaiting), debug: log.on, configPath: config.path };
-const view = { showRequests, budgetDay: opt.budgetDay, hideIdleTools: opt.hideIdleTools, settings, data: null, selectedId: null, showDetail: 'auto', showEnded: opt.all, frame: 0, filter: '', searching: false, help: false, focus: null, filePath: null, diffScroll: 0, tab: 'now', costMode: 'api', sort: 'default', group: 'none', pins: [] };
+const view = { showRequests, budgetDay: opt.budgetDay, hideIdleTools: opt.hideIdleTools, settings, data: null, selectedId: null, showDetail: 'auto', detailBy: { narrow: null, normal: null }, showEnded: opt.all, frame: 0, filter: '', searching: false, help: false, focus: null, filePath: null, diffScroll: 0, tab: 'now', costMode: 'api', sort: 'default', group: 'none', pins: [] };
 const once = args.has('--once') || args.has('--json') || !process.stdout.isTTY;
 // ready: 시작할 때 세션 기록을 다 읽었는지 (loading.mjs). 그 전에는 비용·컨텍스트 정렬과 ▲ 를 고정한다. 한 번에 다 읽는 --once·--json 은 처음부터 준비 완료다.
 view.ready = once;
@@ -355,10 +368,11 @@ const eventWatch = notifier && eventKinds.length ? createEventWatch({ doneMs: op
 
 // throttle: 주기 갱신(tick)에서만 참이다. 로딩 중에는 loading.mjs 의 admit 이 허락할 때만 화면 데이터를 바꾼다.
 // 알림(벨·--notify·--on-waiting)은 화면에 올리지 않은 갱신에서도 그대로 돈다. 돌려주는 값은 화면 데이터를 바꿨는지.
-function refresh({ throttle = false } = {}) {
-  const data = collect({ showEnded: view.showEnded, selectedId: view.selectedId, budgetBytes: once ? Infinity : TICK_BUDGET, budgetMs: once ? Infinity : TICK_MS });
+function refreshNow({ throttle = false } = {}) {
+  const data = collect({ showEnded: view.showEnded, selectedId: view.selectedId, budgetBytes: once ? Infinity : TICK_BUDGET, budgetMs: once ? Infinity : TICK_MS, prof: prof.on });
+  if (prof.on) profRun.data = data;
   // 원격 결과를 붙인다. 새로 붙은 원격의 세션은 응답 대기 알림의 기준선으로만 넣는다 (remote.mjs mergeRemote).
-  if (poller) mergeRemote(data, poller, waitWatch);
+  if (poller) timed('remote', () => mergeRemote(data, poller, waitWatch));
   // 준비 완료를 먼저 정해, 처음 고르는 세션도 이번 갱신의 정렬을 따르게 한다.
   if (!once) latchReady(loading, data.sessionsMore);
   if (!data.sessions.some((s) => s.id === view.selectedId)) {
@@ -369,16 +383,17 @@ function refresh({ throttle = false } = {}) {
   updateAttention(attention, data.sessions, view.selectedId);
   data.sessions = data.sessions.map((s) => (attention.unseen.has(s.id) ? { ...s, unseen: true, phase: { kind: 'unseen' }, plain: s } : s));
   // 도구별 점검은 기록 폴더를 훑으므로 30초에 한 번만 한다.
-  if (!tools || Date.now() - tools.at > 30_000) tools = { at: Date.now(), result: checkTools() };
+  if (!tools || Date.now() - tools.at > 30_000) tools = { at: Date.now(), result: timed('tools', checkTools) };
   data.tools = tools.result;
   if (!once && (bell || notifier)) {
     const fresh = takeNewlyWaiting(waitWatch, data.sessions);
     if (fresh.length && bell) process.stdout.write('\x07');
     if (alerts.events.includes('waiting')) notifier?.fire(fresh);
   }
+  if (!once && loading.ready) firstRunToast();
   // 알림이 꺼진 채로 응답 대기 세션이 처음 보이면 키 줄에 켜기 힌트를 한 번 띄운다 (기록을 다 읽은 뒤).
-  // 도움말·검색 중에는 키 줄이 힌트를 그리지 않으므로 닫힐 때까지 미룬다.
-  if (!once && loading.ready && notifyHintDue(notifyToggle, data.sessions, { visible: !view.help && !view.searching })) toast('foot.notifyHint', HINT_MS);
+  // 도움말·검색 중에는 키 줄이 힌트를 그리지 않으므로 닫힐 때까지 미룬다. 첫 실행 토스트가 떠 있는 동안도 미룬다.
+  if (!once && loading.ready && notifyHintDue(notifyToggle, data.sessions, { visible: !view.help && !view.searching && !firstRunShowing() })) toast('foot.notifyHint', HINT_MS);
   if (eventWatch) {
     const evs = takeEvents(eventWatch, data.sessions, { ready: loading.ready });
     for (const kind of eventKinds) notifier.fire(evs.filter((e) => e.kind === kind).map((e) => e.session), kind);
@@ -396,12 +411,31 @@ function refresh({ throttle = false } = {}) {
 }
 let lastMore = false;
 
+// AITOP_PROF (#372): 갱신 한 번의 시간을 잰다. 주기 갱신은 그리기까지 끝난 tick() 끝에서, 키가 부른 갱신은 바로 한 줄 쓴다.
+const profRun = { start: 0, refreshMs: 0, shown: false, data: null };
+// syncMs: 이 갱신이 루프를 막은 시간. 주기 갱신은 그리기까지 넣고, 키 갱신은 refresh 까지 (그리기는 다음 줄로 간다).
+function refresh(o = {}) {
+  if (!prof.on) return refreshNow(o);
+  profRun.start = performance.now();
+  profRun.data = null;
+  const shown = refreshNow(o);
+  profRun.refreshMs = performance.now() - profRun.start;
+  profRun.shown = shown;
+  if (!o.throttle) writeProf('key');
+  return shown;
+}
+function writeProf(cause, syncMs = profRun.refreshMs) {
+  if (!prof.on) return;
+  const d = profRun.data;
+  recordTick({ start: profRun.start, cause, ready: loading.ready, more: d?.more, shown: profRun.shown, sessions: d?.sessions.length ?? 0, syncMs, refreshMs: profRun.refreshMs, collectMs: d?.prof?.ms ?? 0, budgets: d?.prof?.budgets });
+}
+
 // 키 줄 왼쪽에 잠깐 보이는 알림 (y 복사 결과, 알림 켜기 힌트). ms 가 지나면 지운다.
 const TOAST_MS = 2000;
 const HINT_MS = 10_000;
 let toastTimer = null;
-function toast(key, ms = TOAST_MS) {
-  view.toast = { key, until: Date.now() + ms };
+function toast(key, ms = TOAST_MS, vars) {
+  view.toast = { key, until: Date.now() + ms, ...(vars ? { vars } : {}) };
   clearTimeout(toastTimer);
   toastTimer = setTimeout(() => {
     view.toast = null;
@@ -409,9 +443,25 @@ function toast(key, ms = TOAST_MS) {
   }, ms);
 }
 
+// 첫 실행 토스트 (#375): 캐시 루트의 hints.json 에 본 적 있음 표시가 없으면 실시간 화면에서 한 번, 화면을 막지 않는 한 줄로.
+// 도움말·검색 중에는 키 줄이 토스트를 그리지 않으므로 닫힐 때까지 미룬다. 띄우는 순간 파일에 적는다.
+let firstRun = null;
+function firstRunToast() {
+  if (firstRun === null) firstRun = firstRunDue() ? 'due' : 'done';
+  if (firstRun !== 'due' || view.help || view.searching) return;
+  firstRun = 'done';
+  markFirstRun();
+  toast('foot.firstRun', HINT_MS);
+}
+const firstRunShowing = () => view.toast?.key === 'foot.firstRun' && Date.now() < view.toast.until;
+
 function select(id) {
   if (id !== view.selectedId) {
-    view.focus = null;
+    // 목록·본문에 들어가 있었으면 새 세션의 상세(깊이 1)로, 상세에 있었으면 그대로 둔다 (#374).
+    if (view.focus && view.focus !== 'detail') {
+      view.focus = 'detail';
+      view.artDoc = null;
+    }
     view.tab = 'now';
   }
   view.selectedId = id;
@@ -450,8 +500,13 @@ const frames = frameTimer({
 
 function draw() {
   frames.sync();
+  // 키 처리가 지금 배치(layout.mjs)를 알 수 있게 마지막으로 그린 화면 크기를 남긴다.
   view.rows = out.rows;
+  view.cols = out.columns;
+  // AITOP_PROF: 시간만 재고 그리는 글은 건드리지 않는다 (켜도 화면이 같다).
+  const r0 = prof.on ? performance.now() : 0;
   const frame = render(view, out.columns, out.rows).join('\r\n');
+  const renderMs = prof.on ? performance.now() - r0 : 0;
   const title = windowTitle(view.data?.sessions ?? [], BRAND.tab);
   if (title !== lastTitle) {
     lastTitle = title;
@@ -459,9 +514,15 @@ function draw() {
     // WezTerm 탭 제목에서 읽을 수 있게 같은 수를 user var 로도 내보낸다.
     if (BRAND.userVars) out.write(userVarsSeq(attentionCounts(view.data?.sessions ?? [])));
   }
-  if (frame === last) return;
+  if (frame === last) {
+    if (prof.on) noteDraw(renderMs, 0, 0);
+    return;
+  }
   last = frame;
-  out.write('\x1b[?2026h\x1b[H' + frame + '\x1b[?2026l');
+  const text = '\x1b[?2026h\x1b[H' + frame + '\x1b[?2026l';
+  const w0 = prof.on ? performance.now() : 0;
+  out.write(text);
+  if (prof.on) noteDraw(renderMs, performance.now() - w0, text.length);
 }
 
 function enterScreen() {
@@ -478,10 +539,19 @@ function leaveScreen() {
   if (stdin.isTTY) stdin.setRawMode(false);
 }
 
+// AITOP_PROF 요약 한 줄. 대체 화면에서 나온 뒤에 쓴다 (안에서 쓰면 화면이 깨진다). 두 번째부터는 아무것도 쓰지 않는다.
+function endProf() {
+  try {
+    const text = finishProf({ t, clean: stripControl });
+    if (text) process.stderr.write(`aitop: ${text}\n`);
+  } catch {}
+}
+
 restore = () => {
   poller?.stop();
   notifier?.killAll();
   leaveScreen();
+  endProf();
   flushCache();
 };
 
@@ -489,8 +559,19 @@ function quit() {
   poller?.stop();
   notifier?.killAll();
   leaveScreen();
+  endProf();
   flushCache();
   process.exit(0);
+}
+
+// AITOP_PROF=<파일> (#372): 실시간 화면에서만 켠다 (--once·--json·--line·--report·파이프 출력은 위에서 이미 끝나 조용히 무시된다).
+// 앞의 ~ 는 홈 폴더로 풀고, 상대 경로는 실행한 폴더 기준이다. 폴더는 만들지 않는다. 열 수 없으면 한 줄 알리고 측정만 끈다.
+if (process.env.AITOP_PROF) {
+  const { isWsl } = await import('../src/notify.mjs');
+  const path = profPath(process.env.AITOP_PROF);
+  const meta = { version: VERSION, node: process.versions.node, platform: process.platform, wsl: process.platform === 'linux' && isWsl(), tickBytes: TICK_BUDGET, tickMs: TICK_MS };
+  const res = startProf(path, meta);
+  if (!res.ok) process.stderr.write(`aitop: ${res.error === 'ENOTFILE' ? t('cli.profNotFile', { path: stripControl(path) }) : t('cli.profOff', { path: stripControl(path), code: res.error })}\n`);
 }
 
 enterScreen();
@@ -508,6 +589,7 @@ process.on('uncaughtException', (err) => {
   poller?.stop();
   notifier?.killAll();
   leaveScreen();
+  endProf();
   try {
     flushCache();
   } catch {}
@@ -516,6 +598,10 @@ process.on('uncaughtException', (err) => {
 });
 out.on('resize', () => {
   last = '';
+  // 다음 프레임에 배치가 바뀐다. 포커스가 있으면 새 배치에서도 지킨다 (#373).
+  view.rows = out.rows;
+  view.cols = out.columns;
+  fixFocus(view);
   out.write('\x1b[2J');
   draw();
 });
@@ -592,6 +678,8 @@ function tick() {
     lastFlush = Date.now();
   }
   if (shown) draw();
+  // 측정 기록은 갱신·그리기가 끝난 뒤에 써서, 쓰는 시간이 잰 값에 섞이지 않게 한다.
+  if (prof.on) writeProf('tick', performance.now() - profRun.start);
   setTimeout(tick, more ? CATCH_UP_MS : 1000);
 }
 

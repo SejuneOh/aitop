@@ -1,10 +1,11 @@
 // 키 입력 처리. 화면 상태(view)를 바꾸고, 종료·갱신·세션 이동처럼 밖에서 해야 할 일은 act 로 부른다.
-// view.focus: null(세션 선택) → 'files'(변경 파일 목록) → 'diff'(고른 파일의 변경 내용). Esc 는 한 단계씩 뒤로 가고 종료하지 않는다.
-// 아티팩트(#307): v 로 상세 패널의 아티팩트 목록에 들어가 'artifacts'(목록) → Enter 'artifact'(원본 전체 화면). Esc 로 한 단계씩 돌아온다.
+// 깊이 (#374): 0 표(focus null) → 1 상세('detail') → 2 목록('files' 변경 파일, 'artifacts' 아티팩트) → 3 본문('diff', 'artifact').
+// Enter·l 은 한 단계 안, Esc·h 는 한 단계 밖. Esc 는 종료하지 않는다. ↑↓ j k 한 줄, PgUp PgDn space 한 쪽, Home End 처음·끝은 어디서나 같다.
+// view.section: 상세에서 고른 구획 ('files' | 'artifacts'). view.detailPeek: 들어가려고 잠깐 연 상세 패널 (표로 돌아오면 끈다).
 // view.artifactId: 고른 아티팩트, view.artDoc: 연 원본 (Enter 때만 artifact-source.mjs 가 찾는다), view.artScroll: 원본 스크롤 위치.
 // view.tab: 변경 파일을 보는 지시 탭 ('now' 이번 지시, 지시 번호, 'all' 전체). turns.mjs 참고.
 import { turnTabs, visibleFiles } from './turns.mjs';
-import { detailOpen } from './ui/chrome.mjs';
+import { sectionOf, viewDetailOpen, viewLayout } from './ui/layout.mjs';
 import { nextGroup, nextSort, togglePin } from './order.mjs';
 import { openArtifactSource } from './sources/artifact-source.mjs';
 
@@ -28,42 +29,95 @@ const filesOf = (view) => visibleFiles(selectedSession(view), view.tab);
 const artsOf = (view) => selectedSession(view)?.artifacts ?? [];
 const pickedArtifact = (view) => artsOf(view).find((a) => a.id === view.artifactId) ?? null;
 
-// 갱신 뒤에 고른 파일이 탭에서 빠졌거나 세션에 고친 파일이 없어졌으면 포커스를 맞춘다.
+const isEnter = (k) => k === KEY.enter || k === 'l';
+// 이동 키 한 번에 옮길 칸 수: ↑↓ j k 한 줄, PgUp·PgDn·space 한 쪽, Home·End 처음·끝(±Infinity, 받는 쪽이 자른다). 이동 키가 아니면 0.
+// 한 쪽 크기는 마지막으로 그린 화면이 남긴다 (tablePage·listPage·diffPage·artPage·helpPage).
+function stepOf(key, page = 10) {
+  if (isUp(key)) return -1;
+  if (isDown(key)) return 1;
+  if (key === KEY.pageUp) return -page;
+  if (key === KEY.pageDown || key === ' ') return page;
+  if (isHome(key)) return -Infinity;
+  if (isEnd(key)) return Infinity;
+  return 0;
+}
+
+const DEPTH = { detail: 1, files: 2, artifacts: 2, diff: 3, artifact: 3 };
+export const depthOf = (view) => DEPTH[view.focus] ?? 0;
+
+// 목록에서 지금 자리(i, 없으면 첫 줄)부터 delta 만큼. 끝에서 멈춘다.
+const stepList = (list, i, delta) => list[Math.min(list.length - 1, Math.max(0, Math.max(0, i) + delta))];
+
+// 상세 패널이 접혀 있으면 들어가는 동안만 잠깐 연다 (detailPeek). d 로 고른 값(detailBy)은 건드리지 않는다.
+function openDetail(view) {
+  if (viewLayout(view) !== 'min' && !viewDetailOpen(view)) view.detailPeek = true;
+}
+
+// 표(깊이 0)로. 잠깐 연 패널도 닫는다.
+function toTable(view) {
+  view.focus = null;
+  view.detailPeek = false;
+  view.artDoc = null;
+}
+
+// 갱신 뒤나 화면 크기를 바꾼 뒤 포커스를 맞춘다.
+// 본문(diff·원본)은 전체 화면이라 보던 것이 있는 동안 그대로 둔다. 목록이 비면 한 단계 위(상세)로 간다.
+// 최소 배치는 패널이 없어 표로 (#373). 그 밖에는 패널이 접히는 배치여도 잠깐 열어 포커스를 지킨다.
 export function fixFocus(view) {
-  if (!view.focus) return;
-  // 원본 화면은 연 원본(artDoc)이 있는 동안 그대로 둔다. 목록은 아티팩트가 없어지면 닫는다.
-  if (view.focus === 'artifact') {
-    if (!view.artDoc) view.focus = artsOf(view).length ? 'artifacts' : null;
+  if (!view.focus) {
+    view.detailPeek = false;
     return;
   }
+  if (view.focus === 'artifact') {
+    if (!view.artDoc) backToArtifacts(view);
+    return;
+  }
+  if (view.focus === 'diff') {
+    if (selectedSession(view)?.files?.some((f) => f.path === view.filePath)) {
+      // 보던 diff 의 파일이 탭에서만 빠졌으면(새 지시가 들어와 이번 지시가 바뀜) 닫지 않고 전체 탭으로 옮긴다.
+      if (!filesOf(view).some((f) => f.path === view.filePath)) view.tab = 'all';
+      return;
+    }
+    view.focus = 'files';
+  }
+  if (viewLayout(view) === 'min') return toTable(view);
+  openDetail(view);
   if (view.focus === 'artifacts') {
     const arts = artsOf(view);
-    if (!arts.length || !view.showDetail) view.focus = null;
+    if (!arts.length) view.focus = 'detail';
     else if (!pickedArtifact(view)) view.artifactId = arts[0].id;
     return;
   }
-  if (!hasFiles(view) || !view.showDetail) {
-    view.focus = null;
+  if (view.focus !== 'files') return;
+  if (!hasFiles(view)) {
+    view.focus = 'detail';
     return;
   }
   const files = filesOf(view);
-  if (files.some((f) => f.path === view.filePath)) return;
-  // 보던 diff 의 파일이 탭에서만 빠졌으면(새 지시가 들어와 이번 지시가 바뀜) 닫지 않고 전체 탭으로 옮긴다.
-  if (view.focus === 'diff' && selectedSession(view).files.some((f) => f.path === view.filePath)) {
-    view.tab = 'all';
-    return;
-  }
-  view.filePath = files[0]?.path ?? null;
-  view.focus = 'files';
+  if (!files.some((f) => f.path === view.filePath)) view.filePath = files[0]?.path ?? null;
 }
 
-// 이번 지시에 고친 파일이 없어도 목록에는 들어간다. ←/→ 로 다른 지시를 볼 수 있다.
-function enterFiles(view) {
-  if (!hasFiles(view)) return;
-  view.showDetail = true;
+// 표에서 상세(깊이 1)로. 구획은 고친 파일이 있으면 변경 파일, 없고 아티팩트가 있으면 아티팩트.
+function enterDetail(view, act) {
+  if (!selectedSession(view)) return;
+  if (viewLayout(view) === 'min') return act?.notice?.('foot.tooSmall');
+  openDetail(view);
+  view.focus = 'detail';
+  view.section = hasFiles(view) || !artsOf(view).length ? 'files' : 'artifacts';
+}
+
+// 이번 지시에 고친 파일이 없어도 목록에는 들어간다. ←/→ 로 다른 지시를 볼 수 있다. 들어갔으면 true.
+function enterFiles(view, act) {
+  if (!hasFiles(view)) return false;
+  if (viewLayout(view) === 'min') {
+    act?.notice?.('foot.tooSmall');
+    return false;
+  }
+  openDetail(view);
   view.focus = 'files';
   const files = filesOf(view);
   if (!files.some((f) => f.path === view.filePath)) view.filePath = files[0]?.path ?? null;
+  return true;
 }
 
 function stepTab(view, delta) {
@@ -76,49 +130,21 @@ function stepTab(view, delta) {
 
 function stepFile(view, delta) {
   const files = filesOf(view);
-  const i = Math.max(0, files.findIndex((f) => f.path === view.filePath));
-  view.filePath = files[Math.min(files.length - 1, Math.max(0, i + delta))]?.path ?? null;
+  view.filePath = stepList(files, files.findIndex((f) => f.path === view.filePath), delta)?.path ?? null;
 }
 
-function filesKey(view, key) {
-  if (isUp(key)) stepFile(view, -1);
-  else if (isDown(key)) stepFile(view, 1);
-  else if (key === KEY.left || key === KEY.right) stepTab(view, key === KEY.left ? -1 : 1);
-  else if (key === KEY.enter || key === 'l') {
-    if (!view.filePath) return true;
-    view.focus = 'diff';
-    view.diffScroll = 0;
-  } else if (isBack(key) || key === 'f' || key === KEY.tab) view.focus = null;
-  else return false;
-  return true;
-}
-
-function diffKey(view, key) {
-  const page = view.diffPage ?? 10;
-  if (isUp(key)) view.diffScroll = Math.max(0, (view.diffScroll ?? 0) - 1);
-  else if (isDown(key)) view.diffScroll = (view.diffScroll ?? 0) + 1;
-  else if (key === ' ' || key === KEY.pageDown) view.diffScroll = (view.diffScroll ?? 0) + page;
-  else if (key === KEY.pageUp) view.diffScroll = Math.max(0, (view.diffScroll ?? 0) - page);
-  else if (key === '[' || key === ']') {
-    stepFile(view, key === '[' ? -1 : 1);
-    view.diffScroll = 0;
-  } else if (isBack(key) || key === KEY.left) view.focus = 'files';
-  else return false;
-  return true;
-}
-
-function enterArtifacts(view) {
+function enterArtifacts(view, act) {
   const arts = artsOf(view);
   if (!arts.length) return;
-  view.showDetail = true;
+  if (viewLayout(view) === 'min') return act?.notice?.('foot.tooSmall');
+  openDetail(view);
   view.focus = 'artifacts';
   if (!pickedArtifact(view)) view.artifactId = arts[0].id;
 }
 
 function stepArtifact(view, delta) {
   const arts = artsOf(view);
-  const i = Math.max(0, arts.findIndex((a) => a.id === view.artifactId));
-  view.artifactId = arts[Math.min(arts.length - 1, Math.max(0, i + delta))]?.id ?? null;
+  view.artifactId = stepList(arts, arts.findIndex((a) => a.id === view.artifactId), delta)?.id ?? null;
 }
 
 // 원본은 화면을 열 때만 찾는다 (act.loadArtifact 는 테스트가 바꿔 끼운다).
@@ -151,35 +177,144 @@ function openArtifact(view, act) {
   if (doc) view.artDoc = doc;
 }
 
-function artifactsKey(view, key, act) {
-  if (isUp(key)) stepArtifact(view, -1);
-  else if (isDown(key)) stepArtifact(view, 1);
-  else if (key === KEY.enter || key === 'l') openArtifact(view, act);
-  else if (isBack(key) || key === 'v') view.focus = null;
-  else return false;
+// 원본에서 목록으로 돌아간다. 원본을 보는 사이 화면이 줄었으면 지금 배치를 따른다 (#373):
+// 최소는 패널이 없어 표로, 그 밖에는 그 배치에서 패널을 열고 목록으로. 목록이 비었으면 상세로.
+function backToArtifacts(view) {
+  view.artDoc = null;
+  if (viewLayout(view) === 'min') return toTable(view);
+  openDetail(view);
+  const arts = artsOf(view);
+  if (!arts.length) {
+    view.focus = 'detail';
+    view.section = 'artifacts';
+    return;
+  }
+  view.focus = 'artifacts';
+  // 원본을 보는 사이 그 아티팩트가 목록에서 빠졌으면 첫 것으로 (fixFocus 와 같다).
+  if (!pickedArtifact(view)) view.artifactId = arts[0].id;
+}
+
+// diff 에서 파일 목록으로. 배치·목록 확인은 fixFocus 와 같다.
+function backToFiles(view) {
+  view.focus = 'files';
+  fixFocus(view);
+}
+
+// 본문(diff·원본)은 모달이다: 스크롤·이전/다음·뒤로 말고는 받지 않는다 (? 와 q 는 onKey 가 먼저 본다).
+// 표 설정 키(c e y d s g p n / 등)도 받지 않는다.
+function bodyKey(view, key, act) {
+  const diff = view.focus === 'diff';
+  const at = diff ? 'diffScroll' : 'artScroll';
+  const back = () => (diff ? backToFiles(view) : backToArtifacts(view));
+  // 끝(End)은 Infinity 로 두고 그릴 때 본문 길이에 맞춘다 (body-view.mjs bodyScreen).
+  const step = stepOf(key, view[diff ? 'diffPage' : 'artPage'] ?? 10);
+  if (step) view[at] = Math.max(0, (view[at] ?? 0) + step);
+  else if (key === '[' || key === ']') {
+    if (diff) {
+      stepFile(view, key === '[' ? -1 : 1);
+      view.diffScroll = 0;
+    } else {
+      const before = view.artifactId;
+      stepArtifact(view, key === '[' ? -1 : 1);
+      if (view.artifactId !== before) openArtifact(view, act);
+    }
+  } else if (isBack(key)) back();
+  // 0.46 에서 뺀다 (#374): ← 뒤로, diff 의 f·Tab 뒤로. 옛 습관이라 이번 부 버전 동안은 동작하고 새 키를 알린다.
+  else if (key === KEY.left || (diff && (key === 'f' || key === KEY.tab))) {
+    back();
+    act?.notice?.('foot.backHint');
+  }
+}
+
+// 목록(깊이 2): 변경 파일·아티팩트 공통 이동, 그리고 각자 키. 받은 키면 true.
+function listKey(view, key, act) {
+  const files = view.focus === 'files';
+  const step = stepOf(key, view.listPage ?? 10);
+  if (step) (files ? stepFile : stepArtifact)(view, step);
+  else if (files && (key === KEY.left || key === KEY.right)) stepTab(view, key === KEY.left ? -1 : 1);
+  else if (isEnter(key)) {
+    if (!files) openArtifact(view, act);
+    else if (view.filePath) {
+      view.focus = 'diff';
+      view.diffScroll = 0;
+    }
+  } else if (isBack(key)) {
+    view.focus = 'detail';
+    view.section = files ? 'files' : 'artifacts';
+  }
+  // f·v 는 들어온 키라 한 번 더 누르면 표로 바로 나간다.
+  else if (key === (files ? 'f' : 'v')) toTable(view);
+  // Tab: 다른 구획의 목록으로 (있을 때).
+  else if (key === KEY.tab) {
+    if (files) enterArtifacts(view, act);
+    else enterFiles(view, act);
+  } else return false;
   return true;
 }
 
-// 원본 화면은 모달이다: 스크롤·이전/다음·뒤로 말고는 받지 않는다 (? 와 q 는 onKey 가 먼저 본다).
-function artifactKey(view, key, act) {
-  const page = view.artPage ?? 10;
-  const at = view.artScroll ?? 0;
-  if (isUp(key)) view.artScroll = Math.max(0, at - 1);
-  else if (isDown(key)) view.artScroll = at + 1;
-  else if (key === ' ' || key === KEY.pageDown) view.artScroll = at + page;
-  else if (key === KEY.pageUp) view.artScroll = Math.max(0, at - page);
-  else if (isHome(key)) view.artScroll = 0;
-  // 끝은 그릴 때 본문 길이에 맞춘다 (artifact-view.mjs artifactScreen).
-  else if (isEnd(key)) view.artScroll = Infinity;
-  else if (key === '[' || key === ']') {
-    const before = view.artifactId;
-    stepArtifact(view, key === '[' ? -1 : 1);
-    if (view.artifactId !== before) openArtifact(view, act);
-  } else if (isBack(key) || key === KEY.left) {
-    view.focus = 'artifacts';
-    view.artDoc = null;
-  }
+// 상세(깊이 1): Enter 는 고른 구획의 목록으로, Tab 은 구획 바꾸기, Esc 는 표로. 나머지는 표 키로 넘긴다(↑↓ 는 세션 바꾸기).
+function detailKey(view, key, act) {
+  const s = selectedSession(view);
+  const sec = sectionOf(view, s);
+  if (isEnter(key)) {
+    if (sec === 'files') enterFiles(view, act);
+    else enterArtifacts(view, act);
+  } else if (isBack(key)) toTable(view);
+  else if (key === KEY.tab) {
+    const other = sec === 'files' ? 'artifacts' : 'files';
+    if (s?.[other]?.length) view.section = other;
+  } else return false;
   return true;
+}
+
+// 표(깊이 0). 상세·목록에서 받지 않은 키(세션 이동, 정렬, 복사 등)도 여기로 온다.
+function tableKey(view, key, act) {
+  const step = stepOf(key, view.tablePage ?? 10);
+  if (step) return act.move(step);
+  // 표가 맨 바깥이라 Esc·h 는 검색어만 지운다. 끝내지 않는다.
+  if (isBack(key)) {
+    view.filter = '';
+    return;
+  }
+  if (isEnter(key)) return enterDetail(view, act);
+  if (key === 'f') return enterFiles(view, act);
+  // 0.46 에서 뺀다 (#374): 표의 Tab 은 옛 동작(파일 목록)을 하고, 다음 버전의 뜻을 알린다.
+  if (key === KEY.tab) {
+    if (enterFiles(view, act)) act?.notice?.('foot.tabHint');
+    return;
+  }
+  if (key === 'v') return enterArtifacts(view, act);
+  if (key === '/') {
+    view.searching = true;
+    view.filter = '';
+    toTable(view);
+  } else if (key === 'n') act.next();
+  // 정렬·묶기는 순서만 바꾸고 선택은 같은 세션 id 에 남는다.
+  else if (key === 's') view.sort = nextSort(view.sort);
+  else if (key === 'g') view.group = nextGroup(view.group);
+  // 고정(p)은 이번 실행에만 기억한다. 고른 세션은 그대로 남고 자리만 위로 옮긴다.
+  // 목록에 들어가 있을 때는 키 안내에 없으므로 받지 않는다.
+  else if (key === 'p') {
+    if (view.selectedId != null && depthOf(view) <= 1) view.pins = togglePin(view.pins, view.selectedId);
+  }
+  // y: 고른 세션을 이어 여는 명령을 복사한다 (bin 이 OSC 52 로 쓴다). 세션에는 아무것도 보내지 않는다.
+  else if (key === 'y') act.copy?.(selectedSession(view));
+  // a: 응답 대기 데스크톱 알림을 켜고 끈다 (#294). 이번 실행에만, 설정 파일은 바꾸지 않는다. 실제 켜기·끄기는 bin 이 한다.
+  else if (key === 'a') act.toggleNotify?.();
+  else if (key === 'c') view.costMode = view.costMode === 'net' ? 'api' : 'net';
+  else if (key === 'd') {
+    // 지금 배치(view.cols·view.rows 는 마지막으로 그린 화면 크기)에서 보이는 상태를 뒤집고 그 배치에만 기억한다 (#373).
+    const lay = viewLayout(view);
+    if (lay === 'min') return act.notice?.('foot.tooSmall');
+    const open = viewDetailOpen(view);
+    view.detailBy = { ...view.detailBy, [lay]: !open };
+    view.detailPeek = false;
+    // 닫으면 상세·목록에서 표로.
+    if (open) toTable(view);
+  } else if (key === 'e') {
+    view.showEnded = !view.showEnded;
+    act.refresh();
+  }
 }
 
 // 검색 중에는 글자를 검색어로 받는다. Enter 는 검색어를 남기고 목록으로, Esc 는 검색을 지운다.
@@ -193,19 +328,18 @@ function searchKey(view, key, act) {
   act.keepVisible();
 }
 
-// 도움말은 모달이다: 열려 있는 동안은 스크롤(↑↓ j k space PgUp PgDn), 닫기(? Esc), 나가기(q)만 듣고 나머지 키는 버린다.
+// 도움말은 모달이다: 열려 있는 동안은 이동(↑↓ j k space PgUp PgDn Home End), 닫기(? Esc), 나가기(q)만 듣고 나머지 키는 버린다.
 // 스크롤 끝과 한 페이지 줄 수는 마지막으로 그린 도움말이 정한다 (view.helpMax, view.helpPage).
 function helpKey(view, key, act) {
   if (key === '?' || key === KEY.esc) view.help = false;
   else if (key === 'q') act.quit();
   else {
-    const page = view.helpPage ?? 10;
-    const step = isUp(key) ? -1 : isDown(key) ? 1 : key === ' ' || key === KEY.pageDown ? page : key === KEY.pageUp ? -page : 0;
+    const step = stepOf(key, view.helpPage ?? 10);
     if (step) view.helpScroll = Math.min(view.helpMax ?? 0, Math.max(0, (view.helpScroll ?? 0) + step));
   }
 }
 
-export function onKey(view, key, act) {
+function dispatch(view, key, act) {
   if (key === KEY.ctrlC) return act.quit();
   if (view.help) return helpKey(view, key, act);
   if (view.searching) return searchKey(view, key, act);
@@ -215,42 +349,15 @@ export function onKey(view, key, act) {
     return;
   }
   if (key === 'q') return act.quit();
-  if (view.focus === 'artifact' && artifactKey(view, key, act)) return;
-  if (view.focus === 'artifacts' && artifactsKey(view, key, act)) return;
-  if (view.focus === 'diff' && diffKey(view, key)) return;
-  if (view.focus === 'files' && filesKey(view, key)) return;
-  if (key === KEY.esc) {
-    view.filter = '';
-    return;
-  }
-  if (key === 'f' || key === KEY.tab) return enterFiles(view);
-  if (key === 'v') return enterArtifacts(view);
-  if (key === '/') {
-    view.searching = true;
-    view.filter = '';
-    view.focus = null;
-  } else if (isUp(key)) act.move(-1);
-  else if (isDown(key)) act.move(1);
-  else if (key === 'n') act.next();
-  // 정렬·묶기는 순서만 바꾸고 선택은 같은 세션 id 에 남는다.
-  else if (key === 's') view.sort = nextSort(view.sort);
-  else if (key === 'g') view.group = nextGroup(view.group);
-  // 고정(p)은 이번 실행에만 기억한다. 고른 세션은 그대로 남고 자리만 위로 옮긴다.
-  // 파일 목록·diff 에 들어가 있을 때는 키 안내에 없으므로 받지 않는다.
-  else if (key === 'p') {
-    if (view.selectedId != null && !view.focus) view.pins = togglePin(view.pins, view.selectedId);
-  }
-  // y: 고른 세션을 이어 여는 명령을 복사한다 (bin 이 OSC 52 로 쓴다). 세션에는 아무것도 보내지 않는다.
-  else if (key === 'y') act.copy?.(selectedSession(view));
-  // a: 응답 대기 데스크톱 알림을 켜고 끈다 (#294). 이번 실행에만, 설정 파일은 바꾸지 않는다. 실제 켜기·끄기는 bin 이 한다.
-  else if (key === 'a') act.toggleNotify?.();
-  else if (key === 'c') view.costMode = view.costMode === 'net' ? 'api' : 'net';
-  else if (key === 'd') {
-    // view.rows: 마지막으로 그린 화면 높이. 'auto' 일 때 지금 보이는 상태를 뒤집는 데 쓴다.
-    view.showDetail = !detailOpen(view, view.rows ?? Infinity);
-    if (!view.showDetail) view.focus = null;
-  } else if (key === 'e') {
-    view.showEnded = !view.showEnded;
-    act.refresh();
-  }
+  const d = depthOf(view);
+  if (d === 3) return bodyKey(view, key, act);
+  if (d === 2 && listKey(view, key, act)) return;
+  if (d === 1 && detailKey(view, key, act)) return;
+  return tableKey(view, key, act);
+}
+
+export function onKey(view, key, act) {
+  dispatch(view, key, act);
+  // 어떤 길로든 표로 돌아왔으면 잠깐 연 패널을 닫는다 (좁은 화면은 접힌 모양으로).
+  if (!view.focus) view.detailPeek = false;
 }

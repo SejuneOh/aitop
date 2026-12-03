@@ -28,7 +28,11 @@ test('지금 화면의 키가 맨 앞에 온다 (표 · 파일 목록 · diff). 
   const diff = screen({ focus: 'diff' }, 80, 40).join('\n');
   assert.ok(diff.indexOf('한 줄씩 스크롤') < diff.indexOf('다른 화면'), 'diff 키 → 다른 화면');
   assert.match(diff, /세션 표 +\/ 검색 · ↑↓\/jk 선택/, '다른 화면은 한 줄씩');
-  assert.match(diff, /Esc h ← f Tab +파일 목록으로/, 'diff 에서 f·Tab 도 파일 목록으로');
+  // ← · f · Tab 뒤로는 0.45 동안 동작만 남기고(전환 알림) 도움말에는 새 규칙만 적는다 (#374).
+  assert.match(diff, /Esc h +파일 목록으로/, 'diff 의 뒤로는 Esc h');
+  assert.doesNotMatch(keysLine('diff'), /←/);
+  assert.equal(helpContext({ focus: 'detail' }), 'detail');
+  assert.match(firstSection(screen({ focus: 'detail' }, 80, 24)), /^상세 패널  \(지금 화면\)/);
 });
 
 test('검색어가 걸린 표: 표 키가 먼저, 그다음 검색어 키 (Esc 지우기, / 새 검색)', () => {
@@ -43,7 +47,9 @@ test('검색어가 걸린 표: 표 키가 먼저, 그다음 검색어 키 (Esc �
 });
 
 test('상세 패널이 열려 있으면 표 다음에 상세 패널 키, 닫혀 있으면 다른 화면에', () => {
-  const open = screen({}, 80, 40).join('\n');
+  // 표 키가 늘어(#374) 80x40 에서는 상세 패널 키가 스크롤 아래로 내려가 더 긴 화면으로 본다.
+  const open = screen({}, 80, 60).join('\n');
+  assert.ok(open.indexOf('다른 세션을 고르면 상세도 따라 바뀐다') > 0);
   assert.ok(open.indexOf('다른 세션을 고르면 상세도 따라 바뀐다') < open.indexOf('다른 화면'));
   const closed = screen({ showDetail: false }, 80, 40).join('\n');
   assert.ok(!closed.includes('다른 세션을 고르면 상세도 따라 바뀐다'));
@@ -72,7 +78,7 @@ test('60x16 · 80x24 · 120x40 어디서도 넘치지 않고, 넘치는 줄은 �
     }
   const small = screen({}, 60, 16);
   assert.match(small.at(-3), /… \d+줄 더 · ↑↓ 로 스크롤/);
-  assert.match(small.at(-1), /\?\s+도움 닫기/);
+  assert.match(small.at(-1), /\?\s+키 목록 닫기/);
 });
 
 test('↑↓ 로 도움말을 스크롤하고 끝에서 멈춘다. ? 는 열고 닫고, 열 때 맨 위로', () => {
@@ -107,21 +113,21 @@ test('↑↓ 로 도움말을 스크롤하고 끝에서 멈춘다. ? 는 열고 
 test('파일 목록·diff 도움말에도 어디서나 쓰는 키(? q)가 한 번만 나온다', () => {
   for (const extra of [{}, { focus: 'files' }, { focus: 'diff' }]) {
     const all = screen(extra, 80, 80).join('\n');
-    assert.equal(all.match(/이 도움말 열기·닫기/g)?.length, 1, JSON.stringify(extra));
+    assert.equal(all.match(/키 목록 열기·닫기/g)?.length, 1, JSON.stringify(extra));
     assert.ok(all.indexOf('어디서나') < all.indexOf('다른 화면'));
-    assert.doesNotMatch(all, /세션 표 +.*\? 도움말/, '다른 화면 줄에 공통 키를 되풀이하지 않는다');
+    assert.doesNotMatch(all, /세션 표 +.*\? 키 목록/, '다른 화면 줄에 공통 키를 되풀이하지 않는다');
   }
 });
 
 test('keysLine: common 은 어디서나 키, 없는 화면 이름은 공통 키로 대신하지 않고 오류', () => {
   assert.equal(keysLine('common'), COMMON.keys.map((e) => `${e[0].split(' ')[0]} ${e[2]}`).join(' · '));
-  assert.equal(keysLine('common'), '? 도움말 · q 나가기');
+  assert.equal(keysLine('common'), '? 키 목록 · q 끝');
   assert.throws(() => keysLine('nope'), TypeError);
-  assert.doesNotMatch(keysLine('diff'), /도움말/);
+  assert.doesNotMatch(keysLine('diff'), /키 목록/);
 });
 
-test('aitop --help 의 키 안내는 같은 표에서 만든다', () => {
-  const out = execFileSync(process.execPath, [BIN, '--help'], { encoding: 'utf8' });
+test('aitop --help all 의 키 안내는 같은 표에서 만든다', () => {
+  const out = execFileSync(process.execPath, [BIN, '--help', 'all'], { encoding: 'utf8' });
   for (const l of keysText().split('\n')) assert.ok(out.includes(l), l);
   for (const k of VIEWS.table.keys) assert.ok(keysText().split('\n')[0].includes(k[2]), k[2]);
   assert.match(out, /키: .*s 정렬 · g 묶기 · c 비용 기준/);

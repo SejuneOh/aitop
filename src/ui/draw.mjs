@@ -44,7 +44,8 @@ export const SPIN = '⠋⠙⠹⠸⠼⠴⠦⠧⠇⠏';
 export function glyph(s, frame) {
   const k = s.phase?.kind;
   const G = glyphs();
-  if (s.status === 'waiting') return { t: frame % 8 < 5 ? G.waiting : G.waitingBlink, fg: PALETTE.waiting, bold: true };
+  // 응답 대기는 깜빡이지 않는다: 움직이는 기호는 작업 중 스피너 하나만 둔다 (#376).
+  if (s.status === 'waiting') return { t: G.waiting, fg: PALETTE.waiting, bold: true };
   if (k === 'ended') return { t: G.ended, fg: PALETTE.ended };
   if (k === 'done') return { t: G.done, fg: PALETTE.info };
   if (k === 'unseen') return { t: G.unseen, fg: PALETTE.busy, bold: true };
@@ -54,9 +55,8 @@ export function glyph(s, frame) {
   return { t: SPIN[frame % SPIN.length], fg: PHASE_COLOR[k] ?? PALETTE.busy, bold: true };
 }
 
-// glyph 가 frame 에 따라 모양을 바꾸는지 (응답 대기 깜빡임, 작업 중 스피너).
-// SAFE 세트처럼 응답 대기 기호가 깜빡이지 않으면 응답 대기만으로는 다시 그리지 않는다.
-export const glyphMoves = (s) => (s.status === 'waiting' ? glyphs().waiting !== glyphs().waitingBlink : !['ended', 'done', 'unseen', 'idle', 'stopped'].includes(s.phase?.kind));
+// glyph 가 frame 에 따라 모양을 바꾸는지 (작업 중 스피너만). 응답 대기만으로는 다시 그리지 않는다.
+export const glyphMoves = (s) => s.status !== 'waiting' && !['ended', 'done', 'unseen', 'idle', 'stopped'].includes(s.phase?.kind);
 
 // 막대는 같은 높이의 얇은 블록(▃)으로 그리고 채운 칸과 빈칸은 색으로 나눈다. 칸 높이가 모두 같아 끝이 튀어나오지 않는다.
 // 색이 없으면 █ 와 ░ 로 모양을 가른다. 기호는 glyphs().bar 에 있다.
@@ -76,12 +76,11 @@ export function gauge(used, total, cells) {
   // 0% 로 보이면 칸도 채우지 않는다.
   const full = cells && pct > 0 ? filledCells(r, cells) : 0;
   const color = r >= 0.85 ? PALETTE.alert : r >= 0.6 ? PALETTE.text : PALETTE.busy;
-  // 색이 없어도 보이게 60% 이상은 ~, 85% 이상은 ! 를 붙인다.
-  const mark = r >= 0.85 ? '!' : r >= 0.6 ? '~' : '';
+  // 단계 기호는 붙이지 않는다: ! 는 멈춤, ~ 는 예상 값의 뜻이다 (#376). 단계는 늘 옆의 숫자, 색, 막대 길이로 읽힌다.
   return [
     { t: BAR.fill.repeat(full), fg: color },
     { t: BAR.empty.repeat(cells - full), fg: PALETTE.faint },
-    { t: pad(`${mark}${pct}%`, 5, 'right'), fg: r >= 0.85 ? PALETTE.alert : PALETTE.muted },
+    { t: pad(`${pct}%`, 5, 'right'), fg: r >= 0.85 ? PALETTE.alert : PALETTE.muted },
   ];
 }
 
