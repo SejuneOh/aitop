@@ -703,8 +703,9 @@ See where each refresh spends its time when the screen feels slow.
 > `AITOP_PROF=/tmp/aitop-prof.jsonl aitop`
 
 - Live screen only. Appends one JSON line per refresh to that file.
-- On exit (`q`), prints p50 and p95 per source and the event loop delay p95 and max to stderr in one line.
-- If the loop delay is over the limit (p95 100 ms or max 300 ms), that line ends with `over the limit`.
+- On exit (`q`), prints p50 and p95 per source, the p95 and max time one refresh blocked the loop, and the loop delay max to stderr in one line.
+- Blocking before the first full read finishes (startup) is shown apart as `startup max` and is not judged.
+- After that, if the refresh block time p95 is over 100 ms or the loop delay max is over 300 ms, the line ends with `over the limit`.
 - Off by default: no file is created, and the screen is the same when it is on.
 - Silently ignored with `--once`, `--json`, `--line`, `--report` and piped output.
 
@@ -713,11 +714,14 @@ See where each refresh spends its time when the screen feels slow.
 
 - Time, bytes read and remaining read budget per source (claude, cowork, codex, gemini, agy, agy app, 7 day ledger, process list).
 - Bytes read by agy are shown in one `agy` entry for both the CLI and the app. Only the time is split out as `agyApp`.
-- Draw time and event loop delay p50, p95 and max (delays under 10 ms are not visible).
+- Draw time and block time per refresh (`syncMs`: from collecting to drawing).
+- Loop delay is how late a 10 ms timer wakes (delays under 10 ms are not visible). The whole run `monitorEventLoopDelay` p50, p95 and max are also in the summary line.
+- Process checks made inside a source (`isSessionAlive` and the like) count toward that source. Cache writes (`flushCache` and the like) count toward no source, only toward the block time.
 - No session names, paths or log contents. Numbers only.
 - A leading `~` is expanded to your home folder. Relative paths are from the folder you run aitop in.
 - It does not create folders. If the folder is missing or not writable, it says so in one line and only profiling is turned off.
-- The file is 0600 and each run appends to it.
+- A new file is created as 0600. An existing file keeps its permissions and each run appends to it.
+- If the path is not a regular file (a FIFO, for example), it is not opened: it says so in one line and only profiling is turned off.
 - On WSL, keep the file on the Linux side, not under `/mnt/c`, so writing it does not skew the numbers.
 
 </details>

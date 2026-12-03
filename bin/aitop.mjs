@@ -413,6 +413,7 @@ let lastMore = false;
 
 // AITOP_PROF (#372): 갱신 한 번의 시간을 잰다. 주기 갱신은 그리기까지 끝난 tick() 끝에서, 키가 부른 갱신은 바로 한 줄 쓴다.
 const profRun = { start: 0, refreshMs: 0, shown: false, data: null };
+// syncMs: 이 갱신이 루프를 막은 시간. 주기 갱신은 그리기까지 넣고, 키 갱신은 refresh 까지 (그리기는 다음 줄로 간다).
 function refresh(o = {}) {
   if (!prof.on) return refreshNow(o);
   profRun.start = performance.now();
@@ -423,10 +424,10 @@ function refresh(o = {}) {
   if (!o.throttle) writeProf('key');
   return shown;
 }
-function writeProf(cause) {
+function writeProf(cause, syncMs = profRun.refreshMs) {
   if (!prof.on) return;
   const d = profRun.data;
-  recordTick({ start: profRun.start, cause, ready: loading.ready, more: d?.more, shown: profRun.shown, sessions: d?.sessions.length ?? 0, refreshMs: profRun.refreshMs, collectMs: d?.prof?.ms ?? 0, budgets: d?.prof?.budgets });
+  recordTick({ start: profRun.start, cause, ready: loading.ready, more: d?.more, shown: profRun.shown, sessions: d?.sessions.length ?? 0, syncMs, refreshMs: profRun.refreshMs, collectMs: d?.prof?.ms ?? 0, budgets: d?.prof?.budgets });
 }
 
 // 키 줄 왼쪽에 잠깐 보이는 알림 (y 복사 결과, 알림 켜기 힌트). ms 가 지나면 지운다.
@@ -570,7 +571,7 @@ if (process.env.AITOP_PROF) {
   const path = profPath(process.env.AITOP_PROF);
   const meta = { version: VERSION, node: process.versions.node, platform: process.platform, wsl: process.platform === 'linux' && isWsl(), tickBytes: TICK_BUDGET, tickMs: TICK_MS };
   const res = startProf(path, meta);
-  if (!res.ok) process.stderr.write(`aitop: ${t('cli.profOff', { path: stripControl(path), code: res.error })}\n`);
+  if (!res.ok) process.stderr.write(`aitop: ${res.error === 'ENOTFILE' ? t('cli.profNotFile', { path: stripControl(path) }) : t('cli.profOff', { path: stripControl(path), code: res.error })}\n`);
 }
 
 enterScreen();
@@ -678,7 +679,7 @@ function tick() {
   }
   if (shown) draw();
   // 측정 기록은 갱신·그리기가 끝난 뒤에 써서, 쓰는 시간이 잰 값에 섞이지 않게 한다.
-  writeProf('tick');
+  if (prof.on) writeProf('tick', performance.now() - profRun.start);
   setTimeout(tick, more ? CATCH_UP_MS : 1000);
 }
 

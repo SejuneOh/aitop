@@ -111,8 +111,8 @@ const HELP_KO = `{logo} aitop - 터미널에서 Claude Code · Codex · Antigrav
 
   AITOP_ICONS=plain  창 제목의 Nerd Font 아이콘과 WezTerm 탭 값을 끈다 (ascii 면 로고도 ASCII)
   AITOP_AMBIGUOUS=wide  ·, →, ─, ● 같은 폭이 모호한 기호를 2칸으로 그리는 터미널(동아시아 폭 설정)용. 표·상자 기호를 1칸 기호로 바꿔 줄이 밀리지 않게 한다 (설정 파일 ambiguous)
-  AITOP_PROF=<파일>  실시간 화면의 갱신마다 수집원별 시간·읽은 바이트·이벤트 루프 지연을 JSON 한 줄씩 그 파일에 덧붙인다.
-                   끝낼 때 요약 한 줄을 stderr 로. 성능 확인용 (실시간 화면에서만, --once·--json·--line·--report 에서는 무시)
+  AITOP_PROF=<파일>  실시간 화면의 갱신마다 수집원별 시간·읽은 바이트·갱신 동기 시간을 JSON 한 줄씩 그 파일에 덧붙인다.
+                   끝낼 때 요약 한 줄(갱신 동기 시간 p95, 루프 지연 max, 시작 구간은 따로)을 stderr 로. 성능 확인용 (실시간 화면에서만, --once·--json·--line·--report 에서는 무시)
 
   설정 파일: {configPath}
     예) { "theme": "light", "icons": "plain", "bell": true, "notify": true, "onWaiting": "say 대기", "budgetDay": 50, "ambiguous": "wide", "hideIdleTools": false }
@@ -187,8 +187,8 @@ const HELP_EN = `{logo} aitop - watch Claude Code, Codex, Antigravity and Gemini
 
   AITOP_ICONS=plain  turn off the Nerd Font icon in the window title and the WezTerm tab values (ascii also makes the logo ASCII)
   AITOP_AMBIGUOUS=wide  for terminals that draw ambiguous width symbols like ·, →, ─, ● as 2 columns (East Asian width). Uses 1 column symbols so lines stay aligned (config ambiguous)
-  AITOP_PROF=<file>  append one JSON line per refresh to that file: time per source, bytes read and event loop delay.
-                   Prints a one line summary to stderr on exit. For performance checks (live screen only, ignored with --once, --json, --line, --report)
+  AITOP_PROF=<file>  append one JSON line per refresh to that file: time per source, bytes read and how long the refresh blocked.
+                   Prints a one line summary to stderr on exit (refresh block time p95, loop delay max, startup kept apart). For performance checks (live screen only, ignored with --once, --json, --line, --report)
 
   Config file: {configPath}
     e.g. { "theme": "light", "icons": "plain", "bell": true, "notify": true, "onWaiting": "say waiting", "budgetDay": 50, "ambiguous": "wide", "hideIdleTools": false, "lang": "en" }
@@ -306,8 +306,9 @@ export const STRINGS = {
     'cli.unhandled': '처리되지 않은 오류로 끝냅니다 ({why})',
     'cli.logOff': '디버그 로그를 열 수 없어 끕니다 ({path})',
     'cli.profOff': 'AITOP_PROF 파일을 열 수 없어 측정을 끕니다 ({path}: {code})',
-    'cli.profSummary': '측정 {ticks}틱 {dur} · {parts} · 루프 지연 p95 {p95} max {max} ms ({path})',
-    'cli.profOver': '기준 초과 (루프 지연 p95 {p95}ms 또는 max {max}ms)',
+    'cli.profNotFile': 'AITOP_PROF 경로가 보통 파일이 아니라 측정을 끕니다 ({path})',
+    'cli.profSummary': '측정 {ticks}틱 {dur} · {parts} · 갱신 동기 p95 {p95} max {max} · 루프 지연 max {lag} · 시작 구간 max {startup} ms ({path})',
+    'cli.profOver': '기준 초과 (갱신 동기 p95 {p95}ms 또는 루프 지연 max {max}ms)',
     'cli.profStopped': '기록 중단: {code}',
     'prof.agyApp': 'agy앱',
     'prof.usage': '장부',
@@ -929,8 +930,9 @@ export const STRINGS = {
     'cli.unhandled': 'stopping on an unhandled error ({why})',
     'cli.logOff': 'cannot open the debug log, turning it off ({path})',
     'cli.profOff': 'cannot open the AITOP_PROF file, profiling is off ({path}: {code})',
-    'cli.profSummary': 'profile {ticks} ticks {dur} · {parts} · loop delay p95 {p95} max {max} ms ({path})',
-    'cli.profOver': 'over the limit (loop delay p95 {p95}ms or max {max}ms)',
+    'cli.profNotFile': 'the AITOP_PROF path is not a regular file, profiling is off ({path})',
+    'cli.profSummary': 'profile {ticks} ticks {dur} · {parts} · refresh block p95 {p95} max {max} · loop delay max {lag} · startup max {startup} ms ({path})',
+    'cli.profOver': 'over the limit (refresh block p95 {p95}ms or loop delay max {max}ms)',
     'cli.profStopped': 'recording stopped: {code}',
     'prof.agyApp': 'agy app',
     'prof.usage': 'usage',

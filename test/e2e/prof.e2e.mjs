@@ -43,14 +43,16 @@ test('AITOP_PROF: 실시간 화면에서 틱마다 한 줄, q 로 끝내면 요�
     assert.ok(ticks.length >= 2, `틱 줄 ${ticks.length}개`);
     for (const l of ticks) {
       assert.ok(typeof l.src.claude.ms === 'number' && l.src.claude.ms >= 0);
-      assert.ok(l.eld === null || typeof l.eld === 'object');
+      assert.ok(l.syncMs >= l.refreshMs, '주기 갱신의 동기 시간은 refresh 에 그리기까지 더한 것');
     }
     // 고정 세션의 기록을 읽은 바이트가 보인다. 세션 이름·경로는 쓰지 않는다.
     assert.ok(ticks.some((l) => l.src.claude.bytes > 0));
     assert.doesNotMatch(readFileSync(path, 'utf8'), /e2e 세션|\/work\/demo/);
     // 요약은 대체 화면에서 나온 뒤에 쓴다.
     const after = out.slice(out.lastIndexOf('\x1b[?1049l'));
-    assert.match(after, /aitop: 측정 \d+틱 .*루프 지연 p95 [\d.]+ max [\d.]+ ms/);
+    assert.match(after, /aitop: 측정 \d+틱 .*갱신 동기 p95 [\d.]+ max [\d.]+ · 루프 지연 max [\d.]+ · 시작 구간 max [\d.]+ ms/);
+    const sum = lines.at(-1);
+    assert.ok(sum.sync && sum.lag && sum.startup && typeof sum.over === 'boolean');
   } finally {
     rmSync(dir, { recursive: true, force: true });
     rmSync(join(fx.home, '..'), { recursive: true, force: true });
