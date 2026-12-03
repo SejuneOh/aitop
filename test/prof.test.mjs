@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { chmodSync, existsSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
-import { dirname, join } from 'node:path';
+import { dirname, join, resolve } from 'node:path';
 import { tmpdir } from 'node:os';
 import { fileURLToPath } from 'node:url';
 import { makeClaudeHome, assistant, user, usage } from './fixture.mjs';
@@ -150,10 +150,10 @@ test('eldMs: 감시 간격을 빼고 0 아래는 0', () => {
 });
 
 test('profPath: 앞의 ~ 는 홈 폴더로, 상대 경로는 실행 폴더 기준', () => {
-  assert.equal(profPath('~/p.jsonl', '/home/u', '/w'), '/home/u/p.jsonl');
-  assert.equal(profPath('~', '/home/u', '/w'), '/home/u');
-  assert.equal(profPath('p.jsonl', '/home/u', '/w'), '/w/p.jsonl');
-  assert.equal(profPath('/tmp/~x', '/home/u', '/w'), '/tmp/~x');
+  assert.equal(profPath('~/p.jsonl', '/home/u', '/w'), resolve('/home/u/p.jsonl'));
+  assert.equal(profPath('~', '/home/u', '/w'), resolve('/home/u'));
+  assert.equal(profPath('p.jsonl', '/home/u', '/w'), resolve('/w', 'p.jsonl'));
+  assert.equal(profPath('/tmp/~x', '/home/u', '/w'), resolve('/tmp/~x'));
 });
 
 test('startProf: 폴더가 없으면 열지 않고 오류 코드를 돌려준다', () => {
