@@ -1,7 +1,7 @@
 // Claude 남은 사용 한도 (#332): --statusline 입력 검증·저장, 기본 줄, 사용자 명령 넘기기, 헤더·--json·--line·--doctor·도움말 표시.
 import { test, after, afterEach } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync, existsSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync, existsSync } from 'node:fs';
 import { homedir, tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { PassThrough, Writable } from 'node:stream';
@@ -422,37 +422,39 @@ test('limitsFileFor: 기본 ~/.claude·경로 없음·다른 꼴은 예전 이�
   assert.equal(win('D:\\cfg\\work\\projects\\x\\s.jsonl'), win('d:/CFG/work/projects/x/s.jsonl'));
 });
 
-test('--statusline: 계정 A·B 를 번갈아 주면 파일이 둘이고 값이 섞이지 않는다. 파일에 경로·세션 id 가 없다', async () => {
-  const cacheDir = dirname(LIMITS_FILE);
+test('--statusline: 계정 A·B 를 번갈아 주면 파일이 둘이고 값이 섞이지 않는다. 파일에 경로·세션 id 가 없다', async (t) => {
+  // 다른 시험과 캐시 폴더를 나눠 쓰지 않도록 이 시험만의 폴더에 저장한다 (기본 이름 자리만 바꾸고 계정별 이름 규칙은 그대로).
+  const dir = mkdtempSync(join(root, 'accounts-'));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const base = join(dir, 'claude-limits.json');
+  const fileOf = (input) => limitsFileFor(input, { file: base });
   const A = '/home/someone/.claude-a';
   const B = '/home/someone/.claude-b';
-  try {
-    for (const [i, [dir, five]] of [[A, 10], [B, 70], [A, 11], [B, 71]].entries()) {
-      const stdin = new PassThrough();
-      const p = statusline([], { stdin, stdout: sink(), stderr: sink(), now: () => NOW + i * 1000 });
-      stdin.end(JSON.stringify(inputOf(dir, five)));
-      assert.equal(await p, 0);
-    }
-    const fa = limitsFileFor(inputOf(A, 0));
-    const fb = limitsFileFor(inputOf(B, 0));
-    assert.deepEqual(limitsFiles().sort(), [fa, fb].sort());
-    assert.equal(loadLimits({ file: fa }).fiveHour.pct, 11);
-    assert.equal(loadLimits({ file: fb }).fiveHour.pct, 71);
-    assert.deepEqual(loadLimits({ file: fa }).samples.fiveHour.points.map((x) => x[1]), [10, 11]);
-    assert.deepEqual(loadLimits({ file: fb }).samples.fiveHour.points.map((x) => x[1]), [70, 71]);
-    // 인자 없이 읽으면 가장 최근(B) 값.
-    assert.equal(loadLimits().fiveHour.pct, 71);
-    const c = limitsCheck({ now: NOW + 5000 });
-    assert.equal(c.accounts, 2);
-    assert.equal(c.file, fb);
-    assert.equal(c.fiveHour, 71);
-    for (const f of [fa, fb]) {
-      const raw = readFileSync(f, 'utf8');
-      for (const s of ['secret', 'someone', 'claude-a', 'claude-b', 'projects', 'session', 'jsonl', 'Opus', '314']) assert.equal(raw.includes(s), false, `${s} 는 저장하지 않는다`);
-    }
-  } finally {
-    for (const f of limitsFiles()) rmSync(f, { force: true });
-    assert.deepEqual(readdirSync(cacheDir).filter((n) => n.startsWith('claude-limits')), []);
+  for (const [i, [cfg, five]] of [[A, 10], [B, 70], [A, 11], [B, 71]].entries()) {
+    const input = inputOf(cfg, five);
+    const stdin = new PassThrough();
+    const p = statusline([], { stdin, stdout: sink(), stderr: sink(), file: fileOf(input), now: () => NOW + i * 1000 });
+    stdin.end(JSON.stringify(input));
+    assert.equal(await p, 0);
+  }
+  const fa = fileOf(inputOf(A, 0));
+  const fb = fileOf(inputOf(B, 0));
+  assert.notEqual(fa, fb);
+  assert.ok([fa, fb].every((f) => /claude-limits-[0-9a-f]{12}\.json$/.test(f)));
+  assert.deepEqual(limitsFiles(dir).sort(), [fa, fb].sort());
+  assert.equal(loadLimits({ file: fa }).fiveHour.pct, 11);
+  assert.equal(loadLimits({ file: fb }).fiveHour.pct, 71);
+  assert.deepEqual(loadLimits({ file: fa }).samples.fiveHour.points.map((x) => x[1]), [10, 11]);
+  assert.deepEqual(loadLimits({ file: fb }).samples.fiveHour.points.map((x) => x[1]), [70, 71]);
+  // 파일을 정하지 않고 폴더로 읽으면 가장 최근(B) 값.
+  assert.equal(loadLimits({ dir, now: NOW + 5000 }).fiveHour.pct, 71);
+  const c = limitsCheck({ dir, now: NOW + 5000 });
+  assert.equal(c.accounts, 2);
+  assert.equal(c.file, fb);
+  assert.equal(c.fiveHour, 71);
+  for (const f of [fa, fb]) {
+    const raw = readFileSync(f, 'utf8');
+    for (const s of ['secret', 'someone', 'claude-a', 'claude-b', 'projects', 'session', 'jsonl', 'Opus', '314']) assert.equal(raw.includes(s), false, `${s} 는 저장하지 않는다`);
   }
 });
 
