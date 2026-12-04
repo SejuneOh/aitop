@@ -56,7 +56,9 @@ test('목록에서 ←/→ 로 탭을 바꾸고, 바꾼 탭의 첫 파일을 고
   press(KEY.left, KEY.left, KEY.left);
   assert.equal(view.tab, 'now');
   press(KEY.enter, KEY.left);
-  assert.equal(view.focus, 'files', 'diff 에서 ← 는 목록으로');
+  assert.equal(view.focus, 'diff', 'diff 에서 ← 는 아무 일 없다 (#378)');
+  press(KEY.esc);
+  assert.equal(view.focus, 'files', '뒤로는 Esc');
 });
 
 test('이번 지시에 고친 파일이 없으면 한 줄로 접고, 목록에 들어가면 안내와 다른 지시로 가는 길이 보인다', () => {
