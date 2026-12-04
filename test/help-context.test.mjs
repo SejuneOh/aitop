@@ -28,7 +28,7 @@ test('지금 화면의 키가 맨 앞에 온다 (표 · 파일 목록 · diff). 
   const diff = screen({ focus: 'diff' }, 80, 40).join('\n');
   assert.ok(diff.indexOf('한 줄씩 스크롤') < diff.indexOf('다른 화면'), 'diff 키 → 다른 화면');
   assert.match(diff, /세션 표 +\/ 검색 · ↑↓\/jk 선택/, '다른 화면은 한 줄씩');
-  // ← · f · Tab 뒤로는 0.45 동안 동작만 남기고(전환 알림) 도움말에는 새 규칙만 적는다 (#374).
+  // 본문의 뒤로는 Esc·h 만이다. ← · f · Tab 은 아무 일도 하지 않는다 (#378).
   assert.match(diff, /Esc h +파일 목록으로/, 'diff 의 뒤로는 Esc h');
   assert.doesNotMatch(keysLine('diff'), /←/);
   assert.equal(helpContext({ focus: 'detail' }), 'detail');
@@ -36,7 +36,8 @@ test('지금 화면의 키가 맨 앞에 온다 (표 · 파일 목록 · diff). 
 });
 
 test('검색어가 걸린 표: 표 키가 먼저, 그다음 검색어 키 (Esc 지우기, / 새 검색)', () => {
-  const all = screen({ filter: 'abc' }, 80, 60).join('\n');
+  // 표 키가 늘어(#378 Tab) 80x60 에서는 입력 중 키가 스크롤 아래로 내려가 더 긴 화면으로 본다.
+  const all = screen({ filter: 'abc' }, 80, 64).join('\n');
   const at = (t) => all.indexOf(t);
   assert.ok(at('세션 표  (지금 화면)') < at('검색어가 걸린 표') && at('검색어가 걸린 표') > 0);
   assert.ok(at('세션 표  (지금 화면)') < at('검색어 지우기 (표 전체로)'));

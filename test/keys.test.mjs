@@ -66,7 +66,7 @@ test('f → ↓ → Enter → Esc → Esc 로 파일 목록과 diff 를 거쳐 �
 
 test('고친 파일이 없는 세션에서는 f 가 아무 일도 하지 않는다', () => {
   const { view, press } = setup({ selectedId: 's2' });
-  press('f', KEY.tab);
+  press('f');
   assert.equal(view.focus, null);
 });
 

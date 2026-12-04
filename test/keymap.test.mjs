@@ -58,7 +58,7 @@ const MAP = [
   ['table', 'h', { focus: null, filter: '' }, []],
   ['table', '←', { focus: null, filter: 'q' }, []],
   ['table', '→', { focus: null, filter: 'q' }, []],
-  ['table', 'Tab', { focus: 'files', filePath: '/w/a' }, ['notice foot.tabHint']],
+  ['table', 'Tab', { focus: 'detail', section: 'files' }, []],
   ['table', 'Home', { focus: null }, ['move -Infinity']],
   ['table', 'End', { focus: null }, ['move Infinity']],
   ['table', 'PgUp', { focus: null }, ['move -5']],
@@ -111,14 +111,14 @@ const MAP = [
   ['artifacts', 'space', { focus: 'artifacts', artifactId: 'x3' }, []],
   ['artifacts', '↑', { focus: 'artifacts', artifactId: 'x1' }, []],
   ['artifacts', '↓', { focus: 'artifacts', artifactId: 'x2' }, []],
-  // diff (깊이 3). 한 쪽은 diffPage(7). ← · Tab 은 0.45 동안 뒤로 + 전환 알림.
+  // diff (깊이 3). 한 쪽은 diffPage(7). ← · Tab 은 아무 일 없다 (#378).
   ['diff', 'Enter', { focus: 'diff', diffScroll: 3 }, []],
   ['diff', 'l', { focus: 'diff', diffScroll: 3 }, []],
   ['diff', 'Esc', { focus: 'files', filePath: '/w/b' }, []],
   ['diff', 'h', { focus: 'files', filePath: '/w/b' }, []],
-  ['diff', '←', { focus: 'files' }, ['notice foot.backHint']],
+  ['diff', '←', { focus: 'diff', diffScroll: 3 }, []],
   ['diff', '→', { focus: 'diff', diffScroll: 3 }, []],
-  ['diff', 'Tab', { focus: 'files' }, ['notice foot.backHint']],
+  ['diff', 'Tab', { focus: 'diff', diffScroll: 3 }, []],
   ['diff', 'Home', { focus: 'diff', diffScroll: 0 }, []],
   ['diff', 'End', { focus: 'diff', diffScroll: Infinity }, []],
   ['diff', 'PgUp', { focus: 'diff', diffScroll: 0 }, []],
@@ -131,7 +131,7 @@ const MAP = [
   ['artifact', 'l', { focus: 'artifact', artScroll: 3 }, []],
   ['artifact', 'Esc', { focus: 'artifacts', artDoc: null }, []],
   ['artifact', 'h', { focus: 'artifacts', artDoc: null }, []],
-  ['artifact', '←', { focus: 'artifacts', artDoc: null }, ['notice foot.backHint']],
+  ['artifact', '←', { focus: 'artifact', artScroll: 3 }, []],
   ['artifact', '→', { focus: 'artifact', artScroll: 3 }, []],
   ['artifact', 'Tab', { focus: 'artifact', artScroll: 3 }, []],
   ['artifact', 'Home', { focus: 'artifact', artScroll: 0 }, []],
@@ -196,7 +196,6 @@ test('Enter 로 표 → 상세 → 목록 → 본문, Esc 로 한 단계씩 표�
 test('본문(깊이 3)은 표 설정 키를 받지 않는다: c e y d s g p n / 는 view 도 act 도 건드리지 않는다', () => {
   for (const start of ['diff', 'artifact']) {
     for (const key of ['c', 'e', 'y', 'd', 's', 'g', 'p', 'n', '/', 'f', 'v', 'a']) {
-      if (start === 'diff' && key === 'f') continue; // 0.45 동안 f 는 diff 에서 뒤로 (전환 묶음)
       const { view, calls, press } = setup(START[start]);
       const before = JSON.stringify(view);
       press(key);
@@ -278,28 +277,58 @@ test('원본을 보는 사이 그 아티팩트가 목록에서 빠지면 돌아�
   assert.equal(view.focus, 'artifact', '고친 id 로 Enter 가 된다');
 });
 
-test('전환 (0.46 에서 뺀다): diff·원본의 ←, diff 의 f·Tab, 표의 Tab 은 옛 동작을 하고 알림을 한 번 띄운다', () => {
-  for (const [start, key, focus, hint] of [
-    ['diff', KEY.left, 'files', 'foot.backHint'],
-    ['diff', 'f', 'files', 'foot.backHint'],
-    ['diff', KEY.tab, 'files', 'foot.backHint'],
-    ['artifact', KEY.left, 'artifacts', 'foot.backHint'],
-    ['table', KEY.tab, 'files', 'foot.tabHint'],
+test('옛 키 (#378): diff·원본의 ←, diff 의 f·Tab 은 아무 일도 하지 않고 알림도 없다', () => {
+  for (const [start, key] of [
+    ['diff', KEY.left],
+    ['diff', 'f'],
+    ['diff', KEY.tab],
+    ['artifact', KEY.left],
+    ['artifact', 'f'],
+    ['artifact', KEY.tab],
   ]) {
     const { view, calls, press } = setup(START[start]);
+    const before = JSON.stringify(view);
     press(key);
-    assert.equal(view.focus, focus, `${start} ${JSON.stringify(key)}`);
-    assert.deepEqual(calls, [`notice ${hint}`], `${start} ${JSON.stringify(key)}`);
+    assert.equal(JSON.stringify(view), before, `${start} ${JSON.stringify(key)}`);
+    assert.deepEqual(calls, [], `${start} ${JSON.stringify(key)} act`);
   }
-  // 고친 파일이 없는 세션에서 표의 Tab 은 아무 일도 하지 않고 알림도 없다.
-  const empty = setup({ selectedId: 's2' });
-  empty.press(KEY.tab);
-  assert.deepEqual([empty.view.focus, empty.calls], [null, []]);
+});
+
+test('표 Tab 은 칸 이동 (#378): 패널이 보이면 상세로, 접혔거나 최소 배치면 아무 일 없다', () => {
+  // 보통 배치: Enter 와 같은 상태로 상세에 들어간다.
+  const normal = setup();
+  normal.press(KEY.tab);
+  const byEnter = setup();
+  byEnter.press(KEY.enter);
+  assert.deepEqual([normal.view.focus, normal.view.section, normal.view.detailPeek ?? false], ['detail', 'files', false]);
+  assert.deepEqual([normal.view.focus, normal.view.section], [byEnter.view.focus, byEnter.view.section]);
+  assert.deepEqual(normal.calls, []);
+  // 상세에서 Tab 은 구획 바꾸기, Esc 로 표로.
+  normal.press(KEY.tab);
+  assert.deepEqual([normal.view.focus, normal.view.section], ['detail', 'artifacts']);
+  normal.press(KEY.esc);
+  assert.equal(normal.view.focus, null);
+  // 좁음에서 d 로 연 패널이면 들어간다.
+  const opened = setup({ cols: 80, rows: 24, detailBy: { narrow: true, normal: null } });
+  opened.press(KEY.tab);
+  assert.equal(opened.view.focus, 'detail');
+  // 좁음 접힘: 패널을 새로 열지 않는다.
+  const folded = setup({ cols: 80, rows: 24 });
+  folded.press(KEY.tab);
+  assert.deepEqual([folded.view.focus, folded.view.detailPeek ?? false, viewDetailOpen(folded.view), folded.calls], [null, false, false, []]);
+  // 최소 배치: 알림도 없다.
+  const min = setup({ cols: 50, rows: 24 });
+  min.press(KEY.tab);
+  assert.deepEqual([min.view.focus, min.calls], [null, []]);
+  // 고른 세션이 없으면 아무 일 없다.
+  const none = setup({ selectedId: null });
+  none.press(KEY.tab);
+  assert.deepEqual([none.view.focus, none.calls], [null, []]);
 });
 
 test('도움말: 새 규칙만 적는다 (← 없음), 상세 깊이는 상세 패널 화면', () => {
   for (const name of ['diff', 'artifact', 'files', 'artifacts']) assert.doesNotMatch(keysLine(name), /←(?!→)/, name);
-  assert.match(keysLine('table'), /Enter 상세로/);
+  assert.match(keysLine('table'), /Enter 상세로 · Tab 상세/);
   assert.match(keysLine('table'), /Esc 검색어 지우기/);
   assert.match(keysLine('detail'), /Enter 목록으로 · Tab 구획/);
   assert.equal(helpContext({ focus: 'detail' }), 'detail');
