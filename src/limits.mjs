@@ -77,15 +77,24 @@ function storedWindow(w, max) {
   return { pct: w.pct, resetsAt: w.resetsAt };
 }
 
-// 파일에서 읽은 표본 목록을 다시 검사한다. 맞지 않는 항목은 빼고, 상한을 넘으면 뒤쪽만 남긴다.
-function storedSamples(list, key) {
+// 파일에서 읽은 표본 목록을 다시 검사한다: [ms, pct] 꼴, pct 범위, 시각 오름차순, now + SKEW_MS 넘는 미래 시각을 걸러낸다.
+// 앞 항목보다 시각이 늦지 않은 항목은 뺀다. 상한을 넘으면 뒤쪽만 남긴다.
+function storedSamples(list, key, now) {
   if (!Array.isArray(list)) return [];
-  const out = list.filter((x) => Array.isArray(x) && x.length === 2 && Number.isFinite(x[0]) && x[0] > 0 && Number.isFinite(x[1]) && x[1] >= 0 && x[1] <= PCT_MAX[key]);
+  const out = [];
+  for (const x of list) {
+    if (!Array.isArray(x) || x.length !== 2) continue;
+    const [t, pct] = x;
+    if (typeof t !== 'number' || !Number.isFinite(t) || t < SEC_MIN * 1000 || t > now + SKEW_MS) continue;
+    if (typeof pct !== 'number' || !Number.isFinite(pct) || pct < 0 || pct > PCT_MAX[key]) continue;
+    if (out.length && t <= out.at(-1)[0]) continue;
+    out.push([t, pct]);
+  }
   return out.slice(-SAMPLE_MAX[key]);
 }
 
 // 파일 하나를 읽는다 (만료 검사 없음). 없거나 깨졌으면 null. 표본이 있으면 samples 에 담는다 (화면·--json 은 쓰지 않는다).
-function loadFile(file) {
+function loadFile(file, now = Date.now()) {
   let s;
   try {
     s = JSON.parse(readFileSync(file, 'utf8'));
@@ -100,7 +109,7 @@ function loadFile(file) {
   }
   const samples = {};
   for (const key of Object.keys(SAMPLE_MAX)) {
-    const list = out[key] && s.samples && typeof s.samples === 'object' ? storedSamples(s.samples[key], key) : [];
+    const list = out[key] && s.samples && typeof s.samples === 'object' ? storedSamples(s.samples[key], key, now) : [];
     if (list.length) samples[key] = list;
   }
   if (Object.keys(samples).length) out.samples = samples;
@@ -120,23 +129,26 @@ export function limitsFiles(dir = dirname(LIMITS_FILE)) {
 }
 
 // 저장값을 읽는다 (만료 검사 없음). file 을 주면 그 파일만, 안 주면 캐시 루트의 계정별 파일 중 at 이 가장 최근인 것.
+// 여러 파일 중에서 고를 때는 now + SKEW_MS 보다 미래 시각인 파일(시계가 뒤로 가기 전에 쓴 것)은 고르지 않는다.
 // 없거나 깨졌으면 null. --doctor 의 '마지막 갱신' 은 이 값의 at 이다.
-export function loadLimits({ file, dir } = {}) {
-  if (file) return loadFile(file);
-  return newestOf(limitsFiles(dir))?.rec ?? null;
+export function loadLimits({ file, dir, now = Date.now() } = {}) {
+  if (file) return loadFile(file, now);
+  return newestOf(limitsFiles(dir), now).best?.rec ?? null;
 }
 
-// 읽을 수 있는 파일 중 at 이 가장 최근인 것 { file, rec, count(읽을 수 있는 파일 수) }. 하나도 없으면 null.
-function newestOf(files) {
+// 고를 수 있는 파일 중 at 이 가장 최근인 것 best { file, rec } (없으면 null)와 읽을 수 있는 파일 수 count.
+// 먼 미래 시각 파일은 count 에는 세지만 best 로 고르지 않는다 (다른 계정의 유효한 값을 가리지 않게).
+function newestOf(files, now) {
   let best = null;
   let count = 0;
   for (const f of files) {
-    const rec = loadFile(f);
+    const rec = loadFile(f, now);
     if (!rec) continue;
     count++;
+    if (rec.at - now > SKEW_MS) continue;
     if (!best || rec.at > best.rec.at) best = { file: f, rec };
   }
-  return best && { ...best, count };
+  return { best, count };
 }
 
 // 상태줄 입력의 transcript_path(<설정 폴더>/projects/<폴더 이름>/<세션 id>.jsonl)에서 설정 폴더를 꺼낸다. 꼴이 다르면 null.
@@ -173,17 +185,28 @@ export function freshLimits(rec, now = Date.now()) {
   return Object.keys(out).length > 1 ? out : null;
 }
 
+// 이번 입력 limits 에 지난 파일의 5시간·7일 창 중 빠졌고 아직 초기화 전인 것을 채운다. 지출 한도는 채우지 않는다.
+function keepWindows(prev, limits, now) {
+  const out = {};
+  for (const [key] of KEYS) {
+    const w = limits[key] ?? (key in SAMPLE_MAX && prev?.[key] && prev[key].resetsAt > now ? prev[key] : null);
+    if (w) out[key] = w;
+  }
+  return out;
+}
+
 const sameWindows = (a, b) => KEYS.every(([k]) => (a?.[k]?.pct ?? null) === (b?.[k]?.pct ?? null) && (a?.[k]?.resetsAt ?? null) === (b?.[k]?.resetsAt ?? null));
 
 // 창마다 다음 표본 목록. 초기화 시각이 WINDOW_SHIFT_MS 넘게 바뀌었으면(새 창) 지난 표본을 버리고 새로 시작한다.
-// pct(0.1 단위)가 마지막 표본과 같으면 더하지 않는다. 이번 입력에 없는 창은 표본도 남기지 않는다.
+// pct(0.1 단위)가 마지막 표본과 같으면 더하지 않는다. now 보다 미래 시각 표본(시계가 뒤로 감)은 버린다.
+// limits 에 없는 창은 표본도 남기지 않는다 (saveLimits 가 이번 입력에 없는 창을 지난 값으로 채워 넘긴다).
 export function nextSamples(prev, limits, now) {
   const out = {};
   for (const key of Object.keys(SAMPLE_MAX)) {
     const cur = limits[key];
     if (!cur) continue;
     const old = prev?.[key];
-    let list = old && Math.abs(old.resetsAt - cur.resetsAt) <= WINDOW_SHIFT_MS ? (prev.samples?.[key] ?? []) : [];
+    let list = old && Math.abs(old.resetsAt - cur.resetsAt) <= WINDOW_SHIFT_MS ? (prev.samples?.[key] ?? []).filter((x) => x[0] <= now) : [];
     const pct = Math.round(cur.pct * 10) / 10;
     if (list.at(-1)?.[1] !== pct) list = [...list, [now, pct]];
     out[key] = list.slice(-SAMPLE_MAX[key]);
@@ -193,17 +216,22 @@ export function nextSamples(prev, limits, now) {
 
 // 원자적으로 저장한다: pid 별 임시 파일에 쓰고 rename (여러 Claude 세션의 상태줄이 함께 써도 섞이지 않고 마지막 쪽이 남는다).
 // 같은 계정의 상태줄 여럿이 읽고 고쳐 쓰는 사이에 표본 하나를 잃을 수 있다 (잠금은 두지 않는다).
-// 값이 지난번과 같고 REWRITE_MS 안이면 쓰지 않는다. 파일이 이보다 미래 시각이면(시계가 뒤로 감·더 늦은 쪽이 이미 씀) 쓰지 않는다. 쓴 경우 true.
+// 값이 지난번과 같고 REWRITE_MS 안이면 쓰지 않는다. 파일이 SKEW_MS 안쪽 미래 시각이면(다른 상태줄이 방금 씀) 쓰지 않고,
+// 그보다 먼 미래면(시계가 뒤로 감) 믿지 않고 덮어쓴다 (0.45 와 같다). 쓴 경우 true.
+// 이번 입력에 없는 5시간·7일 창은 초기화 시각이 아직 안 지났으면 지난 값과 표본을 그대로 둔다 (예측 재료를 지키려고).
+// 그 값은 화면에 보일 수 있지만 같은 창의 마지막 값이고, 초기화 시각이 지나면 freshLimits 가 숨긴다.
 // 파일 형식: { v: 2, at, fiveHour, sevenDay, spend, samples: { fiveHour: [[ms, pct], ...], sevenDay } }. 0.45 는 v·samples 를 모르고 넘긴다.
 export function saveLimits(limits, { file = LIMITS_FILE, now = Date.now() } = {}) {
   if (!limits) return false;
-  const prev = loadFile(file);
-  if (prev && prev.at > now) return false;
-  if (prev && sameWindows(prev, limits) && now - prev.at < REWRITE_MS) return false;
+  const prev = loadFile(file, now);
+  if (prev && prev.at > now) {
+    if (prev.at - now <= SKEW_MS) return false;
+  } else if (prev && sameWindows(prev, keepWindows(prev, limits, now)) && now - prev.at < REWRITE_MS) return false;
+  const rec = keepWindows(prev, limits, now);
   const tmp = `${file}.${process.pid}.tmp`;
   try {
     mkdirSync(dirname(file), { recursive: true, mode: 0o700 });
-    writeFileSync(tmp, JSON.stringify({ v: 2, at: now, ...limits, samples: nextSamples(prev, limits, now) }), { mode: 0o600 });
+    writeFileSync(tmp, JSON.stringify({ v: 2, at: now, ...rec, samples: nextSamples(prev, rec, now) }), { mode: 0o600 });
     renameSync(tmp, file);
     return true;
   } catch {
@@ -240,9 +268,9 @@ export function statusText(limits, now = Date.now()) {
 // --doctor 용 점검: 상태줄이 한 번이라도 저장했는지와 마지막 갱신 시각(ISO), 아직 유효한 값, 계정 파일 수.
 // file 을 안 주면 가장 최근 계정 파일을 본다. 파일을 읽기만 한다 (사용자 Claude Code 설정은 열지 않는다).
 export function limitsCheck({ file, dir, now = Date.now() } = {}) {
-  const best = newestOf(file ? [file] : limitsFiles(dir));
+  const { best, count } = newestOf(file ? [file] : limitsFiles(dir), now);
   const rec = best?.rec ?? null;
   const f = freshLimits(rec, now);
   const pct = (w) => (w ? w.pct : null);
-  return { connected: Boolean(rec), at: rec ? new Date(rec.at).toISOString() : null, file: best?.file ?? file ?? LIMITS_FILE, accounts: best?.count ?? 0, fiveHour: pct(f?.fiveHour), sevenDay: pct(f?.sevenDay) };
+  return { connected: Boolean(rec), at: rec ? new Date(rec.at).toISOString() : null, file: best?.file ?? file ?? LIMITS_FILE, accounts: count, fiveHour: pct(f?.fiveHour), sevenDay: pct(f?.sevenDay) };
 }

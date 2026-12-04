@@ -489,11 +489,79 @@ test('표본: 상한을 넘으면 오래된 것부터 버린다', () => {
   assert.equal(SAMPLE_MAX.sevenDay, 240);
 });
 
-test('저장 파일이 지금보다 미래 시각이면 쓰지 않는다', () => {
+test('저장 파일이 5초 안쪽 미래 시각이면 쓰지 않는다 (다른 상태줄이 방금 씀)', () => {
   const file = fileIn('future');
-  assert.equal(saveLimits({ fiveHour: { pct: 10, resetsAt: NOW + 3600_000 } }, { file, now: NOW + 60_000 }), true);
+  assert.equal(saveLimits({ fiveHour: { pct: 10, resetsAt: NOW + 3600_000 } }, { file, now: NOW + 3_000 }), true);
   assert.equal(saveLimits({ fiveHour: { pct: 20, resetsAt: NOW + 3600_000 } }, { file, now: NOW }), false);
-  assert.equal(loadLimits({ file }).fiveHour.pct, 10);
+  assert.equal(loadLimits({ file, now: NOW }).fiveHour.pct, 10);
+});
+
+test('시계가 뒤로 가서 파일이 1시간 미래 시각이면 덮어쓰고, 미래 표본은 버린다. 화면·--json 에 보인다', () => {
+  const file = fileIn('clockback');
+  const lim = (pct) => ({ fiveHour: { pct, resetsAt: NOW + 3 * 3600_000 }, sevenDay: { pct: 40, resetsAt: NOW + 86_400_000 } });
+  assert.equal(saveLimits(lim(10), { file, now: NOW - 60_000 }), true);
+  assert.equal(saveLimits(lim(11), { file, now: NOW + 3600_000 }), true);
+  // NTP 가 1시간 되돌린 뒤.
+  assert.equal(saveLimits(lim(12), { file, now: NOW }), true);
+  const rec = loadLimits({ file, now: NOW });
+  assert.equal(rec.at, NOW);
+  assert.deepEqual(rec.samples.fiveHour, [[NOW - 60_000, 10], [NOW, 12]], '미래 시각 표본(11)은 버렸다');
+  assert.deepEqual(rec.samples.sevenDay, [[NOW - 60_000, 40]]);
+  assert.equal(freshLimits(rec, NOW).fiveHour.pct, 12);
+  assert.equal(limitsJson(rec, NOW).fiveHour.usedPercent, 12);
+});
+
+test('여러 계정 중 하나가 먼 미래 시각이면 고르지 않고 다른 계정 값을 보인다', () => {
+  const dir = freshDir('futurepick');
+  const w = (name, at, pct) => writeFileSync(join(dir, name), JSON.stringify({ at, fiveHour: { pct, resetsAt: NOW + 3600_000 } }));
+  w('claude-limits.json', NOW - 2000, 33);
+  w('claude-limits-0123456789ab.json', NOW + 3600_000, 99);
+  assert.equal(loadLimits({ dir, now: NOW }).fiveHour.pct, 33);
+  const c = limitsCheck({ dir, now: NOW });
+  assert.deepEqual({ accounts: c.accounts, file: c.file, fiveHour: c.fiveHour }, { accounts: 2, file: join(dir, 'claude-limits.json'), fiveHour: 33 });
+  // 5초 안쪽 미래는 시계 어긋남으로 보고 고른다.
+  w('claude-limits-ba9876543210.json', NOW + 3000, 44);
+  assert.equal(loadLimits({ dir, now: NOW }).fiveHour.pct, 44);
+});
+
+test('이번 입력에 없는 창은 초기화 전이면 지난 값과 표본을 유지하고, 지났으면 버린다', () => {
+  const file = fileIn('keep');
+  const five = (pct) => ({ pct, resetsAt: NOW + 3 * 3600_000 });
+  const seven = { pct: 40, resetsAt: NOW + 86_400_000 };
+  assert.equal(saveLimits({ fiveHour: five(10), sevenDay: seven }, { file, now: NOW }), true);
+  assert.equal(saveLimits({ fiveHour: five(11), sevenDay: { ...seven, pct: 41 } }, { file, now: NOW + 1000 }), true);
+  // 7일 창이 빠진 입력: 7일 값·표본은 그대로.
+  assert.equal(saveLimits({ fiveHour: five(12) }, { file, now: NOW + 2000 }), true);
+  let rec = loadLimits({ file, now: NOW + 2000 });
+  assert.deepEqual(rec.sevenDay, { ...seven, pct: 41 });
+  assert.deepEqual(rec.samples.sevenDay, [[NOW, 40], [NOW + 1000, 41]]);
+  assert.deepEqual(rec.samples.fiveHour.map((x) => x[1]), [10, 11, 12]);
+  // 빠진 창은 같은 값이라 30초 규칙도 그대로 (5시간 값이 같으면 다시 쓰지 않는다).
+  assert.equal(saveLimits({ fiveHour: five(12) }, { file, now: NOW + 3000 }), false);
+  // 유지한 값도 초기화 시각이 지나면 freshLimits 가 숨긴다.
+  assert.equal(freshLimits({ ...rec, at: NOW + 86_400_000 - 1000 }, NOW + 86_400_000 + 1)?.sevenDay, undefined);
+  // 5시간 창이 지난 뒤 7일만 오면, 지난 5시간 값·표본은 버린다.
+  const later = NOW + 4 * 3600_000;
+  assert.equal(saveLimits({ sevenDay: { ...seven, pct: 42 } }, { file, now: later }), true);
+  rec = loadLimits({ file, now: later });
+  assert.equal(rec.fiveHour, undefined);
+  assert.equal(rec.samples.fiveHour, undefined);
+  assert.deepEqual(rec.samples.sevenDay.map((x) => x[1]), [40, 41, 42]);
+  // 지출 한도는 채우지 않는다.
+  assert.equal(saveLimits({ fiveHour: five(1), sevenDay: seven, spend: { pct: 5, resetsAt: NOW + 86_400_000 } }, { file, now: later + 1000 }), true);
+  assert.equal(saveLimits({ fiveHour: five(2), sevenDay: seven }, { file, now: later + 2000 }), true);
+  assert.equal(loadLimits({ file, now: later + 2000 }).spend, undefined);
+});
+
+test('읽을 때 표본의 꼴·범위·시각 순서·먼 미래를 걸러낸다', () => {
+  const file = fileIn('samplecheck');
+  const top = { v: 2, at: NOW, fiveHour: { pct: 30, resetsAt: NOW + 3600_000 }, sevenDay: { pct: 40, resetsAt: NOW + 86_400_000 } };
+  writeFileSync(file, JSON.stringify({ ...top, samples: {
+    fiveHour: [[NOW - 5000, 10], 'x', [NOW - 4000], [NOW - 3000, 20, 1], ['1', 5], [NOW - 3000, -1], [NOW - 3000, 101], [NOW - 3000, '5'], [5, 5], [NOW - 3000, 21], [NOW - 4000, 22], [NOW - 3000, 23], [NOW + 4000, 24], [NOW + 60_000, 25], [NOW + 70_000, 26]],
+    sevenDay: { 0: [NOW, 1] },
+  } }));
+  const rec = loadLimits({ file, now: NOW });
+  assert.deepEqual(rec.samples, { fiveHour: [[NOW - 5000, 10], [NOW - 3000, 21], [NOW + 4000, 24]] });
 });
 
 test('0.45 형식(표본 없음)을 읽고 이어 쓴다. v2 파일은 윗단만 보는 옛 방식으로도 읽힌다', () => {
