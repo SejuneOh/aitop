@@ -1,7 +1,12 @@
-// 옵션 표 (#386): 표에서 만든 KNOWN·제안 후보가 예전에 bin 에 손으로 적던 배열과 같다.
+// 옵션 표 (#386): 표에서 만든 KNOWN·제안 후보가 예전에 bin 에 손으로 적던 배열과 같고, --help 문구와 짝이 맞는다.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import { KNOWN, OPTION_TABLE, SUGGEST } from '../src/cli/options.mjs';
+import { HELP_ALL, HELP_SUMMARY, helpText } from '../src/help.mjs';
+import { t } from '../src/i18n.mjs';
+import { VALUE_OPTS } from '../src/notify.mjs';
+import { suggest } from '../src/suggest.mjs';
 
 // 옮기기 전 bin/aitop.mjs 의 KNOWN·OPTIONS 그대로.
 const OLD_KNOWN = ['-h', '--help', '-v', '--version', '--once', '--all', '--json', '--doctor', '--bell', '--show-requests', '--print-config', '--no-bell', '--no-all', '--no-show-requests', '--debug', '--no-debug', '--color-blind', '--no-color-blind'];
@@ -20,4 +25,68 @@ test('표의 행: 이름은 겹치지 않고, 값·꺼내는 곳은 정해진 �
     assert.ok(['bin', 'lang', 'notify', 'budget', 'line', 'report', 'remote', 'theme', 'statusline'].includes(o.by), o.name);
     if (o.short) assert.match(o.short, /^-[a-z]$/, o.name);
   }
+});
+
+// 표와 --help 의 짝: 표의 모든 긴 옵션은 --help all 에 나오고, --help all·요약에 적힌 --옵션은 모두 표에 있다.
+// claude --resume 처럼 다른 프로그램의 옵션은 뺀다.
+const FOREIGN = ['--resume'];
+const text = (all, lang) => helpText({ all, logo: 'L', logPath: 'P', configPath: 'C', lang });
+const dashed = (s) => new Set(s.match(/--[a-z][a-z-]*/g));
+
+test('표의 모든 긴 옵션이 --help all 에 나오고, 도움말의 --옵션은 모두 표에 있다 (ko·en)', () => {
+  for (const lang of ['ko', 'en']) {
+    const all = text(true, lang);
+    for (const o of OPTION_TABLE) assert.ok(all.includes(o.name), `${lang} ${o.name}`);
+    for (const full of [true, false]) {
+      for (const o of dashed(text(full, lang))) assert.ok(SUGGEST.includes(o) || FOREIGN.includes(o), `${lang} ${full ? 'all' : 'summary'} ${o}`);
+    }
+  }
+});
+
+test('표의 help·summary 블록은 짜임(HELP_ALL·HELP_SUMMARY)에 있고 그 옵션을 적는다 (ko·en)', () => {
+  const allKeys = HELP_ALL.flat();
+  const sumKeys = HELP_SUMMARY.flat();
+  for (const o of OPTION_TABLE) {
+    if (o.help) assert.ok(allKeys.includes(o.help), `${o.name} ${o.help}`);
+    if (o.summary) assert.ok(sumKeys.includes(o.summary), `${o.name} ${o.summary}`);
+    for (const lang of ['ko', 'en']) {
+      if (o.help) assert.ok(t(o.help, null, { lang }).includes(o.name), `${lang} ${o.name} ${o.help}`);
+      if (o.summary) assert.ok(t(o.summary, null, { lang }).includes(o.name), `${lang} ${o.name} ${o.summary}`);
+    }
+  }
+});
+
+// 오타 하나(지우기·바꾸기·넣기·이웃 자리바꿈)마다 예전 후보 배열과 표의 후보가 같은 제안을 낸다.
+// 바꾸기·넣기 글자는 그 옵션에 든 글자와 x 로 둔다 (다른 옵션과 같은 거리가 되는 오타는 대개 이 글자들에서 나온다. 전체 알파벳은 시험이 10초 걸린다).
+test('모든 옵션의 한 글자 오타에서 예전 배열과 같은 제안을 낸다', () => {
+  const typos = (w) => {
+    const ABC = [...new Set(w + 'x')].join('');
+    const out = new Set();
+    for (let i = 0; i < w.length; i++) {
+      out.add(w.slice(0, i) + w.slice(i + 1));
+      if (i + 1 < w.length) out.add(w.slice(0, i) + w[i + 1] + w[i] + w.slice(i + 2));
+      for (const c of ABC) out.add(w.slice(0, i) + c + w.slice(i + 1));
+    }
+    for (let i = 0; i <= w.length; i++) for (const c of ABC) out.add(w.slice(0, i) + c + w.slice(i));
+    return out;
+  };
+  let n = 0;
+  for (const o of OLD_OPTIONS) {
+    for (const x of typos(o)) {
+      if (!x.startsWith('-')) continue;
+      assert.equal(suggest(x, SUGGEST), suggest(x, OLD_OPTIONS), x);
+      n++;
+    }
+  }
+  assert.ok(n > 5_000, `${n}`);
+});
+
+// 범위 밖으로 둔 다른 손 목록이 표와 어긋나지 않게: notify.mjs 의 VALUE_OPTS, report.mjs 의 trace 세션 찾기가 건너뛰는 --theme.
+test('notify.mjs VALUE_OPTS 와 report.mjs 의 --theme 정규식이 표의 theme 옵션과 같다', () => {
+  const theme = OPTION_TABLE.filter((o) => o.by === 'theme').map((o) => o.name);
+  assert.deepEqual(VALUE_OPTS, theme);
+  const src = readFileSync(new URL('../src/report.mjs', import.meta.url), 'utf8');
+  const m = /!\/\^(--[a-z-]+)\$\/\.test\(rest\[j - 1\]/.exec(src);
+  assert.ok(m, 'report.mjs 의 --theme 정규식');
+  assert.deepEqual([m[1]], theme);
 });
