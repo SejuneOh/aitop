@@ -464,7 +464,7 @@ That prints a short line such as `5h 24% (2h10m) | 7d 41%`. To keep the status l
 
 - Only `rate_limits.five_hour`, `seven_day` and `spend_limit`: the used percentage and reset time. Model, folders, session id and cost are not saved.
 - The file is `claude-limits.json` in aitop's cache folder (next to `summary.json`, mode 0600). A Claude config folder other than `~/.claude` (told apart by the status line's `transcript_path`) gets its own `claude-limits-<12 hex>.json`; only a hash of the folder path is used, never the path itself. Each file is replaced on each change, never sent anywhere.
-- Each file also keeps the times the 5-hour and 7-day percentages changed (at most 120 and 240 per window, started again when the window resets). The screen does not show them yet.
+- Each file also keeps the times the 5-hour and 7-day percentages changed (at most 120 and 240 per window, started again when the window resets). If a window is missing from an update, this record is kept until its reset, but the screen only shows windows from the latest update. The record is not shown yet.
 - A window is hidden after its reset time, and everything is hidden when nothing was saved for 7 days.
 - With several Claude config folders, the one that saved last is shown. Accounts switched inside one config folder share a file. Limits on [`--remote`](#remote-hosts-and-wsl-distros) hosts are not merged in.
 - Values come only on claude.ai Pro, Max and Ultra plans (or behind a Claude apps gateway with a spend limit), and only after the first reply in a session. Before that, the file is left as it was.
