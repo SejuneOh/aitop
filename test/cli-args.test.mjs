@@ -55,6 +55,27 @@ test('parseCli: 값 옵션 오류는 첫 오류 하나만 돌려준다', () => {
   assert.equal(parseCli(['--report', 'daily', '--remote', 'dev']).error, undefined);
 });
 
+test('parseCli: --report trace 는 다른 값 옵션의 값을 세션으로 잡지 않는다 (#395)', () => {
+  for (const argv of [
+    ['--report', 'trace', '--remote', 'dev', 'abc'],
+    ['--remote', 'dev', '--report', 'trace', 'abc'],
+    ['--report', 'trace', 'abc', '--remote', 'dev'],
+    ['--report', 'trace', '--remote=dev', 'abc'],
+  ]) {
+    const p = parseCli(argv);
+    assert.equal(p.error, undefined, argv.join(' '));
+    assert.equal(p.report.session, 'abc', argv.join(' '));
+    assert.deepEqual(p.remote.value, ['dev'], argv.join(' '));
+    assert.deepEqual(p.rest, [], argv.join(' '));
+  }
+  // 값 없는 옵션 뒤의 인자는 그대로 세션이다
+  const b = parseCli(['--report', 'trace', '--no-bell', 'abc', '--remote', 'dev']);
+  assert.equal(b.report.session, 'abc');
+  assert.deepEqual(b.rest, ['--no-bell']);
+  // --theme 값도 예전처럼 건너뛴다
+  assert.equal(parseCli(['--report', 'trace', '--theme', 'light', 'abc']).report.session, 'abc');
+});
+
 test('unknownMessage: 값이 빠진 --theme, 오타 제안, 잘못된 --theme 값, 문제 없으면 null', () => {
   const msg = (argv) => {
     const p = parseCli(argv);
