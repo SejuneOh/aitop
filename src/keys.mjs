@@ -219,11 +219,7 @@ function bodyKey(view, key, act) {
       if (view.artifactId !== before) openArtifact(view, act);
     }
   } else if (isBack(key)) back();
-  // 0.46 에서 뺀다 (#374): ← 뒤로, diff 의 f·Tab 뒤로. 옛 습관이라 이번 부 버전 동안은 동작하고 새 키를 알린다.
-  else if (key === KEY.left || (diff && (key === 'f' || key === KEY.tab))) {
-    back();
-    act?.notice?.('foot.backHint');
-  }
+  // ←·f·Tab 은 본문에서 아무 일도 하지 않는다 (#378). 뒤로는 Esc·h 만.
 }
 
 // 목록(깊이 2): 변경 파일·아티팩트 공통 이동, 그리고 각자 키. 받은 키면 true.
@@ -278,9 +274,9 @@ function tableKey(view, key, act) {
   }
   if (isEnter(key)) return enterDetail(view, act);
   if (key === 'f') return enterFiles(view, act);
-  // 0.46 에서 뺀다 (#374): 표의 Tab 은 옛 동작(파일 목록)을 하고, 다음 버전의 뜻을 알린다.
+  // Tab 은 칸 이동 (#378): 상세 패널이 보이면 상세로 들어간다. 접혔거나 최소 배치면 아무 일 없다 (패널을 새로 열지 않는다).
   if (key === KEY.tab) {
-    if (enterFiles(view, act)) act?.notice?.('foot.tabHint');
+    if (viewDetailOpen(view)) enterDetail(view, act);
     return;
   }
   if (key === 'v') return enterArtifacts(view, act);
