@@ -11,16 +11,12 @@ if (slAt >= 0 && (dashAt < 0 || slAt < dashAt)) {
 }
 
 const { readFileSync } = await import('node:fs');
-const { budgetDayOption, configJson, configPath, configText, parseRemote, readConfigFile, remoteOption, resolveConfig, THEME_VALUES } = await import('../src/config.mjs');
+const { configJson, configPath, configText, parseRemote, readConfigFile, resolveConfig, THEME_VALUES } = await import('../src/config.mjs');
 const { langOption, pickLang, setLang, t } = await import('../src/i18n.mjs');
 const { notifyOptions } = await import('../src/notify.mjs');
-const { lineOption } = await import('../src/line.mjs');
-const { reportOption } = await import('../src/report.mjs');
-const { suggest } = await import('../src/suggest.mjs');
 const { mask, setAmbiguous, stripControl } = await import('../src/text.mjs');
-
-// 값 없는 옵션(KNOWN)과 잘못 친 옵션에 제안할 후보(OPTIONS)는 옵션 표 한 곳에서 만든다 (#386).
-const { KNOWN, SUGGEST: OPTIONS } = await import('../src/cli/options.mjs');
+// 인자 해석과 모르는 옵션 알림은 cli/args.mjs, 옵션 목록은 cli/options.mjs 표 한 곳에 있다 (#386).
+const { parseCli, unknownMessage } = await import('../src/cli/args.mjs');
 const VERSION = JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf8')).version;
 
 // 언어는 다른 옵션의 오류 문구보다 먼저 정한다: --lang > AITOP_LANG > 설정 파일 lang > LC_ALL > LC_MESSAGES > LANG.
@@ -34,73 +30,18 @@ if (langOpt.error) {
   process.exit(2);
 }
 
-// --notify, --no-notify, --on-waiting, --no-on-waiting 은 notifyOptions 한 곳에서 해석한다. 여기서는 명령줄에서 준 값만 본다.
+// 나머지 옵션은 언어를 정한 뒤 해석한다 (notify·report 가 오류 문구를 t() 로 만든다).
 const cliArgs = langOpt.rest;
-const cli = notifyOptions(cliArgs);
-if (cli.error) {
-  process.stderr.write(`aitop: ${cli.error}\n`);
+const parsed = parseCli(cliArgs);
+if (parsed.error) {
+  process.stderr.write(`aitop: ${parsed.error}\n`);
   process.exit(2);
 }
-// --budget-day <usd>, --budget-day=<usd>, --no-budget-day 는 budgetDayOption 이 꺼낸다.
-const budget = budgetDayOption(cli.rest);
-if (budget.error) {
-  process.stderr.write(`aitop: ${budget.error}\n`);
-  process.exit(2);
-}
-// --line, --line=tmux, --line-width <N> 은 lineOption 이 꺼낸다.
-const line = lineOption(budget.rest);
-if (line.error) {
-  process.stderr.write(`aitop: ${line.error}\n`);
-  process.exit(2);
-}
-// --report daily|monthly|sessions|trace <세션>, --by tool|model|project, --days <N>, --months <N>, --since, --plan, --md, --show-prompts 는 reportOption 이 꺼낸다.
-const report = reportOption(line.rest);
-if (report.error) {
-  process.stderr.write(`aitop: ${report.error}\n`);
-  process.exit(2);
-}
-// --remote <목록>, --remote=<목록>, --no-remote 는 remoteOption 이 꺼낸다 (#308). 잘못된 호스트 이름은 여기서 끝낸다.
-const remoteOpt = remoteOption(report.rest);
-if (remoteOpt.error) {
-  process.stderr.write(`aitop: ${remoteOpt.error}\n`);
-  process.exit(2);
-}
+const { cli, budget, line, report, remote: remoteOpt, theme, args, helpAll, flag, notifyFlag, onWaitingFlag } = parsed;
 // 사용자가 준 NO_COLOR. 아래에서 파이프 출력이면 NO_COLOR 를 켜므로 그 전에 읽어 둔다 (tmux 의 #() 는 TTY 가 아니다).
 const userNoColor = Boolean(process.env.NO_COLOR);
-// --theme light, --theme=light 처럼 값을 받는 옵션은 따로 꺼낸다.
-const argv = remoteOpt.rest;
-let theme = null;
-const rest = [];
-for (let i = 0; i < argv.length; i++) {
-  const m = /^--theme(?:=(.*))?$/.exec(argv[i]);
-  if (!m) rest.push(argv[i]);
-  else theme = m[1] ?? (argv[i + 1]?.startsWith('-') ? '' : (argv[++i] ?? ''));
-}
-// --help 는 요약, --help all · -h all · --help=all 은 전체 (#375). 바로 뒤의 all 하나만 꺼낸다 (aitop all 은 그대로 모르는 옵션).
-let helpAll = false;
-for (let i = 0; i < rest.length; i++) {
-  if (rest[i] === '--help=all') {
-    rest[i] = '--help';
-    helpAll = true;
-  } else if ((rest[i] === '-h' || rest[i] === '--help') && rest[i + 1] === 'all') {
-    rest.splice(i + 1, 1);
-    helpAll = true;
-  }
-}
-const args = new Set(rest);
 
 // 옵션 > 환경 변수 > 설정 파일 > 기본값. 잘못된 --theme 값은 아래에서 모르는 옵션으로 알린다.
-// --bell 과 --no-bell 처럼 켜고 끄는 옵션은 뒤에 준 쪽을 따른다.
-const flag = (name) => {
-  const on = rest.lastIndexOf(`--${name}`);
-  const off = rest.lastIndexOf(`--no-${name}`);
-  return on < 0 && off < 0 ? undefined : on > off;
-};
-// notify 는 --notify 가 뒤에 오면 true, --no-notify 가 뒤에 오면 false, 둘 다 없으면 정하지 않은 것이다.
-// --notify=<종류> 로 종류를 정했으면 그 배열을 값으로 둔다 (--print-config 에 보이게).
-const notifyFlag = cli.notify ? (cli.eventsSet ? cli.events : true) : notifyOptions(cliArgs, { notify: true }).notify ? undefined : false;
-// onWaiting 은 --on-waiting 이 뒤에 오면 그 명령, --no-on-waiting 이 뒤에 오면 null(끔), 둘 다 없으면 정하지 않은 것이다.
-const onWaitingFlag = cli.onWaiting ?? (notifyOptions(cliArgs, { onWaiting: 'x' }).onWaiting === null ? null : undefined);
 const config = resolveConfig({ flags: { theme: THEME_VALUES.includes(theme) ? theme : undefined, colorBlind: flag('color-blind'), bell: flag('bell'), showRequests: flag('show-requests'), all: flag('all'), debug: flag('debug'), notify: notifyFlag, onWaiting: onWaitingFlag, budgetDay: budget.value, lang: langOpt.value, remotes: remoteOpt.value }, file: cfgFile });
 const opt = Object.fromEntries(Object.entries(config.values).map(([k, v]) => [k, v.value]));
 // 알림은 설정 파일 값(onWaiting 은 권한 검사를 통과한 것만)을 깔고 명령줄 옵션이 덮는다.
@@ -139,21 +80,10 @@ process.on('unhandledRejection', (reason) => {
 // --help 문구는 i18n.mjs 의 hsum.*(요약)와 hall.*(--help all) 블록을 help.mjs 의 helpText 가 이어 붙인다.
 const HELP = () => helpText({ all: helpAll, logo: BRAND.logo, logPath: logPath(), configPath: config.path });
 
-if (theme === '') {
-  process.stderr.write(`aitop: ${t('cli.themeMissing')}\n`);
-  process.exit(2);
-}
-// 모르는 옵션은 도움말 전체 대신 가까운 옵션 제안과 --help 안내 한 줄만 낸다 (#291).
-const unknown = [...args].filter((a) => !KNOWN.has(a)).map((a) => {
-  const near = a.startsWith('-') ? suggest(a, OPTIONS) : null;
-  return near ? `${a} ${t('cli.didYouMean', { opt: near })}` : a;
-});
-if (theme != null && !THEME_VALUES.includes(theme)) {
-  const near = suggest(theme, THEME_VALUES);
-  unknown.push(`--theme ${theme} ${near ? t('cli.didYouMean', { opt: `--theme ${near}` }) : t('cli.themeValues')}`);
-}
-if (unknown.length) {
-  process.stderr.write(`aitop: ${t('cli.unknown', { opts: stripControl(unknown.join(', ')) })}\naitop: ${t('cli.seeHelp')}\n`);
+// 값이 빠진 --theme, 잘못된 --theme 값, 모르는 옵션은 여기서 알리고 2 로 끝낸다.
+const bad = unknownMessage({ args, theme });
+if (bad) {
+  process.stderr.write(bad);
   process.exit(2);
 }
 if (args.has('-h') || args.has('--help')) {
