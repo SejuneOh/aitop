@@ -463,9 +463,10 @@ That prints a short line such as `5h 24% (2h10m) | 7d 41%`. To keep the status l
 **What it saves**
 
 - Only `rate_limits.five_hour`, `seven_day` and `spend_limit`: the used percentage and reset time. Model, folders, session id and cost are not saved.
-- The file is `claude-limits.json` in aitop's cache folder (next to `summary.json`, mode 0600). It is replaced on each change, never sent anywhere.
+- The file is `claude-limits.json` in aitop's cache folder (next to `summary.json`, mode 0600). A Claude config folder other than `~/.claude` (told apart by the status line's `transcript_path`) gets its own `claude-limits-<12 hex>.json`; only a hash of the folder path is used, never the path itself. Each file is replaced on each change, never sent anywhere.
+- Each file also keeps the times the 5-hour and 7-day percentages changed (at most 120 and 240 per window, started again when the window resets). The screen does not show them yet.
 - A window is hidden after its reset time, and everything is hidden when nothing was saved for 7 days.
-- With several Claude config folders or accounts, the one that saved last is shown. Limits on [`--remote`](#remote-hosts-and-wsl-distros) hosts are not merged in.
+- With several Claude config folders, the one that saved last is shown. Accounts switched inside one config folder share a file. Limits on [`--remote`](#remote-hosts-and-wsl-distros) hosts are not merged in.
 - Values come only on claude.ai Pro, Max and Ultra plans (or behind a Claude apps gateway with a spend limit), and only after the first reply in a session. Before that, the file is left as it was.
 
 ## Several Claude or Codex profiles
@@ -649,7 +650,7 @@ See sessions on machines you manage (a VM, a dev server, another WSL distro) on 
 - For scripts, use `phaseKind`, a stable state name: `think`, `write`, `tool`, `team`, `waiting`, `idle`, `stopped`, `done`, `ended` (or `null`).
 - `stopReason` says why a session is `stopped`: `{ "kind": "auth" }` login needed, `network` connection lost, `api` any other API error. `null` otherwise.
 - `schema` (top level) is the JSON shape version, now `1`. It goes up only when an existing field changes meaning or shape.
-- `limits.claude`: Claude usage limits saved by [`--statusline`](#claude-usage-limits), `{ fiveHour: { usedPercent, resetsAt }, sevenDay, spend?, at }` with ISO times, or `null`. `--doctor --json` has `limits: { connected, at, file, fiveHour, sevenDay }`.
+- `limits.claude`: Claude usage limits saved by [`--statusline`](#claude-usage-limits), `{ fiveHour: { usedPercent, resetsAt }, sevenDay, spend?, at }` with ISO times, or `null`. `--doctor --json` has `limits: { connected, at, file, accounts, fiveHour, sevenDay }` (`accounts`: number of saved limit files).
 - With [`--remote`](#remote-hosts-and-wsl-distros): each session has `host` (`null` for local) and `remoteId` (its id on that host; `id` is `<host>:<id>`), and `remotes` lists each remote as `{ name, kind, ok, error, version, schema, at }` (`[]` when off). `usage` stays local.
 
 <details>
