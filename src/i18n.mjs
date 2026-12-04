@@ -56,28 +56,30 @@ export function langOption(argv) {
   return { value, rest, error };
 }
 
-const HELP_KO = `{logo} aitop - 터미널에서 Claude Code · Codex · Antigravity · Gemini 세션을 실시간으로 본다
+// aitop --help all 의 블록 (#386). 이어 붙이는 순서는 help.mjs 의 HELP_ALL. 블록 안 줄바꿈·들여쓰기는 출력 그대로다.
+const HELP_KO = {
+  'hall.head': `{logo} aitop - 터미널에서 Claude Code · Codex · Antigravity · Gemini 세션을 실시간으로 본다
 
-  aitop            실시간 화면
-  aitop --once     현재 상태를 한 번 출력하고 끝낸다
-  aitop --all      종료된 세션(24시간 이내)도 함께 본다
-  aitop --line     오늘 비용·응답 대기(가장 오래 기다린 세션 이름과 대기 시간)·작업 중 수·시간당 지출을 한 줄로 내고 끝낸다
+  aitop            실시간 화면`,
+  'hall.once': `  aitop --once     현재 상태를 한 번 출력하고 끝낸다`,
+  'hall.all': `  aitop --all      종료된 세션(24시간 이내)도 함께 본다`,
+  'hall.line': `  aitop --line     오늘 비용·응답 대기(가장 오래 기다린 세션 이름과 대기 시간)·작업 중 수·시간당 지출을 한 줄로 내고 끝낸다
                    (tmux 상태줄용, 예: $54.13 wait 2 fix-login 3m run 3 $3.1/h. 하나만 기다리면 wait fix-login 3m)
                    --line=tmux 는 tmux 색 서식(#[fg=...])을 넣는다. --line-width <N> 폭 상한(기본 40, 넘으면 뒤 항목부터 빼고 대기 세션 이름은 대기 수보다 먼저 뺀다)
                    캐시만 읽는다. 캐시가 없어 1.5초 안에 못 읽으면 ... 을 낸다. 작업 중 수와 Antigravity 의 대기 수는
                    1분 안에 aitop 화면·--once·--json 이 남긴 요약이 있을 때만 보인다
-                   Claude 한도(--statusline)가 저장돼 있으면 끝에 5h23% 7d41% 를 붙인다
-  aitop --statusline [-- <명령> [인자...]]
+                   Claude 한도(--statusline)가 저장돼 있으면 끝에 5h23% 7d41% 를 붙인다`,
+  'hall.statusline': `  aitop --statusline [-- <명령> [인자...]]
                    Claude Code 상태줄(settings.json 의 statusLine.command)에 넣는다. 입력 JSON 에서 5시간·7일 한도(%·초기화 시각)만
                    캐시 폴더의 claude-limits.json 에 저장하고, 화면 헤더·--json·--line 이 보인다 (Pro·Max·Ultra 만 값이 온다)
-                   -- 뒤 명령이 있으면 같은 입력을 넘겨 그 출력을 그대로 낸다 (2초 제한). 인자 하나에 공백이 있으면 셸로 실행한다
-  aitop --json     세션 목록과 사용량 합계를 JSON 으로 한 번 출력한다 (--all 과 함께 쓸 수 있다)
-                   세션마다 resumeCmd 에 그 세션을 이어 여는 명령을 넣는다 (예: cd /repo && claude --resume <id>, 없으면 null)
-  aitop --remote dev,me@vm2,wsl:Ubuntu-22.04  SSH 원격과 WSL 배포판의 세션을 함께 본다. 각 원격에서 aitop --json --no-remote 를
+                   -- 뒤 명령이 있으면 같은 입력을 넘겨 그 출력을 그대로 낸다 (2초 제한). 인자 하나에 공백이 있으면 셸로 실행한다`,
+  'hall.json': `  aitop --json     세션 목록과 사용량 합계를 JSON 으로 한 번 출력한다 (--all 과 함께 쓸 수 있다)
+                   세션마다 resumeCmd 에 그 세션을 이어 여는 명령을 넣는다 (예: cd /repo && claude --resume <id>, 없으면 null)`,
+  'hall.remote': `  aitop --remote dev,me@vm2,wsl:Ubuntu-22.04  SSH 원격과 WSL 배포판의 세션을 함께 본다. 각 원격에서 aitop --json --no-remote 를
                    ssh -o BatchMode=yes(wsl.exe -d <배포판>)로 10초마다 실행한다 (원격에도 aitop 설치 필요, 한 번에 20초 제한).
                    인증은 내 ssh 설정·agent 에 맡기고 비밀번호는 묻지 않는다. 표에는 로컬 세션 아래 호스트별 '── dev · 3 세션 ──' 줄로 나뉜다.
-                   원격 세션은 변경 내용(diff)·아티팩트 원본을 가져오지 않고, 비용은 헤더 합계에 더하지 않는다 (설정 파일 remotes, --no-remote 로 끔)
-  aitop --report daily [--by tool|model|project] [--days N] [--json]  최근 N일(기본·최대 30)의 날짜별 토큰·비용(API 정가 환산)을
+                   원격 세션은 변경 내용(diff)·아티팩트 원본을 가져오지 않고, 비용은 헤더 합계에 더하지 않는다 (설정 파일 remotes, --no-remote 로 끔)`,
+  'hall.report': `  aitop --report daily [--by tool|model|project] [--days N] [--json]  최근 N일(기본·최대 30)의 날짜별 토큰·비용(API 정가 환산)을
                    도구별·모델별·프로젝트별 표로 내고 끝낸다. 최근 날짜가 위, 맨 아래는 합계. 처음 실행은 30일치 기록을 읽느라 오래 걸릴 수 있다
                    프로젝트는 작업 폴더의 마지막 이름이고, 열이 터미널 폭을 넘으면 비용이 작은 쪽을 (그 외) 로 합친다
   aitop --report monthly [--by tool|model|project] [--months N] [--json]  최근 N달(기본·최대 12)의 달별 표. 지난 날은 캐시 폴더의
@@ -88,33 +90,31 @@ const HELP_KO = `{logo} aitop - 터미널에서 Claude Code · Codex · Antigrav
                    --plan 월 구독료를 주면 기간 몫의 몇 배인지 보인다. --md 는 붙여 넣을 Markdown. 첫 지시는 --show-prompts 일 때만
   aitop --report trace <세션> [--md|--json] [--show-prompts]  Claude Code 세션 하나의 호출 트리 (지시 → 도구 호출 → 서브에이전트)에
                    시간·토큰·추정 비용(API 정가 환산)을 붙여 보인다. 세션은 id 앞부분, 기록 파일 경로, 또는 /rename 이름·제목.
-                   같은 도구 연속 호출은 Grep ×38 처럼 묶고, 깊은 가지는 접는다. 명령·경로 같은 인자와 지시 글은 --show-prompts 일 때만
-  aitop --doctor   Claude · Codex · Antigravity · Gemini 기록과 실행 중인 프로세스, 설정 파일을 점검한다 (--json 과 함께 쓸 수 있다)
-  aitop --bell     응답 대기 세션이 새로 생기면 터미널 벨을 울린다
-  aitop --notify   응답 대기 세션이 새로 생기면 데스크톱 알림을 띄운다 (Linux notify-send · macOS osascript · WSL·Windows 는 powershell.exe 로 Windows 알림, 없으면 건너뜀)
+                   같은 도구 연속 호출은 Grep ×38 처럼 묶고, 깊은 가지는 접는다. 명령·경로 같은 인자와 지시 글은 --show-prompts 일 때만`,
+  'hall.doctor': `  aitop --doctor   Claude · Codex · Antigravity · Gemini 기록과 실행 중인 프로세스, 설정 파일을 점검한다 (--json 과 함께 쓸 수 있다)`,
+  'hall.bell': `  aitop --bell     응답 대기 세션이 새로 생기면 터미널 벨을 울린다`,
+  'hall.notify': `  aitop --notify   응답 대기 세션이 새로 생기면 데스크톱 알림을 띄운다 (Linux notify-send · macOS osascript · WSL·Windows 는 powershell.exe 로 Windows 알림, 없으면 건너뜀)
   aitop --notify=waiting,done,context  알릴 종류를 고른다 (--notify 만 주면 설정 파일 notify 배열, 없으면 waiting). done: 3분(설정 파일 doneMinutes, 응답 대기 시간 빼고) 넘게 작업하던 세션이 다음 지시를
-                   기다리면 한 번. context: 컨텍스트가 90% 를 넘으면 한 번 (85% 아래로 내려가면 다시)
-  aitop --on-waiting <명령>  알릴 일이 생기면 /bin/sh -c (Windows 는 cmd.exe /c) 로 명령을 실행한다 (내 권한으로 실행, 10초 제한). 종류는 --notify 를 따른다 (--no-notify 여도)
-                   세션 정보는 환경변수로만: AITOP_EVENT(waiting|done|context) AITOP_TOOL AITOP_PROJECT AITOP_SESSION_ID AITOP_CWD AITOP_WAITING_FOR AITOP_HOST(원격 세션만)
-  aitop --show-requests  응답 대기 요청 전체를 상세 패널·--json 에 보인다 (AITOP_SHOW_REQUESTS=1). 비밀값 가림은 최선일 뿐이라 명령 속 비밀값이 보일 수 있다
-  aitop --budget-day <달러>  하루 예산. 헤더에 오늘 $12.30/$50 처럼 보이고, 오늘 끝 예상 비용(오늘 + 최근 속도 × 자정까지, 늘 API 환산)이
-                   80% 를 넘으면 '예상 $45', 100% 를 넘으면 '예상 $60!' 로 알린다 (AITOP_BUDGET_DAY, 설정 파일 budgetDay)
-  aitop --theme auto|dark|light|contrast  색 테마. dark 어두운 배경, light 흰 배경, contrast 검은 배경용 고대비(글자 대비 7:1 이상, 색약 안전 포함)
-                   auto(기본)는 COLORFGBG 로 dark·light 를 고른다 (AITOP_THEME, 설정 파일 theme). contrast 는 흰 배경에서 글자가 안 보인다
-  aitop --color-blind  적록 색약용 색. 응답 대기·돈·경고·diff 를 노랑·파랑 계열로 가른다 (AITOP_COLOR_BLIND=1, 설정 파일 colorBlind). --theme 과 함께 쓴다
-  aitop --lang ko|en  화면·--help·--doctor·오류 문구의 언어 (AITOP_LANG, 설정 파일 lang, 없으면 LC_ALL·LC_MESSAGES·LANG 이 ko 로 시작할 때 한국어)
-  aitop --no-bell · --no-all · --no-show-requests · --no-notify · --no-on-waiting · --no-budget-day · --no-debug · --no-color-blind · --no-remote  설정 파일에서 켠 값을 이번 실행만 끈다
-  aitop --debug    디버그 로그를 남긴다 (AITOP_DEBUG=1, 설정 파일 debug). 기록 형식이 바뀌어 값이 빌 때 원인 확인용
-                   {logPath} (1MB 넘으면 .1 로 하나만 남김, 오류 이름·파일 이름만 쓰고 비밀값은 가림)
-  aitop --print-config  설정 값마다 값과 출처(flag/env/file/default), 설정 파일 위치를 보인다 (--json 과 함께 쓸 수 있다)
-  aitop --version  설치된 버전을 보인다
-
-  AITOP_ICONS=plain  창 제목의 Nerd Font 아이콘과 WezTerm 탭 값을 끈다 (ascii 면 로고도 ASCII)
+                   기다리면 한 번. context: 컨텍스트가 90% 를 넘으면 한 번 (85% 아래로 내려가면 다시)`,
+  'hall.onWaiting': `  aitop --on-waiting <명령>  알릴 일이 생기면 /bin/sh -c (Windows 는 cmd.exe /c) 로 명령을 실행한다 (내 권한으로 실행, 10초 제한). 종류는 --notify 를 따른다 (--no-notify 여도)
+                   세션 정보는 환경변수로만: AITOP_EVENT(waiting|done|context) AITOP_TOOL AITOP_PROJECT AITOP_SESSION_ID AITOP_CWD AITOP_WAITING_FOR AITOP_HOST(원격 세션만)`,
+  'hall.showRequests': `  aitop --show-requests  응답 대기 요청 전체를 상세 패널·--json 에 보인다 (AITOP_SHOW_REQUESTS=1). 비밀값 가림은 최선일 뿐이라 명령 속 비밀값이 보일 수 있다`,
+  'hall.budgetDay': `  aitop --budget-day <달러>  하루 예산. 헤더에 오늘 $12.30/$50 처럼 보이고, 오늘 끝 예상 비용(오늘 + 최근 속도 × 자정까지, 늘 API 환산)이
+                   80% 를 넘으면 '예상 $45', 100% 를 넘으면 '예상 $60!' 로 알린다 (AITOP_BUDGET_DAY, 설정 파일 budgetDay)`,
+  'hall.theme': `  aitop --theme auto|dark|light|contrast  색 테마. dark 어두운 배경, light 흰 배경, contrast 검은 배경용 고대비(글자 대비 7:1 이상, 색약 안전 포함)
+                   auto(기본)는 COLORFGBG 로 dark·light 를 고른다 (AITOP_THEME, 설정 파일 theme). contrast 는 흰 배경에서 글자가 안 보인다`,
+  'hall.colorBlind': `  aitop --color-blind  적록 색약용 색. 응답 대기·돈·경고·diff 를 노랑·파랑 계열로 가른다 (AITOP_COLOR_BLIND=1, 설정 파일 colorBlind). --theme 과 함께 쓴다`,
+  'hall.lang': `  aitop --lang ko|en  화면·--help·--doctor·오류 문구의 언어 (AITOP_LANG, 설정 파일 lang, 없으면 LC_ALL·LC_MESSAGES·LANG 이 ko 로 시작할 때 한국어)`,
+  'hall.noFlags': `  aitop --no-bell · --no-all · --no-show-requests · --no-notify · --no-on-waiting · --no-budget-day · --no-debug · --no-color-blind · --no-remote  설정 파일에서 켠 값을 이번 실행만 끈다`,
+  'hall.debug': `  aitop --debug    디버그 로그를 남긴다 (AITOP_DEBUG=1, 설정 파일 debug). 기록 형식이 바뀌어 값이 빌 때 원인 확인용
+                   {logPath} (1MB 넘으면 .1 로 하나만 남김, 오류 이름·파일 이름만 쓰고 비밀값은 가림)`,
+  'hall.printConfig': `  aitop --print-config  설정 값마다 값과 출처(flag/env/file/default), 설정 파일 위치를 보인다 (--json 과 함께 쓸 수 있다)`,
+  'hall.version': `  aitop --version  설치된 버전을 보인다`,
+  'hall.env': `  AITOP_ICONS=plain  창 제목의 Nerd Font 아이콘과 WezTerm 탭 값을 끈다 (ascii 면 로고도 ASCII)
   AITOP_AMBIGUOUS=wide  ·, →, ─, ● 같은 폭이 모호한 기호를 2칸으로 그리는 터미널(동아시아 폭 설정)용. 표·상자 기호를 1칸 기호로 바꿔 줄이 밀리지 않게 한다 (설정 파일 ambiguous)
   AITOP_PROF=<파일>  실시간 화면의 갱신마다 수집원별 시간·읽은 바이트·갱신 동기 시간을 JSON 한 줄씩 그 파일에 덧붙인다.
-                   끝낼 때 요약 한 줄(갱신 동기 시간 p95, 루프 지연 max, 시작 구간은 따로)을 stderr 로. 성능 확인용 (실시간 화면에서만, --once·--json·--line·--report 에서는 무시)
-
-  설정 파일: {configPath}
+                   끝낼 때 요약 한 줄(갱신 동기 시간 p95, 루프 지연 max, 시작 구간은 따로)을 stderr 로. 성능 확인용 (실시간 화면에서만, --once·--json·--line·--report 에서는 무시)`,
+  'hall.config': `  설정 파일: {configPath}
     예) { "theme": "light", "icons": "plain", "bell": true, "notify": true, "onWaiting": "say 대기", "budgetDay": 50, "ambiguous": "wide", "hideIdleTools": false }
     notify 에 ["waiting", "done", "context"] 처럼 종류를 주면 그 종류만 알린다. doneMinutes: done 알림 기준 작업 시간(분, 기본 3)
     hideIdleTools: 실행 중 세션이 없고 7일 동안 쓰지 않은 도구를 헤더 아래 도구 줄에서 숨긴다 (기본 true, false 면 늘 셋 다)
@@ -123,35 +123,36 @@ const HELP_KO = `{logo} aitop - 터미널에서 Claude Code · Codex · Antigrav
       설정 파일 목록이 있으면 물려받은 CLAUDE_CONFIG_DIR, CODEX_HOME 은 쓰지 않는다 (없으면 그 경로를 읽는다)
     remotes: 모아 볼 원격 목록 (예: ["dev", "wsl:Ubuntu"]). --remote 가 덮는다
     onWaiting 은 파일 소유자가 나이고 그룹·다른 사용자가 쓸 수 없을 때(chmod 600)만 받는다.
-    옵션 > 환경 변수 > 설정 파일 순서로 정한다. 잘못된 값은 무시하고 --doctor 에 알린다.
-
-{keys}
+    옵션 > 환경 변수 > 설정 파일 순서로 정한다. 잘못된 값은 무시하고 --doctor 에 알린다.`,
+  'hall.keys': `{keys}
   실시간 화면에서 ? 를 누르면 키 목록이 지금 화면의 키부터 보인다
-  y 는 고른 세션을 이어 여는 명령을 OSC 52 로 클립보드에 복사한다. 지원하지 않는 터미널(tmux 는 set-clipboard on 필요)은 조용히 무시하니 상세 패널의 명령을 직접 복사한다`;
+  y 는 고른 세션을 이어 여는 명령을 OSC 52 로 클립보드에 복사한다. 지원하지 않는 터미널(tmux 는 set-clipboard on 필요)은 조용히 무시하니 상세 패널의 명령을 직접 복사한다`,
+};
 
-const HELP_EN = `{logo} aitop - watch Claude Code, Codex, Antigravity and Gemini sessions live in your terminal
+const HELP_EN = {
+  'hall.head': `{logo} aitop - watch Claude Code, Codex, Antigravity and Gemini sessions live in your terminal
 
-  aitop            live screen
-  aitop --once     print the current state once and exit
-  aitop --all      also show sessions that ended in the last 24 hours
-  aitop --line     print today's cost, waiting sessions (the longest waiting one's name and wait time), running count and spend per hour on one line
+  aitop            live screen`,
+  'hall.once': `  aitop --once     print the current state once and exit`,
+  'hall.all': `  aitop --all      also show sessions that ended in the last 24 hours`,
+  'hall.line': `  aitop --line     print today's cost, waiting sessions (the longest waiting one's name and wait time), running count and spend per hour on one line
                    and exit (for tmux, e.g. $54.13 wait 2 fix-login 3m run 3 $3.1/h; with one waiting: wait fix-login 3m)
                    --line=tmux adds tmux colors (#[fg=...]). --line-width <N> sets the max width (default 40, drops items from the end, the waiting name before its count)
                    Reads only the cache. With no cache it prints ... after 1.5 seconds. The running count and waiting Antigravity sessions
                    show only when the live screen, --once or --json left a summary in the last minute
-                   With Claude limits saved by --statusline, appends 5h23% 7d41% at the end
-  aitop --statusline [-- <command> [args...]]
+                   With Claude limits saved by --statusline, appends 5h23% 7d41% at the end`,
+  'hall.statusline': `  aitop --statusline [-- <command> [args...]]
                    for the Claude Code status line (statusLine.command in settings.json). Saves only the 5-hour and 7-day limits
                    (percent and reset time) from its JSON input to claude-limits.json in the cache folder, shown in the header, --json and --line
                    (values come only on Pro, Max and Ultra). With a command after --, passes it the same input and prints its output (2s limit).
-                   A single argument with spaces runs through the shell
-  aitop --json     print the session list and usage totals as JSON once (works with --all)
-                   Each session has resumeCmd, the command that reopens it (e.g. cd /repo && claude --resume <id>, null if none)
-  aitop --remote dev,me@vm2,wsl:Ubuntu-22.04  also show sessions on SSH hosts and WSL distros. Runs aitop --json --no-remote on each one
+                   A single argument with spaces runs through the shell`,
+  'hall.json': `  aitop --json     print the session list and usage totals as JSON once (works with --all)
+                   Each session has resumeCmd, the command that reopens it (e.g. cd /repo && claude --resume <id>, null if none)`,
+  'hall.remote': `  aitop --remote dev,me@vm2,wsl:Ubuntu-22.04  also show sessions on SSH hosts and WSL distros. Runs aitop --json --no-remote on each one
                    with ssh -o BatchMode=yes (wsl.exe -d <distro>) every 10 seconds (aitop must be installed there, 20 second limit per call).
                    Auth is left to your ssh config and agent; no password prompts. The table splits them below local sessions with '── dev · 3 sessions ──' lines.
-                   Remote diffs and artifact sources are not fetched, and remote cost is not added to the header (config remotes, off with --no-remote)
-  aitop --report daily [--by tool|model|project] [--days N] [--json]  print daily tokens and cost (API list price) for the last N days
+                   Remote diffs and artifact sources are not fetched, and remote cost is not added to the header (config remotes, off with --no-remote)`,
+  'hall.report': `  aitop --report daily [--by tool|model|project] [--days N] [--json]  print daily tokens and cost (API list price) for the last N days
                    (default and max 30) by tool, model or project, then exit. Newest day first, total at the bottom. The first run reads 30 days of logs and may take a while
                    A project is the last folder name of the working directory. Columns beyond the terminal width are merged into (others)
   aitop --report monthly [--by tool|model|project] [--months N] [--json]  the same per month for the last N months (default and max 12).
@@ -164,33 +165,31 @@ const HELP_EN = `{logo} aitop - watch Claude Code, Codex, Antigravity and Gemini
                    First prompts are shown only with --show-prompts
   aitop --report trace <session> [--md|--json] [--show-prompts]  show the call tree of one Claude Code session (prompt, tool calls, subagents)
                    with time, tokens and estimated cost (API list price). The session is the start of its id, a log file path, or a /rename name or title.
-                   Repeated calls of one tool are grouped like Grep ×38 and deep branches are folded. Arguments and prompt text only with --show-prompts
-  aitop --doctor   check Claude, Codex, Antigravity and Gemini logs, running processes and the config file (works with --json)
-  aitop --bell     ring the terminal bell when a session starts waiting for you
-  aitop --notify   show a desktop notification when a session starts waiting (notify-send on Linux, osascript on macOS, a Windows toast via powershell.exe on WSL and Windows; skipped if missing)
+                   Repeated calls of one tool are grouped like Grep ×38 and deep branches are folded. Arguments and prompt text only with --show-prompts`,
+  'hall.doctor': `  aitop --doctor   check Claude, Codex, Antigravity and Gemini logs, running processes and the config file (works with --json)`,
+  'hall.bell': `  aitop --bell     ring the terminal bell when a session starts waiting for you`,
+  'hall.notify': `  aitop --notify   show a desktop notification when a session starts waiting (notify-send on Linux, osascript on macOS, a Windows toast via powershell.exe on WSL and Windows; skipped if missing)
   aitop --notify=waiting,done,context  pick what to notify about (plain --notify: the config notify list, else waiting). done: once when a session that worked for
-                   over 3 minutes (config doneMinutes, approval waits not counted) waits for its next instruction. context: once when context passes 90% (again after it drops below 85%)
-  aitop --on-waiting <cmd>  run a command with /bin/sh -c (cmd.exe /c on Windows) when there is something to notify (runs as you, 10 second limit). Follows the --notify kinds (even with --no-notify)
-                   Session info is passed only in env vars: AITOP_EVENT(waiting|done|context) AITOP_TOOL AITOP_PROJECT AITOP_SESSION_ID AITOP_CWD AITOP_WAITING_FOR AITOP_HOST(remote sessions only)
-  aitop --show-requests  show full waiting requests in the detail panel and --json (AITOP_SHOW_REQUESTS=1). Secret masking is best effort, so secrets in commands may show
-  aitop --budget-day <usd>  daily budget. The header shows today $12.30/$50, and it warns when the projected end-of-day cost (today + recent rate until midnight, always API cost)
-                   passes 80%, and in the warning color with ! past 100% (AITOP_BUDGET_DAY, config budgetDay)
-  aitop --theme auto|dark|light|contrast  color theme. dark for a dark background, light for a white one, contrast is high contrast for a black background
-                   (text at 7:1 or more, color blind safe). auto (default) picks dark or light from COLORFGBG (AITOP_THEME, config theme). contrast is unreadable on a white background
-  aitop --color-blind  red-green color blind palette. Waiting, money, warnings and diffs use yellow and blue (AITOP_COLOR_BLIND=1, config colorBlind). Works with --theme
-  aitop --lang ko|en  language for the screen, --help, --doctor and error messages (AITOP_LANG, config lang, else Korean when LC_ALL, LC_MESSAGES or LANG starts with ko)
-  aitop --no-bell · --no-all · --no-show-requests · --no-notify · --no-on-waiting · --no-budget-day · --no-debug · --no-color-blind · --no-remote  turn off a config file setting for this run
-  aitop --debug    write a debug log (AITOP_DEBUG=1, config debug). Useful when a log format changes and values go blank
-                   {logPath} (keeps one .1 file past 1MB, writes only error and file names, masks secrets)
-  aitop --print-config  show each setting with its value, source (flag/env/file/default) and the config file path (works with --json)
-  aitop --version  show the installed version
-
-  AITOP_ICONS=plain  turn off the Nerd Font icon in the window title and the WezTerm tab values (ascii also makes the logo ASCII)
+                   over 3 minutes (config doneMinutes, approval waits not counted) waits for its next instruction. context: once when context passes 90% (again after it drops below 85%)`,
+  'hall.onWaiting': `  aitop --on-waiting <cmd>  run a command with /bin/sh -c (cmd.exe /c on Windows) when there is something to notify (runs as you, 10 second limit). Follows the --notify kinds (even with --no-notify)
+                   Session info is passed only in env vars: AITOP_EVENT(waiting|done|context) AITOP_TOOL AITOP_PROJECT AITOP_SESSION_ID AITOP_CWD AITOP_WAITING_FOR AITOP_HOST(remote sessions only)`,
+  'hall.showRequests': `  aitop --show-requests  show full waiting requests in the detail panel and --json (AITOP_SHOW_REQUESTS=1). Secret masking is best effort, so secrets in commands may show`,
+  'hall.budgetDay': `  aitop --budget-day <usd>  daily budget. The header shows today $12.30/$50, and it warns when the projected end-of-day cost (today + recent rate until midnight, always API cost)
+                   passes 80%, and in the warning color with ! past 100% (AITOP_BUDGET_DAY, config budgetDay)`,
+  'hall.theme': `  aitop --theme auto|dark|light|contrast  color theme. dark for a dark background, light for a white one, contrast is high contrast for a black background
+                   (text at 7:1 or more, color blind safe). auto (default) picks dark or light from COLORFGBG (AITOP_THEME, config theme). contrast is unreadable on a white background`,
+  'hall.colorBlind': `  aitop --color-blind  red-green color blind palette. Waiting, money, warnings and diffs use yellow and blue (AITOP_COLOR_BLIND=1, config colorBlind). Works with --theme`,
+  'hall.lang': `  aitop --lang ko|en  language for the screen, --help, --doctor and error messages (AITOP_LANG, config lang, else Korean when LC_ALL, LC_MESSAGES or LANG starts with ko)`,
+  'hall.noFlags': `  aitop --no-bell · --no-all · --no-show-requests · --no-notify · --no-on-waiting · --no-budget-day · --no-debug · --no-color-blind · --no-remote  turn off a config file setting for this run`,
+  'hall.debug': `  aitop --debug    write a debug log (AITOP_DEBUG=1, config debug). Useful when a log format changes and values go blank
+                   {logPath} (keeps one .1 file past 1MB, writes only error and file names, masks secrets)`,
+  'hall.printConfig': `  aitop --print-config  show each setting with its value, source (flag/env/file/default) and the config file path (works with --json)`,
+  'hall.version': `  aitop --version  show the installed version`,
+  'hall.env': `  AITOP_ICONS=plain  turn off the Nerd Font icon in the window title and the WezTerm tab values (ascii also makes the logo ASCII)
   AITOP_AMBIGUOUS=wide  for terminals that draw ambiguous width symbols like ·, →, ─, ● as 2 columns (East Asian width). Uses 1 column symbols so lines stay aligned (config ambiguous)
   AITOP_PROF=<file>  append one JSON line per refresh to that file: time per source, bytes read and how long the refresh blocked.
-                   Prints a one line summary to stderr on exit (refresh block time p95, loop delay max, startup kept apart). For performance checks (live screen only, ignored with --once, --json, --line, --report)
-
-  Config file: {configPath}
+                   Prints a one line summary to stderr on exit (refresh block time p95, loop delay max, startup kept apart). For performance checks (live screen only, ignored with --once, --json, --line, --report)`,
+  'hall.config': `  Config file: {configPath}
     e.g. { "theme": "light", "icons": "plain", "bell": true, "notify": true, "onWaiting": "say waiting", "budgetDay": 50, "ambiguous": "wide", "hideIdleTools": false, "lang": "en" }
     notify can also be a list like ["waiting", "done", "context"] to pick the kinds. doneMinutes: busy time (minutes, default 3) before a done notice
     hideIdleTools: hide tools with no running session and no use in 7 days from the tool line under the header (default true, false always shows all)
@@ -199,53 +198,55 @@ const HELP_EN = `{logo} aitop - watch Claude Code, Codex, Antigravity and Gemini
       With a config list, an inherited CLAUDE_CONFIG_DIR or CODEX_HOME is not used (without one, that path is read)
     remotes: remote hosts to show (e.g. ["dev", "wsl:Ubuntu"]). --remote overrides it
     onWaiting is accepted only when you own the file and no group or other user can write it (chmod 600).
-    Order: option > env var > config file. Bad values are ignored and reported by --doctor.
-
-{keys}
+    Order: option > env var > config file. Bad values are ignored and reported by --doctor.`,
+  'hall.keys': `{keys}
   Press ? on the live screen to see the keys for the current view first
-  y copies the selected session's resume command to the clipboard with OSC 52. Terminals without it (tmux needs set-clipboard on) ignore it silently, so copy it from the detail panel`;
+  y copies the selected session's resume command to the clipboard with OSC 52. Terminals without it (tmux needs set-clipboard on) ignore it silently, so copy it from the detail panel`,
+};
 
-// aitop --help 요약 (#375). 80칸 안, 20줄 이하. 폭을 보지 않는 고정 글이다. 전체는 --help all (HELP_KO).
-const SUMMARY_KO = `{logo} aitop - Claude Code · Codex · Antigravity · Gemini 세션 실시간 모니터
+// aitop --help 요약 (#375)의 블록. 80칸 안, 20줄 이하. 폭을 보지 않는 고정 글이다. 순서는 help.mjs 의 HELP_SUMMARY.
+const SUMMARY_KO = {
+  'hsum.head': `{logo} aitop - Claude Code · Codex · Antigravity · Gemini 세션 실시간 모니터
 
-  aitop            실시간 화면. 화면에서 ? 를 누르면 키 목록
-  aitop --once     현재 상태를 한 번 출력하고 끝낸다 (--all: 끝난 세션도)
-  aitop --json     세션 목록과 사용량 합계를 JSON 으로 한 번 출력한다
-  aitop --line     tmux 상태줄용 한 줄 (오늘 비용 · 응답 대기 · 작업 중)
-  aitop --report daily|monthly|sessions|trace  날짜별·달별·세션별 비용 보고서
-  aitop --remote <호스트,...>  SSH 원격과 WSL 배포판의 세션도 함께 본다
-  aitop --notify   응답 대기 세션이 생기면 데스크톱 알림 (--bell: 터미널 벨)
-  aitop --budget-day <달러>  하루 예산을 헤더에 보이고 넘을 것 같으면 알린다
-  aitop --theme auto|dark|light|contrast  색 테마
-  aitop --lang ko|en  화면 · 도움말 · 오류 문구의 언어
-  aitop --doctor   기록 · 실행 중인 프로세스 · 설정 파일 점검
-
-  키: {keys}
+  aitop            실시간 화면. 화면에서 ? 를 누르면 키 목록`,
+  'hsum.once': `  aitop --once     현재 상태를 한 번 출력하고 끝낸다 (--all: 끝난 세션도)`,
+  'hsum.json': `  aitop --json     세션 목록과 사용량 합계를 JSON 으로 한 번 출력한다`,
+  'hsum.line': `  aitop --line     tmux 상태줄용 한 줄 (오늘 비용 · 응답 대기 · 작업 중)`,
+  'hsum.report': `  aitop --report daily|monthly|sessions|trace  날짜별·달별·세션별 비용 보고서`,
+  'hsum.remote': `  aitop --remote <호스트,...>  SSH 원격과 WSL 배포판의 세션도 함께 본다`,
+  'hsum.notify': `  aitop --notify   응답 대기 세션이 생기면 데스크톱 알림 (--bell: 터미널 벨)`,
+  'hsum.budgetDay': `  aitop --budget-day <달러>  하루 예산을 헤더에 보이고 넘을 것 같으면 알린다`,
+  'hsum.theme': `  aitop --theme auto|dark|light|contrast  색 테마`,
+  'hsum.lang': `  aitop --lang ko|en  화면 · 도움말 · 오류 문구의 언어`,
+  'hsum.doctor': `  aitop --doctor   기록 · 실행 중인 프로세스 · 설정 파일 점검`,
+  'hsum.foot': `  키: {keys}
   설정 파일: {configPath}
-  모든 옵션과 화면별 키: aitop --help all`;
+  모든 옵션과 화면별 키: aitop --help all`,
+};
 
-const SUMMARY_EN = `{logo} aitop - live monitor for Claude Code, Codex, Antigravity, Gemini sessions
+const SUMMARY_EN = {
+  'hsum.head': `{logo} aitop - live monitor for Claude Code, Codex, Antigravity, Gemini sessions
 
-  aitop            live screen. Press ? there for the key list
-  aitop --once     print the current state once and exit (--all: ended too)
-  aitop --json     print the session list and usage totals as JSON once
-  aitop --line     one line for the tmux status bar (cost, waiting, running)
-  aitop --report daily|monthly|sessions|trace  usage and cost reports
-  aitop --remote <host,...>  also show sessions on SSH hosts and WSL distros
-  aitop --notify   desktop notification when a session waits (--bell: bell)
-  aitop --budget-day <usd>  daily budget, shown in the header
-  aitop --theme auto|dark|light|contrast  color theme
-  aitop --lang ko|en  language for the screen, help and errors
-  aitop --doctor   check logs, running processes and the config file
-
-  Keys: {keys}
+  aitop            live screen. Press ? there for the key list`,
+  'hsum.once': `  aitop --once     print the current state once and exit (--all: ended too)`,
+  'hsum.json': `  aitop --json     print the session list and usage totals as JSON once`,
+  'hsum.line': `  aitop --line     one line for the tmux status bar (cost, waiting, running)`,
+  'hsum.report': `  aitop --report daily|monthly|sessions|trace  usage and cost reports`,
+  'hsum.remote': `  aitop --remote <host,...>  also show sessions on SSH hosts and WSL distros`,
+  'hsum.notify': `  aitop --notify   desktop notification when a session waits (--bell: bell)`,
+  'hsum.budgetDay': `  aitop --budget-day <usd>  daily budget, shown in the header`,
+  'hsum.theme': `  aitop --theme auto|dark|light|contrast  color theme`,
+  'hsum.lang': `  aitop --lang ko|en  language for the screen, help and errors`,
+  'hsum.doctor': `  aitop --doctor   check logs, running processes and the config file`,
+  'hsum.foot': `  Keys: {keys}
   Config file: {configPath}
-  All options and keys per view: aitop --help all`;
+  All options and keys per view: aitop --help all`,
+};
 
 export const STRINGS = {
   ko: {
-    'help.usage': HELP_KO,
-    'help.summary': SUMMARY_KO,
+    ...HELP_KO,
+    ...SUMMARY_KO,
     'help.keys': '키',
     // 키 안내의 화면 이름과 키 짧은 이름. 화면 안 도움말(help.mjs 의 VIEWS)도 이 ko 값을 쓴다.
     'view.table': '세션 표',
@@ -869,8 +870,8 @@ export const STRINGS = {
     'phase.approve': '도구 허락',
   },
   en: {
-    'help.usage': HELP_EN,
-    'help.summary': SUMMARY_EN,
+    ...HELP_EN,
+    ...SUMMARY_EN,
     'help.keys': 'Keys',
     'view.table': 'Session table',
     'view.detail': 'Detail panel',
