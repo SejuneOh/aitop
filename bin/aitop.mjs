@@ -19,9 +19,8 @@ const { reportOption } = await import('../src/report.mjs');
 const { suggest } = await import('../src/suggest.mjs');
 const { mask, setAmbiguous, stripControl } = await import('../src/text.mjs');
 
-const KNOWN = new Set(['-h', '--help', '-v', '--version', '--once', '--all', '--json', '--doctor', '--bell', '--show-requests', '--print-config', '--no-bell', '--no-all', '--no-show-requests', '--debug', '--no-debug', '--color-blind', '--no-color-blind']);
-// 잘못 친 옵션에 제안할 후보. KNOWN 의 긴 옵션과, 다른 모듈이 먼저 꺼내는 값 옵션을 합친다.
-const OPTIONS = [...[...KNOWN].filter((o) => o.startsWith('--')), '--theme', '--lang', '--notify', '--no-notify', '--on-waiting', '--no-on-waiting', '--budget-day', '--no-budget-day', '--line', '--line-width', '--report', '--by', '--days', '--months', '--since', '--plan', '--md', '--show-prompts', '--remote', '--no-remote', '--statusline'];
+// 값 없는 옵션(KNOWN)과 잘못 친 옵션에 제안할 후보(OPTIONS)는 옵션 표 한 곳에서 만든다 (#386).
+const { KNOWN, SUGGEST: OPTIONS } = await import('../src/cli/options.mjs');
 const VERSION = JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf8')).version;
 
 // 언어는 다른 옵션의 오류 문구보다 먼저 정한다: --lang > AITOP_LANG > 설정 파일 lang > LC_ALL > LC_MESSAGES > LANG.
