@@ -69,6 +69,31 @@
   "stdout": "",
   "stderr": "aitop: 알 수 없는 옵션 --ince (혹시 --once?)\naitop: 전체 옵션은 aitop --help\n"
  },
+ "ko --line --help": {
+  "status": 0,
+  "stdout": "⣠⣴⣾ aitop - Claude Code · Codex · Antigravity · Gemini 세션 실시간 모니터\n\n  aitop            실시간 화면. 화면에서 ? 를 누르면 키 목록\n  aitop --once     현재 상태를 한 번 출력하고 끝낸다 (--all: 끝난 세션도)\n  aitop --json     세션 목록과 사용량 합계를 JSON 으로 한 번 출력한다\n  aitop --line     tmux 상태줄용 한 줄 (오늘 비용 · 응답 대기 · 작업 중)\n  aitop --report daily|monthly|sessions|trace  날짜별·달별·세션별 비용 보고서\n  aitop --remote <호스트,...>  SSH 원격과 WSL 배포판의 세션도 함께 본다\n  aitop --notify   응답 대기 세션이 생기면 데스크톱 알림 (--bell: 터미널 벨)\n  aitop --budget-day <달러>  하루 예산을 헤더에 보이고 넘을 것 같으면 알린다\n  aitop --theme auto|dark|light|contrast  색 테마\n  aitop --lang ko|en  화면 · 도움말 · 오류 문구의 언어\n  aitop --doctor   기록 · 실행 중인 프로세스 · 설정 파일 점검\n\n  키: / 검색 · ⏎ 상세 · s 정렬 · g 묶기 · d 칸 · ? 키 목록 · q 끝\n  설정 파일: <ROOT>/config/aitop/config.json\n  모든 옵션과 화면별 키: aitop --help all\n",
+  "stderr": ""
+ },
+ "ko --report daily --doctor": {
+  "status": 0,
+  "stdout": "날짜별 사용량 · 최근 30일 (<DATE> ~ <DATE>) · 도구별 · API 정가 환산",
+  "stderr": ""
+ },
+ "ko -v --help": {
+  "status": 0,
+  "stdout": "⣠⣴⣾ aitop - Claude Code · Codex · Antigravity · Gemini 세션 실시간 모니터\n\n  aitop            실시간 화면. 화면에서 ? 를 누르면 키 목록\n  aitop --once     현재 상태를 한 번 출력하고 끝낸다 (--all: 끝난 세션도)\n  aitop --json     세션 목록과 사용량 합계를 JSON 으로 한 번 출력한다\n  aitop --line     tmux 상태줄용 한 줄 (오늘 비용 · 응답 대기 · 작업 중)\n  aitop --report daily|monthly|sessions|trace  날짜별·달별·세션별 비용 보고서\n  aitop --remote <호스트,...>  SSH 원격과 WSL 배포판의 세션도 함께 본다\n  aitop --notify   응답 대기 세션이 생기면 데스크톱 알림 (--bell: 터미널 벨)\n  aitop --budget-day <달러>  하루 예산을 헤더에 보이고 넘을 것 같으면 알린다\n  aitop --theme auto|dark|light|contrast  색 테마\n  aitop --lang ko|en  화면 · 도움말 · 오류 문구의 언어\n  aitop --doctor   기록 · 실행 중인 프로세스 · 설정 파일 점검\n\n  키: / 검색 · ⏎ 상세 · s 정렬 · g 묶기 · d 칸 · ? 키 목록 · q 끝\n  설정 파일: <ROOT>/config/aitop/config.json\n  모든 옵션과 화면별 키: aitop --help all\n",
+  "stderr": ""
+ },
+ "ko --print-config --line": {
+  "status": 0,
+  "stdout": "설정 파일: <ROOT>/config/aitop/config.json (없음)\n\ntheme         auto         default\nicons         \"plain\"      env\nbell          false        default\nshowRequests  false        default\nall           false        default\nnotify        false        default\ndoneMinutes   3            default\nonWaiting     -            default\ndebug         false        default\nbudgetDay     -            default\ncolorBlind    false        default\nhideIdleTools true         default\nambiguous     \"narrow\"     default\nlang          \"ko\"         env\nclaudeDirs    <ROOT>/claude-missing env (CLAUDE_CONFIG_DIR)\ncodexHomes    <ROOT>/codex-missing env (CODEX_HOME)\nagyApp        false        env (AITOP_AGY_HOME)\ncowork        false        env\nremotes       -            default\n",
+  "stderr": ""
+ },
+ "ko --once --json": {
+  "status": 0,
+  "stdout": "version,schema,at,tools,usage,limits,remotes,sessions",
+  "stderr": ""
+ },
  "en --help": {
   "status": 0,
   "stdout": "⣠⣴⣾ aitop - live monitor for Claude Code, Codex, Antigravity, Gemini sessions\n\n  aitop            live screen. Press ? there for the key list\n  aitop --once     print the current state once and exit (--all: ended too)\n  aitop --json     print the session list and usage totals as JSON once\n  aitop --line     one line for the tmux status bar (cost, waiting, running)\n  aitop --report daily|monthly|sessions|trace  usage and cost reports\n  aitop --remote <host,...>  also show sessions on SSH hosts and WSL distros\n  aitop --notify   desktop notification when a session waits (--bell: bell)\n  aitop --budget-day <usd>  daily budget, shown in the header\n  aitop --theme auto|dark|light|contrast  color theme\n  aitop --lang ko|en  language for the screen, help and errors\n  aitop --doctor   check logs, running processes and the config file\n\n  Keys: / search · ⏎ detail · s sort · g group · d panel · ? keys · q quit\n  Config file: <ROOT>/config/aitop/config.json\n  All options and keys per view: aitop --help all\n",
@@ -138,5 +163,30 @@
   "status": 2,
   "stdout": "",
   "stderr": "aitop: unknown option --ince (did you mean --once?)\naitop: all options: aitop --help\n"
+ },
+ "en --line --help": {
+  "status": 0,
+  "stdout": "⣠⣴⣾ aitop - live monitor for Claude Code, Codex, Antigravity, Gemini sessions\n\n  aitop            live screen. Press ? there for the key list\n  aitop --once     print the current state once and exit (--all: ended too)\n  aitop --json     print the session list and usage totals as JSON once\n  aitop --line     one line for the tmux status bar (cost, waiting, running)\n  aitop --report daily|monthly|sessions|trace  usage and cost reports\n  aitop --remote <host,...>  also show sessions on SSH hosts and WSL distros\n  aitop --notify   desktop notification when a session waits (--bell: bell)\n  aitop --budget-day <usd>  daily budget, shown in the header\n  aitop --theme auto|dark|light|contrast  color theme\n  aitop --lang ko|en  language for the screen, help and errors\n  aitop --doctor   check logs, running processes and the config file\n\n  Keys: / search · ⏎ detail · s sort · g group · d panel · ? keys · q quit\n  Config file: <ROOT>/config/aitop/config.json\n  All options and keys per view: aitop --help all\n",
+  "stderr": ""
+ },
+ "en --report daily --doctor": {
+  "status": 0,
+  "stdout": "Daily usage, last 30 days (<DATE> to <DATE>), by tool, API list price",
+  "stderr": ""
+ },
+ "en -v --help": {
+  "status": 0,
+  "stdout": "⣠⣴⣾ aitop - live monitor for Claude Code, Codex, Antigravity, Gemini sessions\n\n  aitop            live screen. Press ? there for the key list\n  aitop --once     print the current state once and exit (--all: ended too)\n  aitop --json     print the session list and usage totals as JSON once\n  aitop --line     one line for the tmux status bar (cost, waiting, running)\n  aitop --report daily|monthly|sessions|trace  usage and cost reports\n  aitop --remote <host,...>  also show sessions on SSH hosts and WSL distros\n  aitop --notify   desktop notification when a session waits (--bell: bell)\n  aitop --budget-day <usd>  daily budget, shown in the header\n  aitop --theme auto|dark|light|contrast  color theme\n  aitop --lang ko|en  language for the screen, help and errors\n  aitop --doctor   check logs, running processes and the config file\n\n  Keys: / search · ⏎ detail · s sort · g group · d panel · ? keys · q quit\n  Config file: <ROOT>/config/aitop/config.json\n  All options and keys per view: aitop --help all\n",
+  "stderr": ""
+ },
+ "en --print-config --line": {
+  "status": 0,
+  "stdout": "Config file: <ROOT>/config/aitop/config.json (not found)\n\ntheme         auto         default\nicons         \"plain\"      env\nbell          false        default\nshowRequests  false        default\nall           false        default\nnotify        false        default\ndoneMinutes   3            default\nonWaiting     -            default\ndebug         false        default\nbudgetDay     -            default\ncolorBlind    false        default\nhideIdleTools true         default\nambiguous     \"narrow\"     default\nlang          \"en\"         env\nclaudeDirs    <ROOT>/claude-missing env (CLAUDE_CONFIG_DIR)\ncodexHomes    <ROOT>/codex-missing env (CODEX_HOME)\nagyApp        false        env (AITOP_AGY_HOME)\ncowork        false        env\nremotes       -            default\n",
+  "stderr": ""
+ },
+ "en --once --json": {
+  "status": 0,
+  "stdout": "version,schema,at,tools,usage,limits,remotes,sessions",
+  "stderr": ""
  }
 }

@@ -30,7 +30,7 @@ test('--help all · -h all · --help=all 은 같은 전체 도움말이고, 모�
   assert.equal(run(['--help=all']).stdout, all);
   assert.ok(all.split('\n').length > 40);
   // 옵션 목록은 손으로 적지 않고 옵션 표(cli/options.mjs)에서 가져온다 (#386).
-  for (const { name } of OPTION_TABLE) assert.ok(all.includes(name), name);
+  for (const { name } of OPTION_TABLE) assert.match(all, new RegExp(`(?<![\\w-])${name}(?![\\w-])`), name);
   assert.notEqual(run(['--help']).stdout, all);
 });
 

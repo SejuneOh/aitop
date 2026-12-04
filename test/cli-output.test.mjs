@@ -40,11 +40,16 @@ const run = (args, lang) => {
 
 const HELP = [['--help'], ['--help', 'all']];
 const UNKNOWN = [['--notfy'], ['--zzzzzz', '--onec'], ['all'], ['--help', 'foo'], ['--help', 'all', 'all'], ['-x'], ['--theme', 'lihgt'], ['--theme=blue'], ['--theme'], ['--statuslin'], ['--hell'], ['--ince']];
+// 모드 우선순위 끝-끝 조합. 날짜·시각처럼 매번 달라지는 출력은 결정적인 부분만 남긴다.
+const firstLine = (r) => ({ ...r, stdout: r.stdout.split('\n')[0].replace(/\d{4}-\d{2}-\d{2}/g, '<DATE>') });
+const jsonKeys = (r) => ({ ...r, stdout: Object.keys(JSON.parse(r.stdout)).join(',') });
+const MODES = [[['--line', '--help']], [['--report', 'daily', '--doctor'], firstLine], [['-v', '--help']], [['--print-config', '--line']], [['--once', '--json'], jsonKeys]];
 
-test('--help·--help all 과 알 수 없는 옵션 출력이 스냅숏과 같다 (ko·en)', () => {
+test('--help·--help all, 알 수 없는 옵션, 모드 조합 출력이 스냅숏과 같다 (ko·en)', () => {
   const got = {};
   for (const lang of ['ko', 'en']) {
     for (const args of [...HELP, ...UNKNOWN]) got[`${lang} ${args.join(' ')}`] = run(args, lang);
+    for (const [args, pick = (r) => r] of MODES) got[`${lang} ${args.join(' ')}`] = pick(run(args, lang));
   }
   if (UPDATE) writeFileSync(FILE, JSON.stringify(got, null, 1) + '\n');
   assert.ok(existsSync(FILE), '스냅숏 파일이 없다 (UPDATE_CLI_SNAPSHOT=1 로 만든다)');

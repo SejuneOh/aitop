@@ -5,7 +5,7 @@
 //   value: null(값 없음) | 'required'(값을 받음) | 'optional'(--x 또는 --x=<값>)
 //   by: 이 옵션을 꺼내는 곳. bin(바로 Set 으로 봄), lang(i18n langOption), notify(notifyOptions), budget(budgetDayOption),
 //       line(lineOption), report(reportOption), remote(remoteOption), theme(cli/args.mjs), statusline(bin 맨 앞 빠른 길)
-//   group: 묶음 이름 (설명용)
+//   group: 사람이 읽는 묶음 이름. 코드에서는 쓰지 않는다 (표를 훑을 때 비슷한 옵션을 알아보기 위한 설명용)
 //   help: --help all 에서 이 옵션을 설명하는 블록의 i18n 키, summary: --help 요약의 블록 키. 없으면 null.
 //
 // 행 순서는 예전 OPTIONS 배열 순서와 같아야 한다. 오타 제안은 같은 거리면 앞 후보를 고르므로
