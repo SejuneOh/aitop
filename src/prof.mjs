@@ -44,6 +44,19 @@ export function timed(name, fn, now = perfNow) {
   }
 }
 
+// 이름별 횟수 (#385: 앱 기록의 전체 확인·싼 확인 수). 기록 한 줄을 만들 때 비운다. 꺼져 있으면 아무것도 하지 않는다.
+let counts = new Map();
+export function bump(name, n = 1) {
+  if (prof.on) counts.set(name, (counts.get(name) ?? 0) + n);
+}
+
+// 쌓인 횟수를 꺼내고 비운다.
+export function takeCounts() {
+  const out = Object.fromEntries(counts);
+  counts = new Map();
+  return out;
+}
+
 // 시험용: 쌓인 자기 시간을 꺼내고 비운다.
 export function takeTimes() {
   const out = Object.fromEntries(acc);
@@ -66,7 +79,8 @@ const finite = (x) => (Number.isFinite(x) ? r2(x) : null);
 // 한 줄 기록을 만든다. 시각·히스토그램을 받지 않는 순수 함수라 시험에서 줄 모양을 본다.
 // budgets: collect 의 data.prof.budgets ({ 이름: { read, left, deadline, exhausted, endedAt } }).
 // syncMs: 이 갱신이 루프를 막은 동기 시간 (주기 갱신은 수집부터 그리기까지, 키 갱신은 refresh 까지).
-export function tickLine({ n, t, gapMs, cause, ready, more, shown, sessions, syncMs, refreshMs, collectMs, budgets = {}, times = {}, draw, profWriteMs }) {
+// counts: 이름별 횟수 (bump). 비어 있으면 줄에 넣지 않는다.
+export function tickLine({ n, t, gapMs, cause, ready, more, shown, sessions, syncMs, refreshMs, collectMs, budgets = {}, times = {}, draw, profWriteMs, counts = {} }) {
   const src = {};
   for (const name of SRC_NAMES) {
     const b = budgets[name];
@@ -96,6 +110,7 @@ export function tickLine({ n, t, gapMs, cause, ready, more, shown, sessions, syn
     ms,
     draw: { n: draw?.n ?? 0, renderMs: r2(draw?.renderMs ?? 0), writeMs: r2(draw?.writeMs ?? 0), bytes: draw?.bytes ?? 0 },
     profWriteMs: r2(profWriteMs ?? 0),
+    ...(Object.keys(counts).length ? { counts } : {}),
   };
   return JSON.stringify(line) + '\n';
 }
@@ -188,6 +203,7 @@ export function startProf(path, meta = {}, { open = openFile, write = writeSync,
   state.lastLag = now();
   state.lagTimer = timer(noteLag);
   acc = new Map();
+  counts = new Map();
   prof.on = true;
   return { ok: true };
 }
@@ -249,11 +265,12 @@ export function recordTick({ start, cause, ready, more, shown, sessions, syncMs,
   if (!prof.on) return;
   const s = state;
   const times = takeTimes();
+  const counts = takeCounts();
   const draw = s.draw;
   const sync = syncMs ?? refreshMs ?? 0;
   s.draw = fresh();
   s.ticks++;
-  const text = tickLine({ n: s.ticks, t: start - s.t0, gapMs: s.lastStart == null ? null : start - s.lastStart, cause, ready, more, shown, sessions, syncMs: sync, refreshMs, collectMs, budgets, times, draw, profWriteMs: s.lastWriteMs });
+  const text = tickLine({ n: s.ticks, t: start - s.t0, gapMs: s.lastStart == null ? null : start - s.lastStart, cause, ready, more, shown, sessions, syncMs: sync, refreshMs, collectMs, budgets, times, draw, profWriteMs: s.lastWriteMs, counts });
   s.lastStart = start;
   if (ready) {
     s.dists.sync.add(sync);
@@ -317,5 +334,6 @@ export function resetProf() {
   stopProf();
   state = null;
   acc = new Map();
+  counts = new Map();
   stack.length = 0;
 }

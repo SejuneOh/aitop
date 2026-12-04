@@ -41,6 +41,7 @@ function removeOldDirs() {
       // monthly.json(월별 보관함, monthly.mjs)과 깨져서 옆으로 옮긴 monthly.json.bad-* 도 사용자 기록이라 지우지 않는다.
       // sdk-parents.json(claude -p 실행의 기억된 부모)도 형식 버전과 상관없이 남긴다.
       // claude-limits.json(--statusline 이 저장한 Claude 한도, limits.mjs)도 남긴다. 오래된 값은 읽는 쪽이 숨긴다.
+      // 계정별 claude-limits-<12자>.json 과 남은 임시 파일은 아래 7일 규칙으로 지운다 (7일 지난 한도는 어차피 보이지 않는다).
       // hints.json(첫 실행 토스트를 본 적 있음)을 지우면 토스트가 다시 뜨므로 남긴다.
       if (d === NAME || d === 'summary.json' || d === 'claude-limits.json' || d === 'monthly.json' || d === PARENTS_FILE || d === HINTS_NAME || d.startsWith('monthly.json.bad-')) continue;
       const p = join(ROOT, d);
