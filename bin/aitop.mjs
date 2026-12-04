@@ -121,7 +121,7 @@ const { setDataDirs } = await import('../src/sources/dirs.mjs');
 const chosen = (k) => (config.values[k].source === 'default' ? undefined : opt[k]);
 setDataDirs({ claude: opt.claudeDirs, codex: opt.codexHomes, agyApp: chosen('agyApp'), cowork: chosen('cowork') });
 const { BRAND, userVarsSeq } = await import('../src/brand.mjs');
-const { keysBrief, keysText } = await import('../src/help.mjs');
+const { helpText } = await import('../src/help.mjs');
 const { debug, initLog, logPath } = await import('../src/log.mjs');
 
 // 실시간 화면에 들어간 뒤에는 restore 가 터미널을 되돌리고 훅을 끝낸다. 그 전에는 할 일이 없다.
@@ -136,8 +136,8 @@ process.on('unhandledRejection', (reason) => {
   process.exit(1);
 });
 
-// --help 문구는 i18n.mjs 의 help.summary(요약)와 help.usage(--help all) 표에 있다.
-const HELP = () => (helpAll ? t('help.usage', { logo: BRAND.logo, logPath: logPath(), configPath: config.path, keys: keysText().replace(/^/gm, '  ') }) : t('help.summary', { logo: BRAND.logo, configPath: config.path, keys: keysBrief() }));
+// --help 문구는 i18n.mjs 의 hsum.*(요약)와 hall.*(--help all) 블록을 help.mjs 의 helpText 가 이어 붙인다.
+const HELP = () => helpText({ all: helpAll, logo: BRAND.logo, logPath: logPath(), configPath: config.path });
 
 if (theme === '') {
   process.stderr.write(`aitop: ${t('cli.themeMissing')}\n`);
