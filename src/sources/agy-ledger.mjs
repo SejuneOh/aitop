@@ -80,12 +80,14 @@ export class AgyBook {
       // 마지막으로 끝까지 읽은 서명 (#362). 지금 서명이 같으면 열지 않고 확인을 마친다 (예전 캐시에는 없어 다시 읽는다).
       this.sig = typeof c.sig === 'string' ? c.sig : null;
       this.savedSig = this.sig;
+      // 그 서명을 본 때 (싼 확인의 QUIET_MS 판단, #385). 예전 캐시에는 없어 그때는 지금 시각으로 판단한다.
+      if (this.sig && Number.isFinite(c.sigAt)) this.sigAt = this.okSigAt = c.sigAt;
     }
   }
 
   // 캐시를 남긴 뒤 기록 파일이 바뀌어 들어섰으면(ino 가 다름) 불러온 장부를 버리고 처음부터 읽는다.
   dropCache() {
-    Object.assign(this, { idx: -1, model: null, days: {}, slots: {}, okAt: null, complete: false, sig: null, savedSig: null });
+    Object.assign(this, { idx: -1, model: null, days: {}, slots: {}, okAt: null, complete: false, sig: null, savedSig: null, sigAt: undefined, okSigAt: undefined });
   }
 
   // 빠졌을 수 있는 첫날. 끝까지 읽은 적이 있으면 그때의 날, 없으면 파일이 생긴 날, 그것도 모르면 맨 처음부터.
@@ -224,6 +226,8 @@ export class AgyBook {
       this.stale = false;
       this.failSig = null;
       this.okAt = mtime;
+      // 끝까지 읽은 서명을 본 때. 캐시에 서명과 함께 남겨 다시 켠 뒤에도 싼 확인의 QUIET_MS 판단에 쓴다.
+      this.okSigAt = this.sigAt;
     }
     if (result === 'exhausted') budget.exhausted = true;
     // 덜 쓰인 줄(torn)에서 멈췄으면 그 뒤가 빠졌을 수 있다. 파일이 바뀌면(마저 쓰이면) 다시 읽는다.
@@ -235,7 +239,7 @@ export class AgyBook {
   snapshot() {
     const sig = this.whole ? this.sig : null;
     this.savedSig = sig;
-    return { offset: 0, idx: this.idx, model: this.model, days: recentDays(this.days), slots: this.slots, okAt: this.okAt, ...(sig ? { sig } : {}) };
+    return { offset: 0, idx: this.idx, model: this.model, days: recentDays(this.days), slots: this.slots, okAt: this.okAt, ...(sig ? { sig, ...(Number.isFinite(this.okSigAt) ? { sigAt: this.okSigAt } : {}) } : {}) };
   }
 }
 
@@ -465,8 +469,9 @@ function settle(b, p, prev) {
 // 쓰는 중인지와 상관없이 가장 오래 확인하지 않은 것부터 본다. 한도를 넘으면 멈춘다 (다른 장부가 시간을 다 썼어도 적어도 MIN_APP_CHECKS 개는 본다).
 // 한도가 없으면(--once·--json·리포트) 모두 본다. 못 본 기록은 checkedAt 이 그대로라 다음 갱신에 앞쪽에 선다 (계속 밀리는 기록이 없다).
 // TTL 은 기록마다 쓰는 흔적의 나이로 정한다 (appTtl, #385). 한도가 없으면 나이와 상관없이 APP_TTL_MS 가 지난 것을 모두 보되
-// 쓰는 흔적이 없는 기록은 싼 확인으로 본다. 한도가 지난 뒤에는 쓰는 중이거나 HOT_MS 안에 쓰인 기록만 MIN_APP_CHECKS 까지 본다
-// (오늘 합계·5분 칸에 바로 잡혀야 하는 것은 이것들뿐이고, 차가운 기록까지 보면 장부가 갱신마다 한도를 넘었다).
+// 쓰는 흔적이 없는 기록은 싼 확인으로 본다. 한도가 지난 뒤에도 MIN_APP_CHECKS 까지는 채운다: 쓰는 중이거나 HOT_MS 안에 쓰인
+// 기록을 BUSY_FIRST 개까지 먼저 보고(오늘 합계·5분 칸에 바로 잡히게), 남는 몫은 기한이 가장 오래 지난 기록부터 본다.
+// 다른 장부가 갱신마다 한도를 다 써도 차가운 기록이 APP_CAP_MS 를 넘겨 계속 밀리지 않게 하고, 쓰는 중인 기록이 많아도 몫을 다 차지하지 않게 한다.
 // 이번 실행에서 확인을 마치지 못한 앱 기록이 남아 있으면 쓰는 중인 BUSY_FIRST 개만 다시 확인하고, 남은 시간은 첫 확인(checkApps)에 준다.
 // /mnt/c 에 기록이 수천 개면 TTL 재확인이 갱신 시간을 다 써서 첫 확인이 몇 분씩 밀렸다 (#362).
 // 확인한 기록의 경로를 돌려준다.
@@ -485,16 +490,29 @@ function recheckApps(files, budget) {
   const waiting = files.some((p) => inApp(p) && books.get(p).checkedAt == null);
   const order = waiting ? first : [...first, ...due.filter((p) => !picked.has(p))];
   const done = new Set();
-  for (const p of order) {
+  const check = (p) => {
     const b = books.get(p);
-    if (Date.now() >= deadline) {
-      if (done.size >= MIN_APP_CHECKS) break;
-      if (!hot(b, p, now)) continue;
-    }
     const prev = b.checkedAt;
     b.update(budget, !writing(p), takeStat(p));
     settle(b, p, prev);
     done.add(p);
+  };
+  let i = 0;
+  for (; i < order.length && Date.now() < deadline; i++) check(order[i]);
+  if (i < order.length && done.size < MIN_APP_CHECKS) {
+    // 한도가 지난 뒤의 몫: 쓰는 중이거나 갓 쓴 기록 BUSY_FIRST 개, 그다음 차가운 기록을 기한을 가장 오래 넘긴 것부터,
+    // 그래도 남으면 나머지 쓰는 중인 기록. 쓰는 중인 기록은 간격이 짧아 늘 더 오래 넘긴 것으로 보여, 한데 견주면 차가운 기록이 굶는다.
+    const rest = order.slice(i);
+    const isHot = (p) => hot(books.get(p), p, now);
+    const warm = rest.filter(isHot).slice(0, BUSY_FIRST);
+    const taken = new Set(warm);
+    const over = (p) => now - books.get(p).checkedAt - appTtl(books.get(p), p, now);
+    const cold = rest.filter((p) => !isHot(p)).sort((x, y) => over(y) - over(x) || (x < y ? -1 : x > y ? 1 : 0));
+    const more = rest.filter((p) => isHot(p) && !taken.has(p));
+    for (const p of [...warm, ...cold, ...more]) {
+      if (done.size >= MIN_APP_CHECKS) break;
+      check(p);
+    }
   }
   return done;
 }

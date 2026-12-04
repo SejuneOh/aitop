@@ -52,7 +52,13 @@ after(() => rmSync(base, { recursive: true, force: true }));
 
 const noSqlite = !loadSqlite() && 'agy 기록을 immutable 로 열 수 없는 Node (22.15 미만)';
 const conv = (id) => join(app, 'conversations', `${id}.db`);
-const setAt = (id, ms) => utimesSync(conv(id), ms / 1000, ms / 1000);
+// 수정 시각은 초 단위로 넣는다. utimesSync 에 소수 초를 주면 ns 로 바꾸며 반올림되어, statSync().mtimeMs 가 넣은 값과
+// 1μs 쯤 달라질 수 있다 (1796094936342.999 를 넣고 .998 을 읽음). 그러면 "수정 시각을 그대로 되돌린" 시험이 실제로는 수정 시각을
+// 바꾼 것이 되어 흔들렸다. 초 단위 값은 정확히 되돌아온다.
+const setAt = (id, ms) => {
+  const sec = Math.floor(ms / 1000);
+  utimesSync(conv(id), sec, sec);
+};
 
 // 호출 하나를 더한다: 단계 하나(만든 시각 at)와 그 단계를 가리키는 사용량 줄.
 function addCall(id, input, at) {
@@ -149,6 +155,7 @@ test('-wal 이 생긴 기록은 다음 갱신에 변경 카운터까지 보는 �
   const id = colds[0];
   const wal = `${conv(id)}-wal`;
   writeFileSync(wal, '');
+  t.after(() => rmSync(wal, { force: true }));
   t.mock.timers.tick(11_000);
   ledgerTest.relist();
   const { calls: c } = count(() => collectAgyLedger({ budget: roomy() }));
@@ -157,7 +164,6 @@ test('-wal 이 생긴 기록은 다음 갱신에 변경 카운터까지 보는 �
   assert.ok(c.some((x) => x.name === 'statSync' && x.path === wal), '-wal 을 stat 했다');
   assert.equal(checkedAt(id), Date.now());
   for (const other of colds.slice(1)) assert.equal(statsOf(c, other), 0, `${other}: 쓰는 흔적이 없어 아직`);
-  rmSync(wal);
 });
 
 test('-wal 을 합치며 본 파일만 바뀐 쓰기(수정 시각 그대로)도 10초 안에 반영한다', { skip: noSqlite }, (t) => {
@@ -167,6 +173,7 @@ test('-wal 을 합치며 본 파일만 바뀐 쓰기(수정 시각 그대로)도
   const wal = `${conv(id)}-wal`;
   const mtime = statSync(conv(id)).mtimeMs;
   writeFileSync(wal, '');
+  t.after(() => rmSync(wal, { force: true }));
   t.mock.timers.tick(11_000);
   ledgerTest.relist();
   collectAgyLedger({ budget: roomy() });
@@ -188,6 +195,10 @@ test('쓰는 중(-wal 이 있음)이면 수정 시각·크기가 그대로이고
   const id = colds[2];
   const wal = `${conv(id)}-wal`;
   writeFileSync(wal, '');
+  t.after(() => rmSync(wal, { force: true }));
+  // -wal 의 수정 시각도 초 단위로 넣어 정확히 되돌린다 (setAt 과 같은 까닭).
+  const walSec = Math.floor(Date.now() / 1000) - 5;
+  utimesSync(wal, walSec, walSec);
   t.mock.timers.tick(11_000);
   ledgerTest.relist();
   collectAgyLedger({ budget: roomy() });
@@ -197,13 +208,13 @@ test('쓰는 중(-wal 이 있음)이면 수정 시각·크기가 그대로이고
   addCall(id, 555, Date.now() - 1000);
   setAt(id, st.mtimeMs);
   writeFileSync(wal, '');
-  utimesSync(wal, w.mtimeMs / 1000, w.mtimeMs / 1000);
+  utimesSync(wal, walSec, walSec);
   assert.equal(statSync(conv(id)).size, st.size, '크기가 그대로인 쓰기');
   assert.equal(statSync(conv(id)).mtimeMs, st.mtimeMs);
+  assert.equal(statSync(wal).mtimeMs, w.mtimeMs);
   t.mock.timers.tick(11_000);
   const out = collectAgyLedger({ budget: roomy() });
   assert.equal(total(out), want + 555 + 1);
-  rmSync(wal);
 });
 
 test('다시 켠 뒤 한도 없는 첫 호출은 바뀌지 않은 기록을 열지 않고 목록의 stat 하나로 확인하며, 바뀐 기록만 다시 읽는다', { skip: noSqlite }, (t) => {
@@ -236,19 +247,34 @@ test('다시 켠 뒤 한도 없는 첫 호출은 바뀌지 않은 기록을 열�
   assert.equal(ledgerTest.opens() - o2, 0);
 });
 
-test('시간 한도가 끝난 갱신에서는 쓰는 중이거나 2분 안에 쓰인 기록만 다시 확인한다', { skip: noSqlite }, (t) => {
+test('시간 한도가 끝난 갱신은 쓰는 중인 기록을 먼저 보고, 남는 몫을 기한이 가장 오래 지난 기록으로 채워 4개만 본다', { skip: noSqlite }, (t) => {
   clock(t);
   fresh();
+  const t0 = Date.now();
   t.mock.timers.tick(601_000);
   const wal = `${conv('hot')}-wal`;
   writeFileSync(wal, '');
+  t.after(() => rmSync(wal, { force: true }));
   ledgerTest.relist();
   const b = past();
   const { calls: c } = count(() => collectAgyLedger({ budget: b }));
-  assert.ok(statsOf(c, 'hot') >= 1, '쓰는 중인 기록은 본다');
-  for (const id of all.filter((x) => x !== 'hot')) assert.equal(statsOf(c, id), 0, `${id}: 차가운 기록은 보지 않는다`);
+  // 기한을 넘긴 정도: warm 541초(60초 간격), day 301초(5분), cold 1초(10분). 같으면 경로 순서.
+  const want = ['hot', 'warm', 'day', colds[0]];
+  for (const id of all) assert.equal(checkedAt(id) !== t0, want.includes(id), `${id}`);
+  for (const id of colds.slice(1)) assert.equal(statsOf(c, id), 0, `${id}: 이번 몫 밖`);
   assert.equal(b.exhausted, false, '다 읽은 기록의 확인이 밀린 것은 읽기 한도 바닥이 아니다');
-  rmSync(wal);
+});
+
+test('갱신마다 시간 한도가 이미 끝나 있어도 기한 지난 차가운 기록은 10분 남짓 안에 다시 확인한다', { skip: noSqlite }, (t) => {
+  clock(t);
+  fresh();
+  const t0 = Date.now();
+  while (Date.now() - t0 < 660_000) {
+    t.mock.timers.tick(10_000);
+    collectAgyLedger({ budget: past() });
+  }
+  for (const id of all) assert.ok(checkedAt(id) > t0, `${id}: 다시 확인했다`);
+  for (const id of colds) assert.ok(checkedAt(id) >= t0 + 600_000, `${id}: 10분 간격보다 일찍 보지는 않는다`);
 });
 
 test('7일 밖의 옛 기록은 이번 실행에서 다시 stat 했으면 10분이 지나기 전에는 다시 보지 않는다', { skip: noSqlite }, (t) => {
@@ -263,6 +289,21 @@ test('7일 밖의 옛 기록은 이번 실행에서 다시 stat 했으면 10분�
   t.mock.timers.tick(601_000);
   const { calls: c } = count(() => collectAgyLedger({ budget: roomy() }));
   assert.equal(statsOf(c, OLD), 1, '10분이 지나면 다시 본다');
+});
+
+test('끝까지 읽을 때 수정 시각이 2초 안이던 서명은 다시 켠 뒤에도 싼 확인으로 끝내지 않는다 (캐시에 본 때를 남긴다)', { skip: noSqlite }, (t) => {
+  clock(t);
+  const id = 'fresh-0';
+  t.after(() => rmSync(conv(id), { force: true }));
+  addCall(id, 7, Date.now() - 2000);
+  setAt(id, Date.now());
+  fresh();
+  flushCache();
+  ledgerTest.reset();
+  t.mock.timers.tick(60_000);
+  const { calls: c } = count(() => collectAgyLedger({ budget: createBudget() }));
+  assert.ok(opensOf(c, id) >= 1, '같은 시각 안의 쓰기를 놓치지 않게 변경 카운터를 본다');
+  for (const x of colds) assert.equal(opensOf(c, x), 0, `${x}: 싼 확인`);
 });
 
 test('한도 있는 갱신을 이어 가며 쌓은 합계(days·slots)는 한도 없이 처음부터 읽은 결과와 같다', { skip: noSqlite }, (t) => {

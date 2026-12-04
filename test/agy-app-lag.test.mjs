@@ -60,17 +60,12 @@ const ids = Array.from({ length: N }, (_, i) => `lag-${String(i).padStart(4, '0'
 // 가짜 기록에는 단계(호출 시각)가 없어 장부는 호출 시각을 읽을 때의 파일 수정 시각으로 어림한다.
 // 그 시각이 5분 칸 경계를 넘나들면 나눠 읽은 장부와 한 번에 읽은 장부가 다른 칸에 넣으므로, 수정 시각을 한 5분 칸 안에 고정한다.
 const fixedAt = (Math.floor(now / 300_000) * 300_000 - 600_000 + 60_000) / 1000;
+// 가장 긴 재확인 간격 (agy-ledger.mjs 의 APP_CAP_MS, #385). 이만큼 지나면 기록 나이와 상관없이 모두 기한이 지난다.
+const APP_CAP_MS = 10 * 60_000;
 const pin = (id) => utimesSync(join(app, 'conversations', `${id}.db`), fixedAt, fixedAt);
 // 다시 쓴 기록의 수정 시각. 같은 5분 칸 안이지만 처음 값과 달라, 싼 확인(수정 시각·크기, #385)도 바뀐 것을 안다.
 const repin = (id) => utimesSync(join(app, 'conversations', `${id}.db`), fixedAt + 1, fixedAt + 1);
-// 장부에 있는 앱 기록을 모두 방금 쓴 것으로 둔다 (#385). 시간 한도가 지난 갱신은 쓰는 중이거나 2분 안에 쓰인 기록만 다시 확인해서,
-// 한도가 끝난 갱신을 이어 가며 공평하게 도는지 보는 테스트는 기록을 이렇게 데워 둔다.
-const heat = () => {
-  for (const id of ids) {
-    const b = ledgerTest.book(join(app, 'conversations', `${id}.db`));
-    if (b) b.walSeenAt = Date.now();
-  }
-};
+
 if (loadSqlite()) {
   ids.forEach((id, i) => fx.makeConversation(app, id, [{ input: i + 1, output: 1 }]));
   ids.forEach(pin);
@@ -102,8 +97,7 @@ test(`장부: 앱 기록 ${N}개의 TTL 이 다 끝나도 한도 있는 갱신 1
   const want = total(full);
   assert.equal(want, (N * (N + 1)) / 2 + N);
 
-  heat();
-  ledgerTest.age(APP_TTL_MS);
+  ledgerTest.age(APP_CAP_MS);
   const seen = new Map();
   let ticks = 0;
   while (seen.size < N && ticks < N) {
@@ -138,7 +132,6 @@ test('장부: 한도 있는 갱신을 이어 가면 바뀐 기록도 결국 세�
   pin(ids[7]);
   const wals = [ids[123], ids[7]].map((id) => join(app, 'conversations', `${id}.db-wal`));
   for (const w of wals) writeFileSync(w, '');
-  heat();
   // 목록을 다시 만들어 -wal 을 보게 한다 (LIST_TTL_MS).
   ledgerTest.age(30_000);
   // 바뀐 두 기록을 첫 갱신에서 함께 확인하게 맨 앞에 세운다 (기계 속도에 따라 같은 갱신에 들 수도, 아닐 수도 있어서 정해 둔다).
@@ -258,8 +251,7 @@ test('장부: 쓰는 중인(-wal 이 있는) 기록이 많아도 앞당기는 �
   const busy = paths.slice(-100);
   for (const p of busy) writeFileSync(`${p}-wal`, '');
   const target = paths[9];
-  heat();
-  ledgerTest.age(30_000);
+  ledgerTest.age(APP_CAP_MS);
   const before = ledgerTest.book(target).checkedAt;
   let ticks = 0;
   while (ledgerTest.book(target).checkedAt === before && ticks < 50) {
