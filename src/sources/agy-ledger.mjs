@@ -9,6 +9,7 @@ import { openReadOnly, loadSqlite } from '../sqlite.mjs';
 import { loadCache, markDirty } from '../cache.mjs';
 import { dayKey, addSlot, addModel, recentDays } from './common.mjs';
 import { debugIo } from '../log.mjs';
+import { bump } from '../prof.mjs';
 
 // 2: 사용량 벡터, 날짜 400일 보관 (#164). 끝까지 읽은 서명(sig)은 #362 에서 더했다 (없으면 다시 읽어 예전 캐시와 맞는다).
 const KIND = 'agy-ledger2';
@@ -25,6 +26,20 @@ const MIN_APP_CHECKS = 4;
 const MIN_LIST_STATS = 16;
 // 그 가운데 쓰는 중이라 앞당겨 보는 기록의 최대 수. 나머지 몫은 오래 확인하지 않은 순서라 -wal 이 많아도 굶는 기록이 없다.
 const BUSY_FIRST = 2;
+// 앱 기록을 다시 확인하는 간격을 쓰는 흔적의 나이에 따라 늘린다 (#385). WSL 의 /mnt/c 앱 폴더에는 7일 안의 기록이 수천 개라
+// 모두 APP_TTL_MS 마다 보면 확인이 늘 밀려 장부가 갱신마다 시간 한도를 다 썼다. 쓰는 흔적은 수정 시각과 -wal 을 마지막으로 본 때 가운데 늦은 것이다.
+// 쓰는 중이거나 HOT_MS 안이면 APP_TTL_MS, 그 뒤는 [나이 상한, 간격] 차례, 그 밖은 APP_CAP_MS.
+const HOT_MS = 2 * 60_000;
+const TTL_STEPS = [
+  [HOT_MS, APP_TTL_MS],
+  [3600_000, 60_000],
+  [86400_000, 5 * 60_000],
+];
+// 가장 긴 재확인 간격. 꺼 두었던 앱이 -wal 없이 쓴 기록도 이 안에는 잡힌다 (7일 밖으로 본 옛 기록 다시 보기에도 쓴다).
+const APP_CAP_MS = 10 * 60_000;
+// 싼 확인 (#385): 지난 서명의 수정 시각이 그 서명을 본 때보다 이만큼 앞섰어야 수정 시각·크기만 견준다.
+// 수정 시각이 거친 파일 시스템에서 같은 시각 안에 한 번 더 쓰면 수정 시각·크기가 그대로일 수 있어, 그런 때는 변경 카운터까지 본다.
+const QUIET_MS = 2000;
 
 const outOf = (budget) => budget.left <= 0 || (budget.read > 0 && Date.now() >= (budget.deadline ?? Infinity));
 // 하루 합계 안의 모델별 몫도 따로 복사해, 읽다가 버릴 때 원래 장부가 바뀌지 않게 한다.
@@ -65,12 +80,14 @@ export class AgyBook {
       // 마지막으로 끝까지 읽은 서명 (#362). 지금 서명이 같으면 열지 않고 확인을 마친다 (예전 캐시에는 없어 다시 읽는다).
       this.sig = typeof c.sig === 'string' ? c.sig : null;
       this.savedSig = this.sig;
+      // 그 서명을 본 때 (싼 확인의 QUIET_MS 판단, #385). 예전 캐시에는 없어 그때는 지금 시각으로 판단한다.
+      if (this.sig && Number.isFinite(c.sigAt)) this.sigAt = this.okSigAt = c.sigAt;
     }
   }
 
   // 캐시를 남긴 뒤 기록 파일이 바뀌어 들어섰으면(ino 가 다름) 불러온 장부를 버리고 처음부터 읽는다.
   dropCache() {
-    Object.assign(this, { idx: -1, model: null, days: {}, slots: {}, okAt: null, complete: false, sig: null, savedSig: null });
+    Object.assign(this, { idx: -1, model: null, days: {}, slots: {}, okAt: null, complete: false, sig: null, savedSig: null, sigAt: undefined, okSigAt: undefined });
   }
 
   // 빠졌을 수 있는 첫날. 끝까지 읽은 적이 있으면 그때의 날, 없으면 파일이 생긴 날, 그것도 모르면 맨 처음부터.
@@ -88,10 +105,52 @@ export class AgyBook {
     this.failSig = sig;
   }
 
-  update(budget) {
+  // 싼 확인 (#385). 쓰는 흔적이 없는 앱 기록은 본 파일 stat 하나로 수정 시각·크기만 지난 서명과 견준다 (변경 카운터를 읽으려고
+  // 열고 닫는 것과 -wal stat 을 하지 않는다. /mnt/c 에서는 이것들이 하나에 약 0.6ms 다).
+  // 지난 서명은 이번 실행에서 본 것(없으면 캐시에 남은 끝까지 읽은 서명)이고, 다 읽었거나 실패로 멈춰 둔 서명이어야 한다
+  // (덜 읽은 기록은 이어 읽어야 한다). 그 서명에 -wal 이 있었으면 합치기(체크포인트)로 본 파일만 바뀌었을 수 있어 쓰지 않는다.
+  // 같으면 true (서명 그대로 확인을 마친다), 다르면 그 stat 으로 만든 서명(sigStat 결과), 쓸 수 없으면 undefined.
+  // pre: 이번 호출의 목록에서 방금 본 stat (한도 없는 목록, recentFiles). 있으면 다시 stat 하지 않는다.
+  quick(pre) {
+    const last = this.seenSig === undefined ? this.sig : this.seenSig;
+    if (last == null || (last !== this.sig && last !== this.failSig) || !last.endsWith(';-')) return undefined;
+    const parts = last.split(';');
+    if (parts.length !== 3) return undefined;
+    const key = parts[1];
+    if (!(Number(key.slice(0, key.lastIndexOf(':'))) <= (this.sigAt ?? Date.now()) - QUIET_MS)) return undefined;
+    let st = pre;
+    try {
+      st ??= statSync(this.path);
+    } catch {
+      return undefined;
+    }
+    // 캐시를 남긴 뒤 다른 파일이 들어섰으면(ino 가 다름) 전체 확인에서 장부를 버린다.
+    if (`${st.mtimeMs}:${st.size}` !== key || (this.ino !== undefined && st.ino !== this.ino)) return sigStat(this.path, true, st);
+    quicks++;
+    // AITOP_PROF: 앱 기록의 싼 확인 수.
+    bump('agyAppQuick');
+    this.ino = undefined;
+    this.seenSig = last;
+    this.lastSize = st.size;
+    this.mtime = st.mtimeMs;
+    return true;
+  }
+
+  // cheap: 싼 확인을 먼저 해 볼지 (쓰는 흔적이 없는 앱 기록). pre: quick 의 pre.
+  update(budget, cheap = false, pre = null) {
+    let s = cheap ? this.quick(pre) : undefined;
+    if (s === true) return;
     // 서명을 본 stat 하나를 크기·수정 시각에도 나눠 쓴다 (따로 stat 하지 않는다, #326).
-    const s = sigStat(this.path);
+    s ??= sigStat(this.path, true, pre);
+    fulls++;
+    // AITOP_PROF: 앱 기록의 전체 확인(변경 카운터·-wal 까지) 수.
+    if (inApp(this.path)) bump('agyAppFull');
     const sig = s?.sig ?? null;
+    if (s) {
+      // 서명을 본 때 (싼 확인의 QUIET_MS 판단). -wal 이 보였으면 쓰는 흔적으로도 남긴다 (재확인 간격, appTtl).
+      this.sigAt = Date.now();
+      if (!sig.endsWith(';-')) this.walSeenAt = this.sigAt;
+    }
     // 이번에 본 서명. 끝까지 읽었는지(sig) 또는 실패로 멈춰 둔 것인지(failSig) 판단에 쓴다 (앱 폴더 TTL, #303).
     this.seenSig = sig;
     // 이번에 본 크기 (없으면 0). 갱신마다 장부 전체 크기와 '집계 중' 진행률에 쓴다.
@@ -167,6 +226,8 @@ export class AgyBook {
       this.stale = false;
       this.failSig = null;
       this.okAt = mtime;
+      // 끝까지 읽은 서명을 본 때. 캐시에 서명과 함께 남겨 다시 켠 뒤에도 싼 확인의 QUIET_MS 판단에 쓴다.
+      this.okSigAt = this.sigAt;
     }
     if (result === 'exhausted') budget.exhausted = true;
     // 덜 쓰인 줄(torn)에서 멈췄으면 그 뒤가 빠졌을 수 있다. 파일이 바뀌면(마저 쓰이면) 다시 읽는다.
@@ -178,7 +239,7 @@ export class AgyBook {
   snapshot() {
     const sig = this.whole ? this.sig : null;
     this.savedSig = sig;
-    return { offset: 0, idx: this.idx, model: this.model, days: recentDays(this.days), slots: this.slots, okAt: this.okAt, ...(sig ? { sig } : {}) };
+    return { offset: 0, idx: this.idx, model: this.model, days: recentDays(this.days), slots: this.slots, okAt: this.okAt, ...(sig ? { sig, ...(Number.isFinite(this.okSigAt) ? { sigAt: this.okSigAt } : {}) } : {}) };
   }
 }
 
@@ -213,10 +274,13 @@ function recentFiles(days = DAYS, roots = agyRoots(), budget) {
   const later = [];
   // 시간 한도가 있을 때 처음 보는 앱 기록 이름. 한도 안에서만 stat 하고 나머지는 다음 갱신으로 미룬다 (#356).
   const unknown = [];
+  listStats = new Map();
   const look = (p) => {
     try {
       const st = statSync(p);
       const m = st.mtimeMs;
+      // 한도 없는 목록은 기록마다 stat 하므로, 같은 호출의 싼 확인이 이 stat 을 쓴다 (#385).
+      if (exact) listStats.set(p, st);
       // 크기도 남긴다. 아직 한 번도 확인하지 못한 앱 기록의 '집계 중' 진행률에 쓴다 (collectAgyLedger).
       known.set(p, { mtime: m, at: Date.now(), size: st.size });
       return m;
@@ -278,14 +342,18 @@ function recentFiles(days = DAYS, roots = agyRoots(), budget) {
     }
     if (deferred && budget) budget.exhausted = true;
   }
-  if (later.length) {
-    later.sort((x, y) => known.get(x).at - known.get(y).at || (x < y ? -1 : x > y ? 1 : 0));
+  // 이번 실행에서 이미 다시 stat 한 옛 기록(at 이 0 이 아님)은 APP_CAP_MS 가 지난 것만 다시 본다 (#385). 이 몫이 갱신마다
+  // 시간 한도를 다 써서 장부가 늘 한도까지 갔다. 다시 쓰이기 시작하면 대개 -wal 이 생겨 바로 잡힌다.
+  const t = Date.now();
+  const turn = later.filter((p) => known.get(p).at === 0 || t - known.get(p).at >= APP_CAP_MS);
+  if (turn.length) {
+    turn.sort((x, y) => known.get(x).at - known.get(y).at || (x < y ? -1 : x > y ? 1 : 0));
     const deadline = budget?.deadline ?? Infinity;
-    for (let i = 0; i < later.length; i++) {
+    for (let i = 0; i < turn.length; i++) {
       if (i >= MIN_APP_CHECKS && Date.now() >= deadline) break;
-      const m = look(later[i]);
-      if (m == null) known.delete(later[i]);
-      restat.set(later[i], m);
+      const m = look(turn[i]);
+      if (m == null) known.delete(turn[i]);
+      restat.set(turn[i], m);
     }
   }
   // 지난 실행이 남긴 수정 시각으로 7일 밖이라 본 기록 가운데 이번 실행에서 아직 다시 stat 하지 않은 것 (#362).
@@ -353,10 +421,30 @@ function saveAppList() {
 }
 // 지난번 목록에서 -wal 이 있던(쓰는 중인) 앱 기록 경로. 다시 확인 순서에서 앞에 둔다 (recheckApps).
 let appWals = new Set();
+// 한도 없는 목록이 이번 호출에서 본 앱 기록 stat (경로 → stat). 싼 확인이 한 번 쓰고 지운다 (#385).
+let listStats = new Map();
+const takeStat = (p) => {
+  const st = listStats.get(p) ?? null;
+  listStats.delete(p);
+  return st;
+};
 
 // 쓰는 중인 앱 기록인지. 목록을 새로 만들 때 본 -wal(30초마다)과 세션 수집이 10초마다 읽는 -wal 목록(cachedAppWal)을
 // 함께 본다. 둘 다 이미 읽은 폴더 목록이라 stat 이 늘지 않는다.
 const writing = (p) => appWals.has(p) || cachedAppWal(dirname(dirname(p))).has(basename(p, '.db'));
+
+// 쓰는 흔적이 마지막으로 보인 때: 수정 시각과 -wal 을 본 때(walSeenAt) 가운데 늦은 것.
+// -wal 을 합치며(체크포인트) 지우고 본 파일만 바꾸는 쓰기는 수정 시각이 아니라 walSeenAt 으로 HOT_MS 동안 짧은 간격에 남는다.
+const hotAt = (b) => Math.max(b.mtime ?? 0, b.walSeenAt ?? 0);
+// 쓰는 중이거나 HOT_MS 안에 쓰인 기록인지.
+const hot = (b, p, now) => writing(p) || now - hotAt(b) < HOT_MS;
+// 앱 기록 하나의 재확인 간격 (#385).
+function appTtl(b, p, now) {
+  if (writing(p)) return APP_TTL_MS;
+  const age = now - hotAt(b);
+  for (const [within, ttl] of TTL_STEPS) if (age < within) return ttl;
+  return APP_CAP_MS;
+}
 
 const books = new Map();
 
@@ -370,34 +458,61 @@ const settledNow = (b) => b.checkedAt != null;
 const cachedOnly = (b) => b.seenSig === undefined && b.sig != null;
 
 // 앱 기록의 확인을 마쳤을 때: 지금 서명까지 다 읽었거나 실패로 멈춰 둔 서명이면 TTL 을 시작하고, 아니면(덜 읽음·없음) 다음 갱신에 바로 본다.
+// 처음 마친 것을 흩는 폭은 그 기록의 재확인 간격에 비례한다 (settledAt).
 function settle(b, p, prev) {
-  b.checkedAt = b.seenSig != null && (b.seenSig === b.sig || b.seenSig === b.failSig) ? settledAt(prev, p) : null;
+  const now = Date.now();
+  b.checkedAt = b.seenSig != null && (b.seenSig === b.sig || b.seenSig === b.failSig) ? settledAt(prev, p, now, appTtl(b, p, now)) : null;
 }
 
 // TTL 이 끝난 앱 기록을 다시 확인한다 (#326). 확인(stat·헤더 읽기)도 /mnt/c 에서는 느려서 갱신 한도의 시간(deadline) 안에서만 한다.
 // 쓰는 중인(-wal 이 있는) 기록 가운데 오래 확인하지 않은 BUSY_FIRST 개를 먼저 보고(오늘 합계·5분 칸에 바로 잡히게), 그다음은
 // 쓰는 중인지와 상관없이 가장 오래 확인하지 않은 것부터 본다. 한도를 넘으면 멈춘다 (다른 장부가 시간을 다 썼어도 적어도 MIN_APP_CHECKS 개는 본다).
 // 한도가 없으면(--once·--json·리포트) 모두 본다. 못 본 기록은 checkedAt 이 그대로라 다음 갱신에 앞쪽에 선다 (계속 밀리는 기록이 없다).
+// TTL 은 기록마다 쓰는 흔적의 나이로 정한다 (appTtl, #385). 한도가 없으면 나이와 상관없이 APP_TTL_MS 가 지난 것을 모두 보되
+// 쓰는 흔적이 없는 기록은 싼 확인으로 본다. 한도가 지난 뒤에도 MIN_APP_CHECKS 까지는 채운다: 쓰는 중이거나 HOT_MS 안에 쓰인
+// 기록을 BUSY_FIRST 개까지 먼저 보고(오늘 합계·5분 칸에 바로 잡히게), 남는 몫은 기한이 가장 오래 지난 기록부터 본다.
+// 다른 장부가 갱신마다 한도를 다 써도 차가운 기록이 APP_CAP_MS 를 넘겨 계속 밀리지 않게 하고, 쓰는 중인 기록이 많아도 몫을 다 차지하지 않게 한다.
 // 이번 실행에서 확인을 마치지 못한 앱 기록이 남아 있으면 쓰는 중인 BUSY_FIRST 개만 다시 확인하고, 남은 시간은 첫 확인(checkApps)에 준다.
 // /mnt/c 에 기록이 수천 개면 TTL 재확인이 갱신 시간을 다 써서 첫 확인이 몇 분씩 밀렸다 (#362).
 // 확인한 기록의 경로를 돌려준다.
 function recheckApps(files, budget) {
   const now = Date.now();
-  const due = files.filter((p) => inApp(p) && books.get(p).checkedAt != null && now - books.get(p).checkedAt >= APP_TTL_MS);
+  const deadline = budget?.deadline ?? Infinity;
+  const exact = deadline === Infinity;
+  const due = files.filter((p) => {
+    if (!inApp(p)) return false;
+    const b = books.get(p);
+    return b.checkedAt != null && now - b.checkedAt >= (exact ? APP_TTL_MS : appTtl(b, p, now));
+  });
   due.sort((x, y) => books.get(x).checkedAt - books.get(y).checkedAt || (x < y ? -1 : x > y ? 1 : 0));
   const first = due.filter(writing).slice(0, BUSY_FIRST);
   const picked = new Set(first);
   const waiting = files.some((p) => inApp(p) && books.get(p).checkedAt == null);
   const order = waiting ? first : [...first, ...due.filter((p) => !picked.has(p))];
-  const deadline = budget?.deadline ?? Infinity;
   const done = new Set();
-  for (const p of order) {
-    if (done.size >= MIN_APP_CHECKS && Date.now() >= deadline) break;
+  const check = (p) => {
     const b = books.get(p);
     const prev = b.checkedAt;
-    b.update(budget);
+    b.update(budget, !writing(p), takeStat(p));
     settle(b, p, prev);
     done.add(p);
+  };
+  let i = 0;
+  for (; i < order.length && Date.now() < deadline; i++) check(order[i]);
+  if (i < order.length && done.size < MIN_APP_CHECKS) {
+    // 한도가 지난 뒤의 몫: 쓰는 중이거나 갓 쓴 기록 BUSY_FIRST 개, 그다음 차가운 기록을 기한을 가장 오래 넘긴 것부터,
+    // 그래도 남으면 나머지 쓰는 중인 기록. 쓰는 중인 기록은 간격이 짧아 늘 더 오래 넘긴 것으로 보여, 한데 견주면 차가운 기록이 굶는다.
+    const rest = order.slice(i);
+    const isHot = (p) => hot(books.get(p), p, now);
+    const warm = rest.filter(isHot).slice(0, BUSY_FIRST);
+    const taken = new Set(warm);
+    const over = (p) => now - books.get(p).checkedAt - appTtl(books.get(p), p, now);
+    const cold = rest.filter((p) => !isHot(p)).sort((x, y) => over(y) - over(x) || (x < y ? -1 : x > y ? 1 : 0));
+    const more = rest.filter((p) => isHot(p) && !taken.has(p));
+    for (const p of [...warm, ...cold, ...more]) {
+      if (done.size >= MIN_APP_CHECKS) break;
+      check(p);
+    }
   }
   return done;
 }
@@ -420,7 +535,7 @@ function checkApps(files, checked, budget) {
     const b = books.get(p);
     const prev = b.checkedAt;
     b.triedAt = ++tries;
-    b.update(budget);
+    b.update(budget, !writing(p), takeStat(p));
     settle(b, p, prev);
     done.add(p);
   }
@@ -439,6 +554,9 @@ export function collectAgyLedger({ budget, days = DAYS } = {}) {
   const keep = new Set(files);
   for (const p of books.keys()) if (!keep.has(p)) books.delete(p);
   for (const p of files) if (!books.has(p)) books.set(p, new AgyBook(p));
+  // 지금 쓰는 중(-wal 이 보임)인 앱 기록은 그 시각을 남긴다. -wal 이 합쳐져 사라진 뒤에도 HOT_MS 동안 짧은 간격으로 본다 (appTtl).
+  const now = Date.now();
+  for (const p of files) if (inApp(p) && writing(p)) books.get(p).walSeenAt = now;
   const checked = recheckApps(files, budget);
   // CLI 폴더의 기록은 예전처럼 갱신마다 모두 본다 (읽기 한도에 걸리면 update 가 stat 뒤에 멈춘다).
   for (const p of files) if (!inApp(p) && !checked.has(p)) books.get(p).update(budget);
@@ -447,6 +565,8 @@ export function collectAgyLedger({ budget, days = DAYS } = {}) {
   // TTL 이 끝났어도 이번 갱신의 확인(recheckApps)에 들지 못했으면 지난 값을 쓰고 다음 갱신에 확인한다 (#326).
   // 이미 다 읽은 기록의 확인이 밀린 것이라 읽기 한도 바닥(exhausted)으로 치지 않는다 ('집계 중' 진행 줄이 뜨지 않는다).
   const tried = checkApps(files, checked, budget);
+  // 쓰지 않은 목록 stat 은 다음 호출로 넘기지 않는다 (그때는 낡았다).
+  listStats = new Map();
   // 목록에 아직 넣지 못한(stat 을 미룬) 앱 기록 이름 수 (#356).
   out.unlisted = listed.unlisted ?? 0;
   // 이번 실행에서 확인을 마치지 못한 앱 기록 수. 목록에 못 넣은 이름과 함께 '집계 중' 진행률에 쓴다 (claude-ledger.mjs).
@@ -474,12 +594,19 @@ export function collectAgyLedger({ budget, days = DAYS } = {}) {
 
 // 테스트용: 기록을 연 횟수.
 let opens = 0;
+// 앱·CLI 기록의 전체 확인(sigStat) 수와 앱 기록의 싼 확인 수 (#385). 테스트와 AITOP_PROF 가 쓴다.
+let fulls = 0;
+let quicks = 0;
+export const checkCounts = () => ({ full: fulls, quick: quicks });
 export const _test = {
   // 다시 켠 것처럼 메모리를 비운다 (캐시는 그대로라 다음 목록이 캐시에서 불러온다).
   reset: () => ((listed = { at: 0, files: [], days: 0 }), (appMtimes = new Map()), (appWals = new Set()), (listLoaded = new Set()), (listSaved = { at: 0, map: new Map() }), books.clear()),
   opens: () => opens,
+  counts: checkCounts,
   // 기록 하나의 장부 (확인 시각 checkedAt 등을 보거나 바꾼다).
   book: (p) => books.get(p),
+  // 다음 갱신에 목록을 다시 만들게 한다 (확인 시각은 그대로).
+  relist: () => (listed.at = 0),
   // 앱 폴더 기록의 TTL 이 지난 것을 흉내 낸다.
   age: (ms) => {
     listed.at -= ms;

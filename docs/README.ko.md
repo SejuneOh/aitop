@@ -847,6 +847,7 @@ Antigravity 데스크톱 앱의 대화도 agy CLI 대화와 함께 Gemini 탭에
 - 앱 폴더에는 로그인 토큰 같은 다른 파일도 있다. aitop 은 `conversations/` 와 `conversation_summaries.db` 만 immutable 로 연다.
 - `AITOP_AGY_HOME` 을 주면 `AITOP_AGY_APP_HOME` 을 함께 주지 않는 한 앱 폴더를 읽지 않는다 (테스트를 실제 기록과 떼어 놓는다). 이때 `--print-config` 에는 `agyApp false env (AITOP_AGY_HOME)` 로 보인다.
 - 느린 `/mnt/c` 를 덜 건드리려고 앱 폴더의 파일 목록과 기록 서명은 10초에 한 번만 본다. 2분 실행 중 판정은 늘 지금 시각으로 한다.
+- 7일 장부는 앱 기록을 오래 쓰지 않은 것일수록 드물게 다시 본다: 쓰는 중이거나 2분 안에 쓴 기록 10초, 1시간 안 1분, 24시간 안 5분, 그 밖 10분. `-wal` 이 없는 기록은 본 파일의 수정 시각·크기만 견준다. 그래서 오래 조용하던 대화가 `-wal` 없이 다시 쓰이면 7일 합계에 최대 10분 늦게 잡힐 수 있다 (`--once`·`--json`·리포트는 10초 지난 기록을 모두 본다).
 - 같은 대화 id 가 두 폴더에 있으면 agy CLI 폴더 것을 쓴다.
 
 </details>
@@ -1189,6 +1190,7 @@ CLI 기록 형식이 바뀌어 값이 비어 보일 때 쓴다.
 
 - 수집원(claude, cowork, codex, gemini, agy, agy 앱, 7일 장부, 프로세스 목록)별 시간, 읽은 바이트, 남은 읽기 한도.
 - agy 의 읽은 바이트는 CLI 와 앱을 합쳐 `agy` 한 칸에 보인다. 시간만 `agyApp` 으로 나눈다.
+- 7일 장부가 앱 기록을 다시 확인한 수를 `counts` 에 남긴다: 변경 카운터·`-wal` 까지 본 전체 확인 `agyAppFull`, 본 파일 stat 하나로 끝낸 확인 `agyAppQuick`. 없던 갱신에는 `counts` 가 없다.
 - 갱신마다 그리기 시간과 동기 시간(`syncMs`: 수집부터 그리기까지 루프를 막은 시간).
 - 루프 지연은 10ms 타이머가 늦게 깬 만큼으로 잰다 (10ms 아래는 보이지 않는다). 실행 전체의 `monitorEventLoopDelay` p50·p95·max 도 요약 줄에 남긴다.
 - 수집원 안에서 부르는 프로세스 확인(`isSessionAlive` 등)은 그 수집원 시간에 들어간다. 캐시 쓰기(`flushCache` 등)는 어느 수집원 칸에도 들어가지 않고 동기 시간에만 들어간다.

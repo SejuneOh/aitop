@@ -323,11 +323,12 @@ export function sigOf(path, withWal = true) {
 
 // sigOf 와 같은 서명에 본 파일 서명(main)과 그때 본 stat(st)을 함께 돌려준다. 없으면 null.
 // 크기·수정 시각이 필요한 곳은 이 stat 을 나눠 써서 같은 파일을 다시 stat 하지 않는다 (/mnt/c 는 stat 이 느리다, #326).
-export function sigStat(path, withWal = true) {
+// st0: 방금 본 본 파일 stat 이 있으면 넘긴다 (장부의 싼 확인이 이미 stat 했다, #385). 다시 stat 하지 않는다.
+export function sigStat(path, withWal = true, st0 = null) {
   let st;
   let main;
   try {
-    st = statSync(path);
+    st = st0 ?? statSync(path);
     main = `${changeCounter(path)};${st.mtimeMs}:${st.size}`;
   } catch {
     return null;
@@ -909,7 +910,8 @@ export function ttlJitter(path) {
 }
 
 // 확인을 마친 시각. 처음 마친 것(prev 가 없음)이면 기록마다 흩는다.
-export const settledAt = (prev, path, now = Date.now()) => (prev == null ? now - ttlJitter(path) : now);
+// ttl: 그 기록에 쓸 TTL (장부는 기록 나이에 따라 늘린다, #385). 흩는 값도 같은 비율로 늘려 긴 TTL 에서도 고루 퍼지게 한다.
+export const settledAt = (prev, path, now = Date.now(), ttl = APP_TTL_MS) => (prev == null ? now - Math.floor((ttlJitter(path) * ttl) / APP_TTL_MS) : now);
 const appCache = new Map();
 
 // 앱 폴더 하나의 { exists, rows, wal }. TTL 안이면 지난 값을 쓴다.

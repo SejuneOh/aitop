@@ -522,6 +522,7 @@ Conversations from the Antigravity desktop app show in the Gemini tab next to ag
 - The app folder also holds sign-in tokens and other files. aitop opens only `conversations/` and `conversation_summaries.db`, read-only (immutable).
 - With `AITOP_AGY_HOME` set, the app folder is read only if `AITOP_AGY_APP_HOME` is set too (keeps tests away from real logs). `--print-config` then shows `agyApp false env (AITOP_AGY_HOME)`.
 - To keep a slow `/mnt/c` cheap, the app folder's file list and log signatures are checked at most every 10 seconds. The 2-minute running check still uses the current time.
+- The 7 day ledger checks app logs less often the longer they have been quiet: every 10 seconds while being written or within 2 minutes of a write, then every minute within an hour, every 5 minutes within a day, and every 10 minutes after that. Logs with no `-wal` are checked by the main file's modified time and size only. So a long-quiet chat written again without a `-wal` can reach the 7 day totals up to 10 minutes late (`--once`, `--json` and reports check every log older than 10 seconds).
 - If the same conversation id is in both folders, the agy CLI one wins.
 
 </details>
@@ -714,6 +715,7 @@ See where each refresh spends its time when the screen feels slow.
 
 - Time, bytes read and remaining read budget per source (claude, cowork, codex, gemini, agy, agy app, 7 day ledger, process list).
 - Bytes read by agy are shown in one `agy` entry for both the CLI and the app. Only the time is split out as `agyApp`.
+- How many agy app logs the 7 day ledger checked again, in `counts`: full checks that also read the change counter and `-wal` (`agyAppFull`), and quick checks done with one stat of the main file (`agyAppQuick`). Refreshes with neither have no `counts`.
 - Draw time and block time per refresh (`syncMs`: from collecting to drawing).
 - Loop delay is how late a 10 ms timer wakes (delays under 10 ms are not visible). The whole run `monitorEventLoopDelay` p50, p95 and max are also in the summary line.
 - Process checks made inside a source (`isSessionAlive` and the like) count toward that source. Cache writes (`flushCache` and the like) count toward no source, only toward the block time.
