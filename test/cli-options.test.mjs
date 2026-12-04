@@ -116,12 +116,14 @@ test('표의 value 칸이 꺼내는 모듈(by)의 동작과 맞는다', () => {
   }
 });
 
-// 범위 밖으로 둔 다른 손 목록이 표와 어긋나지 않게: notify.mjs 의 VALUE_OPTS, report.mjs 의 trace 세션 찾기가 건너뛰는 --theme.
-test('notify.mjs VALUE_OPTS 와 report.mjs 의 --theme 정규식이 표의 theme 옵션과 같다', () => {
+// 범위 밖으로 둔 다른 손 목록이 표와 어긋나지 않게: notify.mjs 의 VALUE_OPTS.
+// report.mjs 의 trace 세션 찾기는 손 목록 대신 표의 값 옵션을 건너뛴다 (#395).
+test('notify.mjs VALUE_OPTS 는 표의 theme 옵션과 같고, trace 세션 찾기는 표의 값 옵션을 건너뛴다', () => {
   const theme = OPTION_TABLE.filter((o) => o.by === 'theme').map((o) => o.name);
   assert.deepEqual(VALUE_OPTS, theme);
   const src = readFileSync(new URL('../src/report.mjs', import.meta.url), 'utf8');
-  const m = /!\/\^(--[a-z-]+)\$\/\.test\(rest\[j - 1\]/.exec(src);
-  assert.ok(m, 'report.mjs 의 --theme 정규식');
-  assert.deepEqual([m[1]], theme);
+  assert.match(src, /OPTION_TABLE\.filter\(\(o\) => o\.value === 'required'\)/);
+  for (const o of OPTION_TABLE.filter((x) => x.value === 'required' && x.by !== 'report')) {
+    assert.equal(reportOption(['--report', 'trace', o.name, 'v', 'abc']).session, 'abc', o.name);
+  }
 });
