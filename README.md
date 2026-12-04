@@ -78,9 +78,8 @@
 - `p` pin · `f` changed files · `v` artifacts (Enter views the source) · `a` waiting alerts on/off · `?` keys · `q` quit
 - The key bar keeps its order at any width. When it runs short the less used keys drop out first (alerts, copy, cost, ended, pin, …, then `d`, `g`, `s`); `? keys` and `q quit` always stay, and every hidden key is listed under `?`. `⏎ detail` stays too, except on narrow screens where the preview line above already shows it. A non-default sort or group shows its value on the chip (`s sort:cost`, just `cost` when narrow).
 - On the first live run a one-line hint (`Tip: ⏎ detail · n next to check · ? keys`) shows in the key bar for 10 seconds. It does not block the screen and is remembered in `hints.json` in the cache folder, so it shows once.
-- The same keys work everywhere. `Enter` or `l` goes one level in (table → detail → list → diff or source), `Esc` or `h` one level out. `Esc` never quits; on the table it only clears the search. `↑↓ j k` moves one line, `PgUp PgDn space` one page, `Home End` to the first or last, in the table, lists, diff, source and help alike. In the detail `Tab` switches between changed files and artifacts. `←→` only changes the prompt tab in the file list.
+- The same keys work everywhere. `Enter` or `l` goes one level in (table → detail → list → diff or source), `Esc` or `h` one level out. `Esc` never quits; on the table it only clears the search. `↑↓ j k` moves one line, `PgUp PgDn space` one page, `Home End` to the first or last, in the table, lists, diff, source and help alike. On the table `Tab` moves to the detail pane when it is shown (nothing when folded or too small); in the detail it switches between changed files and artifacts. `←→` only changes the prompt tab in the file list.
 - The diff and the artifact source open full screen in the same frame. Table keys (`c e y d s g p n /`) are ignored there.
-- Until the next minor version the old habits still work: `←` in the diff or source and `f` or `Tab` in the diff go back with a hint ("Back is Esc or h"), and `Tab` on the table still opens the file list.
 - `d` shows or hides the detail panel, remembered per screen size. Below 100x30 (for example 80x24) the panel starts folded and a two-line preview of the selected session sits above the key bar (name, folder, branch; status, cache, cost, ctx, file and artifact counts). For a waiting session the second line shows the wait, plus the first line of the request only with `--show-requests`. `Enter` opens the folded panel at its usual size while you are inside it, and it folds again when you are back on the table. Below 60x12 only the table shows and the `Enter`, `d`, `f` hints are hidden.
 - When the table overflows, waiting and stopped sessions stay on screen. The hidden-sessions line counts the rest, like `… +12 sessions (1 waiting · 2 stopped)`.
 
@@ -463,9 +462,10 @@ That prints a short line such as `5h 24% (2h10m) | 7d 41%`. To keep the status l
 **What it saves**
 
 - Only `rate_limits.five_hour`, `seven_day` and `spend_limit`: the used percentage and reset time. Model, folders, session id and cost are not saved.
-- The file is `claude-limits.json` in aitop's cache folder (next to `summary.json`, mode 0600). It is replaced on each change, never sent anywhere.
+- The file is `claude-limits.json` in aitop's cache folder (next to `summary.json`, mode 0600). A Claude config folder other than `~/.claude` (told apart by the status line's `transcript_path`) gets its own `claude-limits-<12 hex>.json`; only a hash of the folder path is used, never the path itself. Each file is replaced on each change, never sent anywhere.
+- Each file also keeps the times the 5-hour and 7-day percentages changed (at most 120 and 240 per window, started again when the window resets). If a window is missing from an update, this record is kept until its reset, but the screen only shows windows from the latest update. The record is not shown yet.
 - A window is hidden after its reset time, and everything is hidden when nothing was saved for 7 days.
-- With several Claude config folders or accounts, the one that saved last is shown. Limits on [`--remote`](#remote-hosts-and-wsl-distros) hosts are not merged in.
+- With several Claude config folders, the one that saved last is shown. Accounts switched inside one config folder share a file. Limits on [`--remote`](#remote-hosts-and-wsl-distros) hosts are not merged in.
 - Values come only on claude.ai Pro, Max and Ultra plans (or behind a Claude apps gateway with a spend limit), and only after the first reply in a session. Before that, the file is left as it was.
 
 ## Several Claude or Codex profiles
@@ -522,6 +522,7 @@ Conversations from the Antigravity desktop app show in the Gemini tab next to ag
 - The app folder also holds sign-in tokens and other files. aitop opens only `conversations/` and `conversation_summaries.db`, read-only (immutable).
 - With `AITOP_AGY_HOME` set, the app folder is read only if `AITOP_AGY_APP_HOME` is set too (keeps tests away from real logs). `--print-config` then shows `agyApp false env (AITOP_AGY_HOME)`.
 - To keep a slow `/mnt/c` cheap, the app folder's file list and log signatures are checked at most every 10 seconds. The 2-minute running check still uses the current time.
+- The 7 day ledger checks app logs less often the longer they have been quiet: every 10 seconds while being written or within 2 minutes of a write, then every minute within an hour, every 5 minutes within a day, and every 10 minutes after that. Logs with no `-wal` are checked by the main file's modified time and size only. So a long-quiet chat written again without a `-wal` can reach the 7 day totals up to 10 minutes late (`--once`, `--json` and reports check every log older than 10 seconds).
 - If the same conversation id is in both folders, the agy CLI one wins.
 
 </details>
@@ -649,7 +650,7 @@ See sessions on machines you manage (a VM, a dev server, another WSL distro) on 
 - For scripts, use `phaseKind`, a stable state name: `think`, `write`, `tool`, `team`, `waiting`, `idle`, `stopped`, `done`, `ended` (or `null`).
 - `stopReason` says why a session is `stopped`: `{ "kind": "auth" }` login needed, `network` connection lost, `api` any other API error. `null` otherwise.
 - `schema` (top level) is the JSON shape version, now `1`. It goes up only when an existing field changes meaning or shape.
-- `limits.claude`: Claude usage limits saved by [`--statusline`](#claude-usage-limits), `{ fiveHour: { usedPercent, resetsAt }, sevenDay, spend?, at }` with ISO times, or `null`. `--doctor --json` has `limits: { connected, at, file, fiveHour, sevenDay }`.
+- `limits.claude`: Claude usage limits saved by [`--statusline`](#claude-usage-limits), `{ fiveHour: { usedPercent, resetsAt }, sevenDay, spend?, at }` with ISO times, or `null`. `--doctor --json` has `limits: { connected, at, file, accounts, fiveHour, sevenDay }` (`accounts`: number of saved limit files).
 - With [`--remote`](#remote-hosts-and-wsl-distros): each session has `host` (`null` for local) and `remoteId` (its id on that host; `id` is `<host>:<id>`), and `remotes` lists each remote as `{ name, kind, ok, error, version, schema, at }` (`[]` when off). `usage` stays local.
 
 <details>
@@ -714,6 +715,7 @@ See where each refresh spends its time when the screen feels slow.
 
 - Time, bytes read and remaining read budget per source (claude, cowork, codex, gemini, agy, agy app, 7 day ledger, process list).
 - Bytes read by agy are shown in one `agy` entry for both the CLI and the app. Only the time is split out as `agyApp`.
+- How many agy app logs the 7 day ledger checked again, in `counts`: full checks that also read the change counter and `-wal` (`agyAppFull`), and quick checks done with one stat of the main file (`agyAppQuick`). Refreshes with neither have no `counts`.
 - Draw time and block time per refresh (`syncMs`: from collecting to drawing).
 - Loop delay is how late a 10 ms timer wakes (delays under 10 ms are not visible). The whole run `monitorEventLoopDelay` p50, p95 and max are also in the summary line.
 - Process checks made inside a source (`isSessionAlive` and the like) count toward that source. Cache writes (`flushCache` and the like) count toward no source, only toward the block time.

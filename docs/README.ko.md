@@ -286,7 +286,8 @@ AI 코딩 에이전트를 위한 `top`. 내 PC 의 Claude Code · Codex CLI · A
 | / | 세션 검색 (이름·폴더·모델). Enter 적용, Esc 지우기 |
 | ↑↓ / j k | 세션 선택 |
 | PgUp PgDn space · Home End | 한 쪽씩 · 처음·끝 세션 |
-| Enter / l | 고른 세션의 상세로 들어가기. 상세에서 Enter 는 고른 구획(변경 파일·아티팩트)의 목록으로, Tab 은 구획 바꾸기 |
+| Enter / l | 고른 세션의 상세로 들어가기. 상세에서 Enter 는 고른 구획(변경 파일·아티팩트)의 목록으로 |
+| Tab | 칸 이동: 상세 칸이 보이면 상세로 들어가기 (접혀 있거나 최소 화면이면 아무 일 없음). 상세에서는 구획 바꾸기 |
 | n | 다음 볼 세션으로 이동 (응답 대기 → 완료 · 확인 전) |
 | p | 고른 세션을 표 맨 위(응답 대기 바로 아래)에 고정, 다시 누르면 해제 (아래 세부) |
 | f | 변경 파일 목록으로. ←→ 지시 탭, ↑↓ 파일 고르기, Enter diff 를 전체 화면으로 |
@@ -302,13 +303,12 @@ AI 코딩 에이전트를 위한 `top`. 내 PC 의 Claude Code · Codex CLI · A
 | Esc / h | 한 단계 밖으로 (diff → 파일 목록 → 상세 → 표, 원본 → 아티팩트 목록 → 상세 → 표). 표에서는 검색어만 지운다. 종료하지 않는다 |
 | q / Ctrl-C | 끝 (나가기) |
 
-**키 규칙 (0.45)**
+**키 규칙**
 
 - 이동은 어디서나 같다: ↑↓ j k 한 줄, PgUp PgDn space 한 쪽, Home End 처음·끝 (표·목록·diff·원본·도움말).
 - 깊이는 표 → 상세 → 목록 → 본문(diff·원본). Enter · l 은 한 단계 안, Esc · h 는 한 단계 밖.
-- ←→ 는 파일 목록의 지시 탭에만 쓴다. Tab 은 상세에서 구획 바꾸기.
+- ←→ 는 파일 목록의 지시 탭에만 쓴다. Tab 은 칸 이동: 표에서는 보이는 상세로, 상세에서는 구획 바꾸기.
 - diff 와 원본은 같은 전체 화면 틀로 열리고, 그 안에서는 표 설정 키(c e y d s g p n /)를 받지 않는다.
-- 다음 부 버전까지는 옛 습관도 동작한다: diff·원본의 ← 와 diff 의 f·Tab 은 뒤로 가며 "뒤로는 Esc 또는 h" 알림, 표의 Tab 은 파일 목록으로 가며 다음 버전 안내.
 
 <details>
 <summary>세부: 고정(p), 키 줄, 키 목록(?)</summary>
@@ -765,9 +765,10 @@ Claude Code 는 이 값을 상태줄 명령의 입력으로만 주고 기록 파
 **저장하는 값**
 
 - `rate_limits.five_hour`·`seven_day`·`spend_limit` 의 사용 % 와 초기화 시각만. 모델·폴더·세션 id·비용은 저장하지 않는다.
-- 파일은 aitop 캐시 폴더의 `claude-limits.json` (`summary.json` 옆, 권한 0600). 값이 바뀔 때마다 통째로 바꾸고, 어디에도 보내지 않는다.
+- 파일은 aitop 캐시 폴더의 `claude-limits.json` (`summary.json` 옆, 권한 0600). `~/.claude` 가 아닌 Claude 설정 폴더(상태줄 입력의 `transcript_path` 로 구분)는 따로 `claude-limits-<12자>.json` 에 저장한다. 이름에는 폴더 경로의 해시만 쓰고 경로 자체는 남기지 않는다. 값이 바뀔 때마다 통째로 바꾸고, 어디에도 보내지 않는다.
+- 파일마다 5시간·7일 % 가 바뀐 시각도 남긴다 (창마다 120개·240개까지, 창이 초기화되면 새로 시작). 입력에 그 창이 빠져도 초기화 전이면 이 기록만 남기고, 화면에는 이번 입력에 있는 창만 보인다. 이 기록은 화면에 아직 쓰지 않는다.
 - 초기화 시각이 지난 창은 숨기고, 7일 동안 새로 저장되지 않으면 모두 숨긴다.
-- Claude 설정 폴더나 계정이 여럿이면 마지막에 저장한 쪽이 보인다. [`--remote`](#원격-호스트와-wsl-배포판) 원격의 한도는 합치지 않는다.
+- Claude 설정 폴더가 여럿이면 마지막에 저장한 쪽이 보인다. 한 설정 폴더 안에서 계정을 바꾸면 같은 파일을 쓴다. [`--remote`](#원격-호스트와-wsl-배포판) 원격의 한도는 합치지 않는다.
 - 값은 claude.ai Pro·Max·Ultra 요금제(또는 지출 한도를 둔 Claude apps 게이트웨이)에서만, 세션의 첫 응답 뒤에만 온다. 그 전에는 파일을 그대로 둔다.
 
 ## 기록 폴더 여러 개
@@ -846,6 +847,7 @@ Antigravity 데스크톱 앱의 대화도 agy CLI 대화와 함께 Gemini 탭에
 - 앱 폴더에는 로그인 토큰 같은 다른 파일도 있다. aitop 은 `conversations/` 와 `conversation_summaries.db` 만 immutable 로 연다.
 - `AITOP_AGY_HOME` 을 주면 `AITOP_AGY_APP_HOME` 을 함께 주지 않는 한 앱 폴더를 읽지 않는다 (테스트를 실제 기록과 떼어 놓는다). 이때 `--print-config` 에는 `agyApp false env (AITOP_AGY_HOME)` 로 보인다.
 - 느린 `/mnt/c` 를 덜 건드리려고 앱 폴더의 파일 목록과 기록 서명은 10초에 한 번만 본다. 2분 실행 중 판정은 늘 지금 시각으로 한다.
+- 7일 장부는 앱 기록을 오래 쓰지 않은 것일수록 드물게 다시 본다: 쓰는 중이거나 2분 안에 쓴 기록 10초, 1시간 안 1분, 24시간 안 5분, 그 밖 10분. `-wal` 이 없는 기록은 본 파일의 수정 시각·크기만 견준다. 그래서 오래 조용하던 대화가 `-wal` 없이 다시 쓰이면 7일 합계에 최대 10분 늦게 잡힐 수 있다 (`--once`·`--json`·리포트는 10초 지난 기록을 모두 본다).
 - 같은 대화 id 가 두 폴더에 있으면 agy CLI 폴더 것을 쓴다.
 
 </details>
@@ -974,7 +976,7 @@ Claude Desktop 의 에이전트 모드(Cowork) 세션도 표에 보인다. TOOL 
 - `stopReason`: `stopped` 일 때 이유를 준다 (`{ "kind": "auth" }` 로그인 필요, `network` 연결 끊김, `api` 그 밖의 API 오류). 아니면 `null`.
 - `--doctor --json` 에는 `version` 과 같은 점검 결과 `tools` 가 들어 있다.
 - 최상위 `schema` 는 JSON 모양 버전(지금 `1`)이다. 있던 필드의 뜻이나 모양이 바뀔 때만 올린다.
-- `limits.claude`: [`--statusline`](#claude-사용-한도) 이 저장한 Claude 한도. `{ fiveHour: { usedPercent, resetsAt }, sevenDay, spend?, at }` (시각은 ISO), 없으면 `null`. `--doctor --json` 에는 `limits: { connected, at, file, fiveHour, sevenDay }`.
+- `limits.claude`: [`--statusline`](#claude-사용-한도) 이 저장한 Claude 한도. `{ fiveHour: { usedPercent, resetsAt }, sevenDay, spend?, at }` (시각은 ISO), 없으면 `null`. `--doctor --json` 에는 `limits: { connected, at, file, accounts, fiveHour, sevenDay }` (`accounts`: 저장된 한도 파일 수).
 - [`--remote`](#원격-호스트와-wsl-배포판) 를 켜면 세션마다 `host` (로컬은 `null`) 와 `remoteId` (그 원격에서의 id, `id` 는 `<host>:<id>`), 최상위 `remotes` 에 원격마다 `{ name, kind, ok, error, version, schema, at }` 이 들어간다 (끄면 `[]`). `usage` 는 로컬만.
 
 <details>
@@ -1188,6 +1190,7 @@ CLI 기록 형식이 바뀌어 값이 비어 보일 때 쓴다.
 
 - 수집원(claude, cowork, codex, gemini, agy, agy 앱, 7일 장부, 프로세스 목록)별 시간, 읽은 바이트, 남은 읽기 한도.
 - agy 의 읽은 바이트는 CLI 와 앱을 합쳐 `agy` 한 칸에 보인다. 시간만 `agyApp` 으로 나눈다.
+- 7일 장부가 앱 기록을 다시 확인한 수를 `counts` 에 남긴다: 변경 카운터·`-wal` 까지 본 전체 확인 `agyAppFull`, 본 파일 stat 하나로 끝낸 확인 `agyAppQuick`. 없던 갱신에는 `counts` 가 없다.
 - 갱신마다 그리기 시간과 동기 시간(`syncMs`: 수집부터 그리기까지 루프를 막은 시간).
 - 루프 지연은 10ms 타이머가 늦게 깬 만큼으로 잰다 (10ms 아래는 보이지 않는다). 실행 전체의 `monitorEventLoopDelay` p50·p95·max 도 요약 줄에 남긴다.
 - 수집원 안에서 부르는 프로세스 확인(`isSessionAlive` 등)은 그 수집원 시간에 들어간다. 캐시 쓰기(`flushCache` 등)는 어느 수집원 칸에도 들어가지 않고 동기 시간에만 들어간다.

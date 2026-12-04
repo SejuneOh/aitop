@@ -9,7 +9,7 @@ import { fileURLToPath } from 'node:url';
 import { STRINGS, LANGS, t, langOf, localeLang, pickLang, langOption, langValue, phaseText, getLang, setLang } from '../src/i18n.mjs';
 import { statusText } from '../src/ui/table.mjs';
 import { width } from '../src/text.mjs';
-import { VIEWS, COMMON, keysText } from '../src/help.mjs';
+import { VIEWS, COMMON, keysText, helpText } from '../src/help.mjs';
 import { readConfigFile, resolveConfig } from '../src/config.mjs';
 import { toJson } from '../src/json.mjs';
 
@@ -51,7 +51,7 @@ test('t: 변수 채우기, 없는 변수는 그대로, 짧은 문구, 모르는 
   assert.equal(t('doctor.state.limited', null, { lang: 'ko', short: true }), '일부 지원');
   assert.equal(t('no.such.key'), 'no.such.key');
   // 설정 예시의 { ... } 는 변수로 보지 않는다
-  assert.match(t('help.usage', { logo: 'L', logPath: 'P', configPath: 'C', keys: 'K' }, { lang: 'en' }), /\{ "theme": "light"/);
+  assert.match(helpText({ all: true, logo: 'L', logPath: 'P', configPath: 'C', lang: 'en' }), /\{ "theme": "light"/);
 });
 
 test('로캘: ko 로 시작하면 ko, C·C.UTF-8·POSIX·en_US·없음은 en', () => {

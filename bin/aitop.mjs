@@ -11,17 +11,13 @@ if (slAt >= 0 && (dashAt < 0 || slAt < dashAt)) {
 }
 
 const { readFileSync } = await import('node:fs');
-const { budgetDayOption, configJson, configPath, configText, parseRemote, readConfigFile, remoteOption, resolveConfig, THEME_VALUES } = await import('../src/config.mjs');
+const { configJson, configPath, configText, parseRemote, readConfigFile, resolveConfig, THEME_VALUES } = await import('../src/config.mjs');
 const { langOption, pickLang, setLang, t } = await import('../src/i18n.mjs');
 const { notifyOptions } = await import('../src/notify.mjs');
-const { lineOption } = await import('../src/line.mjs');
-const { reportOption } = await import('../src/report.mjs');
-const { suggest } = await import('../src/suggest.mjs');
 const { mask, setAmbiguous, stripControl } = await import('../src/text.mjs');
-
-const KNOWN = new Set(['-h', '--help', '-v', '--version', '--once', '--all', '--json', '--doctor', '--bell', '--show-requests', '--print-config', '--no-bell', '--no-all', '--no-show-requests', '--debug', '--no-debug', '--color-blind', '--no-color-blind']);
-// 잘못 친 옵션에 제안할 후보. KNOWN 의 긴 옵션과, 다른 모듈이 먼저 꺼내는 값 옵션을 합친다.
-const OPTIONS = [...[...KNOWN].filter((o) => o.startsWith('--')), '--theme', '--lang', '--notify', '--no-notify', '--on-waiting', '--no-on-waiting', '--budget-day', '--no-budget-day', '--line', '--line-width', '--report', '--by', '--days', '--months', '--since', '--plan', '--md', '--show-prompts', '--remote', '--no-remote', '--statusline'];
+// 인자 해석과 모르는 옵션 알림은 cli/args.mjs, 옵션 목록은 cli/options.mjs 표 한 곳에 있다 (#386).
+const { parseCli, unknownMessage } = await import('../src/cli/args.mjs');
+const { pickMode } = await import('../src/cli/mode.mjs');
 const VERSION = JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf8')).version;
 
 // 언어는 다른 옵션의 오류 문구보다 먼저 정한다: --lang > AITOP_LANG > 설정 파일 lang > LC_ALL > LC_MESSAGES > LANG.
@@ -35,73 +31,18 @@ if (langOpt.error) {
   process.exit(2);
 }
 
-// --notify, --no-notify, --on-waiting, --no-on-waiting 은 notifyOptions 한 곳에서 해석한다. 여기서는 명령줄에서 준 값만 본다.
+// 나머지 옵션은 언어를 정한 뒤 해석한다 (notify·report 가 오류 문구를 t() 로 만든다).
 const cliArgs = langOpt.rest;
-const cli = notifyOptions(cliArgs);
-if (cli.error) {
-  process.stderr.write(`aitop: ${cli.error}\n`);
+const parsed = parseCli(cliArgs);
+if (parsed.error) {
+  process.stderr.write(`aitop: ${parsed.error}\n`);
   process.exit(2);
 }
-// --budget-day <usd>, --budget-day=<usd>, --no-budget-day 는 budgetDayOption 이 꺼낸다.
-const budget = budgetDayOption(cli.rest);
-if (budget.error) {
-  process.stderr.write(`aitop: ${budget.error}\n`);
-  process.exit(2);
-}
-// --line, --line=tmux, --line-width <N> 은 lineOption 이 꺼낸다.
-const line = lineOption(budget.rest);
-if (line.error) {
-  process.stderr.write(`aitop: ${line.error}\n`);
-  process.exit(2);
-}
-// --report daily|monthly|sessions|trace <세션>, --by tool|model|project, --days <N>, --months <N>, --since, --plan, --md, --show-prompts 는 reportOption 이 꺼낸다.
-const report = reportOption(line.rest);
-if (report.error) {
-  process.stderr.write(`aitop: ${report.error}\n`);
-  process.exit(2);
-}
-// --remote <목록>, --remote=<목록>, --no-remote 는 remoteOption 이 꺼낸다 (#308). 잘못된 호스트 이름은 여기서 끝낸다.
-const remoteOpt = remoteOption(report.rest);
-if (remoteOpt.error) {
-  process.stderr.write(`aitop: ${remoteOpt.error}\n`);
-  process.exit(2);
-}
+const { cli, budget, line, report, remote: remoteOpt, theme, args, helpAll, flag, notifyFlag, onWaitingFlag } = parsed;
 // 사용자가 준 NO_COLOR. 아래에서 파이프 출력이면 NO_COLOR 를 켜므로 그 전에 읽어 둔다 (tmux 의 #() 는 TTY 가 아니다).
 const userNoColor = Boolean(process.env.NO_COLOR);
-// --theme light, --theme=light 처럼 값을 받는 옵션은 따로 꺼낸다.
-const argv = remoteOpt.rest;
-let theme = null;
-const rest = [];
-for (let i = 0; i < argv.length; i++) {
-  const m = /^--theme(?:=(.*))?$/.exec(argv[i]);
-  if (!m) rest.push(argv[i]);
-  else theme = m[1] ?? (argv[i + 1]?.startsWith('-') ? '' : (argv[++i] ?? ''));
-}
-// --help 는 요약, --help all · -h all · --help=all 은 전체 (#375). 바로 뒤의 all 하나만 꺼낸다 (aitop all 은 그대로 모르는 옵션).
-let helpAll = false;
-for (let i = 0; i < rest.length; i++) {
-  if (rest[i] === '--help=all') {
-    rest[i] = '--help';
-    helpAll = true;
-  } else if ((rest[i] === '-h' || rest[i] === '--help') && rest[i + 1] === 'all') {
-    rest.splice(i + 1, 1);
-    helpAll = true;
-  }
-}
-const args = new Set(rest);
 
 // 옵션 > 환경 변수 > 설정 파일 > 기본값. 잘못된 --theme 값은 아래에서 모르는 옵션으로 알린다.
-// --bell 과 --no-bell 처럼 켜고 끄는 옵션은 뒤에 준 쪽을 따른다.
-const flag = (name) => {
-  const on = rest.lastIndexOf(`--${name}`);
-  const off = rest.lastIndexOf(`--no-${name}`);
-  return on < 0 && off < 0 ? undefined : on > off;
-};
-// notify 는 --notify 가 뒤에 오면 true, --no-notify 가 뒤에 오면 false, 둘 다 없으면 정하지 않은 것이다.
-// --notify=<종류> 로 종류를 정했으면 그 배열을 값으로 둔다 (--print-config 에 보이게).
-const notifyFlag = cli.notify ? (cli.eventsSet ? cli.events : true) : notifyOptions(cliArgs, { notify: true }).notify ? undefined : false;
-// onWaiting 은 --on-waiting 이 뒤에 오면 그 명령, --no-on-waiting 이 뒤에 오면 null(끔), 둘 다 없으면 정하지 않은 것이다.
-const onWaitingFlag = cli.onWaiting ?? (notifyOptions(cliArgs, { onWaiting: 'x' }).onWaiting === null ? null : undefined);
 const config = resolveConfig({ flags: { theme: THEME_VALUES.includes(theme) ? theme : undefined, colorBlind: flag('color-blind'), bell: flag('bell'), showRequests: flag('show-requests'), all: flag('all'), debug: flag('debug'), notify: notifyFlag, onWaiting: onWaitingFlag, budgetDay: budget.value, lang: langOpt.value, remotes: remoteOpt.value }, file: cfgFile });
 const opt = Object.fromEntries(Object.entries(config.values).map(([k, v]) => [k, v.value]));
 // 알림은 설정 파일 값(onWaiting 은 권한 검사를 통과한 것만)을 깔고 명령줄 옵션이 덮는다.
@@ -122,7 +63,7 @@ const { setDataDirs } = await import('../src/sources/dirs.mjs');
 const chosen = (k) => (config.values[k].source === 'default' ? undefined : opt[k]);
 setDataDirs({ claude: opt.claudeDirs, codex: opt.codexHomes, agyApp: chosen('agyApp'), cowork: chosen('cowork') });
 const { BRAND, userVarsSeq } = await import('../src/brand.mjs');
-const { keysBrief, keysText } = await import('../src/help.mjs');
+const { helpText } = await import('../src/help.mjs');
 const { debug, initLog, logPath } = await import('../src/log.mjs');
 
 // 실시간 화면에 들어간 뒤에는 restore 가 터미널을 되돌리고 훅을 끝낸다. 그 전에는 할 일이 없다.
@@ -137,35 +78,26 @@ process.on('unhandledRejection', (reason) => {
   process.exit(1);
 });
 
-// --help 문구는 i18n.mjs 의 help.summary(요약)와 help.usage(--help all) 표에 있다.
-const HELP = () => (helpAll ? t('help.usage', { logo: BRAND.logo, logPath: logPath(), configPath: config.path, keys: keysText().replace(/^/gm, '  ') }) : t('help.summary', { logo: BRAND.logo, configPath: config.path, keys: keysBrief() }));
+// --help 문구는 i18n.mjs 의 hsum.*(요약)와 hall.*(--help all) 블록을 help.mjs 의 helpText 가 이어 붙인다.
+const HELP = () => helpText({ all: helpAll, logo: BRAND.logo, logPath: logPath(), configPath: config.path });
 
-if (theme === '') {
-  process.stderr.write(`aitop: ${t('cli.themeMissing')}\n`);
+// 값이 빠진 --theme, 잘못된 --theme 값, 모르는 옵션은 여기서 알리고 2 로 끝낸다.
+const bad = unknownMessage({ args, theme });
+if (bad) {
+  process.stderr.write(bad);
   process.exit(2);
 }
-// 모르는 옵션은 도움말 전체 대신 가까운 옵션 제안과 --help 안내 한 줄만 낸다 (#291).
-const unknown = [...args].filter((a) => !KNOWN.has(a)).map((a) => {
-  const near = a.startsWith('-') ? suggest(a, OPTIONS) : null;
-  return near ? `${a} ${t('cli.didYouMean', { opt: near })}` : a;
-});
-if (theme != null && !THEME_VALUES.includes(theme)) {
-  const near = suggest(theme, THEME_VALUES);
-  unknown.push(`--theme ${theme} ${near ? t('cli.didYouMean', { opt: `--theme ${near}` }) : t('cli.themeValues')}`);
-}
-if (unknown.length) {
-  process.stderr.write(`aitop: ${t('cli.unknown', { opts: stripControl(unknown.join(', ')) })}\naitop: ${t('cli.seeHelp')}\n`);
-  process.exit(2);
-}
-if (args.has('-h') || args.has('--help')) {
+// 어느 길로 갈지는 cli/mode.mjs 가 고른다. 화면 모듈은 고른 길 안에서만 불러온다.
+const mode = pickMode({ args, line, report, tty: Boolean(process.stdout.isTTY) });
+if (mode === 'help') {
   console.log(HELP());
   process.exit(0);
 }
-if (args.has('-v') || args.has('--version')) {
+if (mode === 'version') {
   console.log(VERSION);
   process.exit(0);
 }
-if (args.has('--print-config')) {
+if (mode === 'printConfig') {
   console.log(args.has('--json') ? JSON.stringify(configJson(config), null, 2) : configText(config));
   process.exit(0);
 }
@@ -174,107 +106,13 @@ if (args.has('--print-config')) {
 const log = initLog({ enabled: opt.debug, version: VERSION });
 if (opt.debug && !log.on) process.stderr.write(`aitop: ${t('cli.logOff', { path: log.path })}\n`);
 
-// --line: 세션 화면·프로세스 목록 없이 장부 캐시만 읽어 한 줄을 내고 끝낸다. 실패해도 tmux 에 오류를 남기지 않게 0 으로 끝낸다.
-if (line.mode) {
-  const { collectLine, formatLine, PENDING } = await import('../src/line.mjs');
-  const { flushCache } = await import('../src/cache.mjs');
-  let text = PENDING;
-  try {
-    // AITOP_LINE_MS: 시간 상한(ms). 테스트에서 캐시 없는 첫 실행을 흉내 낼 때 쓴다.
-    const capMs = Number(process.env.AITOP_LINE_MS) > 0 ? Number(process.env.AITOP_LINE_MS) : undefined;
-    const v = await collectLine({ capMs });
-    if (v) text = formatLine({ ...v, budgetDay: opt.budgetDay }, { mode: line.mode, noColor: userNoColor, width: line.width, colorBlind: opt.colorBlind });
-    flushCache();
-  } catch (e) {
-    debug('aitop', 'line failed', e);
-  }
-  await new Promise((resolve) => process.stdout.write(text + '\n', resolve));
-  process.exit(0);
-}
-
-// --report: 날짜별 사용량 표(또는 --json)를 내고 끝낸다. 실시간 화면·세션 목록은 읽지 않고 장부만 읽는다.
-// --report monthly 는 월별 보관함(monthly.mjs)과 장부를 합친다.
-// 처음 실행은 30일치(monthly 는 1년치) 기록을 읽으므로 stderr 가 터미널이면 진행률을 보이고, 시간 상한(AITOP_REPORT_MS, 기본 120초)을 넘으면 읽은 만큼 낸다.
-// --report sessions: 기간 안 세션별 한 줄과 요약 카드. 진행률·시간 상한은 daily 와 같다. --md 는 Markdown, --json 은 JSON.
-if (report.kind === 'sessions') {
-  const { collectSessions, buildSessions, formatSessions, sessionsMarkdown, sessionsJson } = await import('../src/sessions-report.mjs');
-  const { progressWriter, MAX_DAYS } = await import('../src/report.mjs');
-  const { flushCache } = await import('../src/cache.mjs');
-  const json = args.has('--json');
-  if (json && report.md) {
-    process.stderr.write(`aitop: ${t('opt.mdJson')}\n`);
-    process.exit(2);
-  }
-  if (report.capped) process.stderr.write(`aitop: ${t('sessions.capped', { n: MAX_DAYS })}\n`);
-  const progress = progressWriter();
-  const maxMs = Number(process.env.AITOP_REPORT_MS) > 0 ? Number(process.env.AITOP_REPORT_MS) : undefined;
-  const now = Date.now();
-  const got = await collectSessions({ since: report.since, now, maxMs, onProgress: progress.update });
-  progress.done();
-  flushCache();
-  if (got.partial && json) process.stderr.write(`aitop: ${t('report.partial')}\n`);
-  const r = buildSessions(got.books, { since: report.since, now, extra: got.extra, agy: got.agy, plan: report.plan });
-  const cols = process.stdout.isTTY ? process.stdout.columns : Number(process.env.COLUMNS) || 0;
-  const opts = { partial: got.partial, prompts: report.prompts };
-  const text = json ? JSON.stringify(sessionsJson(r, VERSION, opts), null, 2) : report.md ? sessionsMarkdown(r, opts) : formatSessions(r, { ...opts, cols });
-  process.stdout.on('error', (err) => process.exit(err.code === 'EPIPE' ? 0 : 1));
-  await new Promise((resolve) => process.stdout.write(text + '\n', resolve));
-  process.exit(0);
-}
-
-// --report trace <세션>: 세션 하나의 호출 트리 (trace.mjs). 장부·캐시·실시간 tracker 없이 기록 파일만 한 번 읽는다. Codex·agy 는 미지원으로 알린다.
-if (report.kind === 'trace') {
-  const { findTrace, readTrace, build, formatTrace, traceMarkdown, traceJson, candidatesText, STALE_MS } = await import('../src/trace.mjs');
-  const json = args.has('--json');
-  if (json && report.md) {
-    process.stderr.write(`aitop: ${t('opt.mdJson')}\n`);
-    process.exit(2);
-  }
-  const query = stripControl(report.session);
-  const found = await findTrace(report.session);
-  if (found.error) {
-    const head = t(found.error === 'many' ? 'trace.many' : 'trace.notFound', { query: JSON.stringify(query) });
-    process.stderr.write(`aitop: ${head}\n${found.error === 'many' ? candidatesText(found.candidates) + '\n' : ''}`);
-    process.exit(found.error === 'many' ? 2 : 1);
-  }
-  if (found.tool !== 'claude') {
-    process.stderr.write(`aitop: ${t('trace.unsupported', { tool: found.tool === 'agy' ? 'Antigravity' : 'Codex' })}\n`);
-    process.exit(1);
-  }
-  const { lines, subagents, mtime } = await readTrace(found.path, { showArgs: report.prompts });
-  // 기록이 STALE_MS 넘게 바뀌지 않았으면 끝난 세션으로 본다 (결과 없는 도구를 진행 중으로 두지 않는다).
-  const r = build(lines, { subagents, showArgs: report.prompts, ended: Date.now() - mtime > STALE_MS });
-  const meta = { id: found.id, name: found.name };
-  const cols = process.stdout.isTTY ? process.stdout.columns : Number(process.env.COLUMNS) || 0;
-  const text = json ? JSON.stringify(traceJson(r, VERSION, meta), null, 2) : report.md ? traceMarkdown(r, meta) : formatTrace(r, meta, { cols });
-  process.stdout.on('error', (err) => process.exit(err.code === 'EPIPE' ? 0 : 1));
-  await new Promise((resolve) => process.stdout.write(text + '\n', resolve));
-  process.exit(0);
-}
-
-if (report.kind) {
-  const { buildMonthly, buildReport, collectMonthly, collectReport, fitReport, formatReport, PIPE_COLUMNS, progressWriter, reportJson, MAX_DAYS, MAX_MONTHS } = await import('../src/report.mjs');
-  const { flushCache } = await import('../src/cache.mjs');
-  const monthly = report.kind === 'monthly';
-  if (report.capped) process.stderr.write(`aitop: ${monthly ? t('report.cappedMonths', { n: MAX_MONTHS }) : t('report.capped', { n: MAX_DAYS })}\n`);
-  const progress = progressWriter();
-  const maxMs = Number(process.env.AITOP_REPORT_MS) > 0 ? Number(process.env.AITOP_REPORT_MS) : undefined;
-  const now = Date.now();
-  // monthly: 보관함(monthly.json)과 장부를 합친다. 처음이면 1년치 기록을 한 번 읽어 보관함을 채운다.
-  const got = monthly ? await collectMonthly({ maxMs, now, onProgress: progress.update }) : await collectReport({ days: report.days, maxMs, now, by: report.by, onProgress: progress.update });
-  progress.done();
-  flushCache();
-  if (got.partial && args.has('--json')) process.stderr.write(`aitop: ${t('report.partial')}\n`);
-  // --by project 표는 터미널 폭(터미널이 아니면 COLUMNS 를 export 한 경우에만 그 폭, 아니면 열 8개)에 맞춰 열을 줄이고 나머지를 하나로 합친다 (--json 은 다 낸다).
-  const fit = report.by === 'project' && !args.has('--json');
-  const cols = process.stdout.isTTY ? process.stdout.columns : Number(process.env.COLUMNS) || 0;
-  const maxColumns = fit && !cols ? PIPE_COLUMNS : Infinity;
-  let r = monthly ? buildMonthly(got.books, got.archive, { by: report.by, months: report.months, now, viewLo: got.viewLo, liveLo: got.liveLo, partial: got.partial, maxColumns }) : buildReport(got.books, { by: report.by, days: report.days, now, maxColumns });
-  if (fit && cols) r = fitReport(r, cols);
-  const text = args.has('--json') ? JSON.stringify(reportJson(r, VERSION, { partial: got.partial }), null, 2) : formatReport(r, { partial: got.partial });
-  process.stdout.on('error', (err) => process.exit(err.code === 'EPIPE' ? 0 : 1));
-  await new Promise((resolve) => process.stdout.write(text + '\n', resolve));
-  process.exit(0);
+// --line, --report sessions·trace·daily·monthly 는 cli/oneshot.mjs 가 내고 끝낸다 (#386).
+if (['line', 'sessions', 'trace', 'report'].includes(mode)) {
+  const oneshot = await import('../src/cli/oneshot.mjs');
+  if (mode === 'line') await oneshot.runLine({ line, opt, userNoColor });
+  if (mode === 'sessions') await oneshot.runSessions({ args, report, VERSION });
+  if (mode === 'trace') await oneshot.runTrace({ args, report, VERSION });
+  if (mode === 'report') await oneshot.runReport({ args, report, VERSION });
 }
 
 // 파이프나 파일로 받을 때는 색 코드를 넣지 않는다. 화면 모듈이 불러올 때 NO_COLOR 를 읽으므로 그 전에 정한다.
@@ -295,7 +133,7 @@ if ((cli.notify || cli.onWaiting) && (args.has('--once') || args.has('--json') |
 }
 
 const { checkTools, doctorText, toolsJson } = await import('../src/doctor.mjs');
-if (args.has('--doctor')) {
+if (mode === 'doctor') {
   // 진단은 한 번 돌고 끝나므로 Windows 의 첫 PowerShell CIM 호출을 더 오래 기다린다 (procs.mjs WIN_DOCTOR_TIMEOUT_MS).
   const { setFirstScanTimeout, WIN_DOCTOR_TIMEOUT_MS } = await import('../src/procs.mjs');
   setFirstScanTimeout(WIN_DOCTOR_TIMEOUT_MS);
@@ -337,7 +175,7 @@ const showRequests = opt.showRequests;
 // settings: 도움말(?)에 보이는 지금 설정 값.
 const settings = { budgetDay: opt.budgetDay, notify: Boolean(alerts.notify), events: alerts.events, onWaiting: Boolean(alerts.onWaiting), debug: log.on, configPath: config.path };
 const view = { showRequests, budgetDay: opt.budgetDay, hideIdleTools: opt.hideIdleTools, settings, data: null, selectedId: null, showDetail: 'auto', detailBy: { narrow: null, normal: null }, showEnded: opt.all, frame: 0, filter: '', searching: false, help: false, focus: null, filePath: null, diffScroll: 0, tab: 'now', costMode: 'api', sort: 'default', group: 'none', pins: [] };
-const once = args.has('--once') || args.has('--json') || !process.stdout.isTTY;
+const once = mode === 'once';
 // ready: 시작할 때 세션 기록을 다 읽었는지 (loading.mjs). 그 전에는 비용·컨텍스트 정렬과 ▲ 를 고정한다. 한 번에 다 읽는 --once·--json 은 처음부터 준비 완료다.
 view.ready = once;
 const loading = createLoading();

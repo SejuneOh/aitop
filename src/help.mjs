@@ -18,6 +18,7 @@ export const VIEWS = {
       k('table.search', '/', 'search'),
       k('table.select', '↑↓ j k', 'select', '↑↓/jk'),
       k('table.enter', 'Enter l', 'into'),
+      k('table.tab', 'Tab', 'pane'),
       k('table.page', 'PgUp PgDn', 'page', 'PgUp/PgDn'),
       k('table.ends', 'Home End', 'ends', 'Home/End'),
       k('table.next', 'n', 'next'),
@@ -201,6 +202,25 @@ export function viewText(v, lang = getLang()) {
 export function keysText(lang = getLang()) {
   const title = (n) => t(`view.${n}`, null, { lang });
   return [`${t('help.keys', null, { lang })}: ${keysLine('table', lang)} · ${keysLine('common', lang)}`, ...['detail', 'files', 'diff', 'artifacts', 'artifact', 'filtered', 'search'].map((n) => `  ${title(n)}: ${keysLine(n, lang)}`)].join('\n');
+}
+
+// aitop --help all · --help 의 짜임 (#386). 묶음마다 블록(i18n 키)을 줄바꿈으로 잇고, 묶음 사이는 빈 줄 하나.
+// 옵션마다 어느 블록이 설명하는지는 cli/options.mjs 표의 help·summary 에 있다.
+export const HELP_ALL = [
+  ['hall.head', 'hall.once', 'hall.all', 'hall.line', 'hall.statusline', 'hall.json', 'hall.remote', 'hall.report', 'hall.doctor', 'hall.bell', 'hall.notify', 'hall.onWaiting', 'hall.showRequests', 'hall.budgetDay', 'hall.theme', 'hall.colorBlind', 'hall.lang', 'hall.noFlags', 'hall.debug', 'hall.printConfig', 'hall.version'],
+  ['hall.env'],
+  ['hall.config'],
+  ['hall.keys'],
+];
+export const HELP_SUMMARY = [
+  ['hsum.head', 'hsum.once', 'hsum.json', 'hsum.line', 'hsum.report', 'hsum.remote', 'hsum.notify', 'hsum.budgetDay', 'hsum.theme', 'hsum.lang', 'hsum.doctor'],
+  ['hsum.foot'],
+];
+
+// aitop --help(요약) 또는 --help all(전체) 글. 키 줄은 지금 언어로 여기서 만든다.
+export function helpText({ all = false, logo, logPath, configPath, lang = getLang() }) {
+  const vars = all ? { logo, logPath, configPath, keys: keysText(lang).replace(/^/gm, '  ') } : { logo, configPath, keys: keysBrief(lang) };
+  return (all ? HELP_ALL : HELP_SUMMARY).map((sec) => sec.map((k) => t(k, vars, { lang })).join('\n')).join('\n\n');
 }
 
 // 지난 시간 짧게: 한국어는 3분, 그 밖은 3m.

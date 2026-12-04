@@ -11,6 +11,10 @@ import { money } from './line.mjs';
 import { KEEP_DAYS, lastDays } from './sources/common.mjs';
 import { projectLabels } from './sources/projects.mjs';
 import { KEEP_MONTHS, lastMonths, monthOf, monthEnd } from './monthly.mjs';
+import { OPTION_TABLE } from './cli/options.mjs';
+
+// 바로 뒤 인자를 값으로 받는 옵션 이름 (--x <값>). trace 세션을 고를 때 이 값은 건너뛴다.
+const VALUE_OPTIONS = new Set(OPTION_TABLE.filter((o) => o.value === 'required').map((o) => o.name));
 
 export const KINDS = ['daily', 'monthly', 'sessions', 'trace'];
 export const BY = ['tool', 'model', 'project'];
@@ -125,10 +129,11 @@ export function reportOption(argv, now = Date.now()) {
       } else error ??= raw === '' ? t(`opt.${name}Missing`) : t(`opt.${name}Bad`, { value: JSON.stringify(raw) });
     }
   }
-  // trace 의 세션: 옵션이 아닌 첫 인자 (--theme 값은 빼고). 나머지 옵션 처리는 bin 이 한다.
+  // trace 의 세션: 옵션이 아닌 첫 인자. 값을 받는 옵션(--remote dev, --theme light 등, 옵션 표에서)의 값은 빼고 본다 (#395).
+  // 나머지 옵션 처리는 bin 이 한다.
   let session = null;
   if (kind === 'trace') {
-    const i = rest.findIndex((a, j) => !a.startsWith('-') && !/^--theme$/.test(rest[j - 1] ?? ''));
+    const i = rest.findIndex((a, j) => !a.startsWith('-') && !VALUE_OPTIONS.has(rest[j - 1]));
     if (i >= 0) session = rest.splice(i, 1)[0];
   }
   if (!error && mdOnly && kind !== 'sessions' && kind !== 'trace') error = t('opt.mdOnly', { opt: mdOnly });
