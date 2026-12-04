@@ -3,7 +3,7 @@
 import { test, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
@@ -28,7 +28,7 @@ const INPUT = JSON.stringify({
 
 const run = (args, { input = '', cache, env = {}, nodeArgs = [] } = {}) => spawnSync(process.execPath, [...nodeArgs, BIN, ...args], { input, env: { ...process.env, XDG_CACHE_HOME: cache, ...env }, encoding: 'utf8', timeout: 20_000 });
 
-test('--statusline: 캐시 루트에 claude-limits.json(0600)만 만들고 기본 줄을 낸다', () => {
+test('--statusline: 설정 폴더를 모르면 캐시 루트에 예전 이름 claude-limits.json(0600)만 만들고 기본 줄을 낸다', () => {
   const cache = freshCache();
   const r = run(['--statusline'], { input: INPUT, cache });
   assert.equal(r.status, 0, r.stderr);
@@ -104,6 +104,39 @@ test('저장된 한도가 --json·--line·--doctor 에 보인다', () => {
   const empty = freshCache();
   assert.equal(JSON.parse(run(['--json'], { cache: empty }).stdout).limits.claude, null);
   assert.match(run(['--doctor'], { cache: empty, env: { AITOP_LANG: 'en' } }).stdout, /○ Claude limits {2}status line not connected/);
+});
+
+test('--statusline: 설정 폴더(계정)마다 claude-limits-<12자>.json 하나씩, --json·--line 은 가장 최근 값 (#387)', () => {
+  const cache = freshCache();
+  const input = (dir, five) => JSON.stringify({ ...JSON.parse(INPUT), transcript_path: join(root, dir, 'projects', 'secret-project', 'secret-session.jsonl'), rate_limits: { ...JSON.parse(INPUT).rate_limits, five_hour: { used_percentage: five, resets_at: sec(now + 3600_000) } } });
+  assert.equal(run(['--statusline'], { input: input('cfg-a', 12), cache }).status, 0);
+  const one = readdirSync(join(cache, 'aitop'));
+  assert.equal(one.length, 1, '계정 하나면 파일 하나');
+  assert.match(one[0], /^claude-limits-[0-9a-f]{12}\.json$/);
+  assert.equal(run(['--statusline'], { input: input('cfg-b', 67), cache }).status, 0);
+  const names = readdirSync(join(cache, 'aitop')).sort();
+  assert.equal(names.length, 2, '계정 둘이면 파일 둘');
+  assert.ok(names.every((n) => /^claude-limits-[0-9a-f]{12}\.json$/.test(n)));
+  for (const n of names) assert.doesNotMatch(readFileSync(join(cache, 'aitop', n), 'utf8'), /secret|cfg-|projects|Opus/);
+  assert.equal(JSON.parse(run(['--json'], { cache }).stdout).limits.claude.fiveHour.usedPercent, 67);
+  assert.match(run(['--line'], { cache }).stdout, /5h67% 7d41%\n$/);
+  // A 가 다시 저장하면 A 값이 보이고 B 파일은 그대로다.
+  assert.equal(run(['--statusline'], { input: input('cfg-a', 13), cache }).status, 0);
+  assert.equal(readdirSync(join(cache, 'aitop')).filter((n) => n.startsWith('claude-limits')).length, 2, '--json 이 만든 다른 캐시 파일은 세지 않는다');
+  assert.equal(JSON.parse(run(['--json'], { cache }).stdout).limits.claude.fiveHour.usedPercent, 13);
+});
+
+test('예전(0.45) claude-limits.json 만 있어도 --json·--line·--doctor 에 그대로 보인다', () => {
+  const cache = freshCache();
+  mkdirSync(join(cache, 'aitop'), { recursive: true });
+  writeFileSync(join(cache, 'aitop', 'claude-limits.json'), JSON.stringify({ at: now - 60_000, fiveHour: { pct: 23.5, resetsAt: now + 3600_000 }, sevenDay: { pct: 41.2, resetsAt: now + 86_400_000 } }));
+  const j = JSON.parse(run(['--json'], { cache }).stdout);
+  assert.equal(j.limits.claude.fiveHour.usedPercent, 23.5);
+  assert.equal(j.limits.claude.sevenDay.usedPercent, 41.2);
+  assert.match(run(['--line'], { cache }).stdout, /5h24% 7d41%\n$/);
+  const doc = JSON.parse(run(['--doctor', '--json'], { cache }).stdout);
+  assert.equal(doc.limits.connected, true);
+  assert.equal(doc.limits.accounts, 1);
 });
 
 test('POSIX: aitop 이 SIGTERM 을 받으면 사용자 명령의 손자까지 끄고 끝난다', { skip: process.platform === 'win32' && 'POSIX 전용' }, async () => {

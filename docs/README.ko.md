@@ -765,9 +765,10 @@ Claude Code 는 이 값을 상태줄 명령의 입력으로만 주고 기록 파
 **저장하는 값**
 
 - `rate_limits.five_hour`·`seven_day`·`spend_limit` 의 사용 % 와 초기화 시각만. 모델·폴더·세션 id·비용은 저장하지 않는다.
-- 파일은 aitop 캐시 폴더의 `claude-limits.json` (`summary.json` 옆, 권한 0600). 값이 바뀔 때마다 통째로 바꾸고, 어디에도 보내지 않는다.
+- 파일은 aitop 캐시 폴더의 `claude-limits.json` (`summary.json` 옆, 권한 0600). `~/.claude` 가 아닌 Claude 설정 폴더(상태줄 입력의 `transcript_path` 로 구분)는 따로 `claude-limits-<12자>.json` 에 저장한다. 이름에는 폴더 경로의 해시만 쓰고 경로 자체는 남기지 않는다. 값이 바뀔 때마다 통째로 바꾸고, 어디에도 보내지 않는다.
+- 파일마다 5시간·7일 % 가 바뀐 시각도 남긴다 (창마다 120개·240개까지, 창이 초기화되면 새로 시작). 입력에 그 창이 빠져도 초기화 전이면 이 기록만 남기고, 화면에는 이번 입력에 있는 창만 보인다. 이 기록은 화면에 아직 쓰지 않는다.
 - 초기화 시각이 지난 창은 숨기고, 7일 동안 새로 저장되지 않으면 모두 숨긴다.
-- Claude 설정 폴더나 계정이 여럿이면 마지막에 저장한 쪽이 보인다. [`--remote`](#원격-호스트와-wsl-배포판) 원격의 한도는 합치지 않는다.
+- Claude 설정 폴더가 여럿이면 마지막에 저장한 쪽이 보인다. 한 설정 폴더 안에서 계정을 바꾸면 같은 파일을 쓴다. [`--remote`](#원격-호스트와-wsl-배포판) 원격의 한도는 합치지 않는다.
 - 값은 claude.ai Pro·Max·Ultra 요금제(또는 지출 한도를 둔 Claude apps 게이트웨이)에서만, 세션의 첫 응답 뒤에만 온다. 그 전에는 파일을 그대로 둔다.
 
 ## 기록 폴더 여러 개
@@ -974,7 +975,7 @@ Claude Desktop 의 에이전트 모드(Cowork) 세션도 표에 보인다. TOOL 
 - `stopReason`: `stopped` 일 때 이유를 준다 (`{ "kind": "auth" }` 로그인 필요, `network` 연결 끊김, `api` 그 밖의 API 오류). 아니면 `null`.
 - `--doctor --json` 에는 `version` 과 같은 점검 결과 `tools` 가 들어 있다.
 - 최상위 `schema` 는 JSON 모양 버전(지금 `1`)이다. 있던 필드의 뜻이나 모양이 바뀔 때만 올린다.
-- `limits.claude`: [`--statusline`](#claude-사용-한도) 이 저장한 Claude 한도. `{ fiveHour: { usedPercent, resetsAt }, sevenDay, spend?, at }` (시각은 ISO), 없으면 `null`. `--doctor --json` 에는 `limits: { connected, at, file, fiveHour, sevenDay }`.
+- `limits.claude`: [`--statusline`](#claude-사용-한도) 이 저장한 Claude 한도. `{ fiveHour: { usedPercent, resetsAt }, sevenDay, spend?, at }` (시각은 ISO), 없으면 `null`. `--doctor --json` 에는 `limits: { connected, at, file, accounts, fiveHour, sevenDay }` (`accounts`: 저장된 한도 파일 수).
 - [`--remote`](#원격-호스트와-wsl-배포판) 를 켜면 세션마다 `host` (로컬은 `null`) 와 `remoteId` (그 원격에서의 id, `id` 는 `<host>:<id>`), 최상위 `remotes` 에 원격마다 `{ name, kind, ok, error, version, schema, at }` 이 들어간다 (끄면 `[]`). `usage` 는 로컬만.
 
 <details>

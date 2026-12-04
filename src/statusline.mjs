@@ -1,7 +1,7 @@
 // aitop --statusline [-- <사용자 상태줄 명령> [인자...]] (#332).
 // Claude Code settings.json 의 statusLine.command 에 사용자가 직접 넣는다. 하는 일:
 // 1. stdin(Claude Code 가 주는 JSON)을 끝까지 읽는다. 1MB 를 넘으면 거기까지, 1초 안에 안 끝나면 있는 만큼.
-// 2. rate_limits 의 숫자·시각만 꺼내 claude-limits.json 에 저장한다 (limits.mjs). 값이 없으면 파일을 그대로 둔다.
+// 2. rate_limits 의 숫자·시각만 꺼내 설정 폴더별 claude-limits*.json 에 저장한다 (limits.mjs). 값이 없으면 파일을 그대로 둔다.
 // 3. `--` 뒤 명령이 있으면 같은 stdin 바이트를 그 명령에 넘기고, 그 stdout 을 그대로 내고 종료 코드도 따른다 (2초 제한).
 //    없으면 짧은 기본 줄(limits.mjs statusText)을 낸다.
 // 명령 실행 규칙:
@@ -13,7 +13,7 @@
 import { spawn, spawnSync } from 'node:child_process';
 import { existsSync } from 'node:fs';
 import { win32 } from 'node:path';
-import { freshLimits, parseLimits, saveLimits, statusText } from './limits.mjs';
+import { freshLimits, limitsFileFor, parseLimits, saveLimits, statusText } from './limits.mjs';
 
 export const STDIN_MAX = 1024 * 1024;
 export const STDIN_MS = 1000;
@@ -211,11 +211,13 @@ export async function statusline(argv, { stdin = process.stdin, stdout = process
   }
   const input = await readInput(stdin);
   let limits = null;
+  let json = null;
   try {
-    limits = parseLimits(JSON.parse(input.toString('utf8')), now());
+    json = JSON.parse(input.toString('utf8'));
+    limits = parseLimits(json, now());
   } catch {}
-  // 저장이 실패해도 상태줄 출력은 막지 않는다.
-  if (limits) saveLimits(limits, { ...(file ? { file } : {}), now: now() });
+  // 계정(설정 폴더)마다 다른 파일에 저장한다 (#387). 저장이 실패해도 상태줄 출력은 막지 않는다.
+  if (limits) saveLimits(limits, { file: file ?? limitsFileFor(json), now: now() });
   if (!cmd.length) {
     // 초기화 시각이 이미 지난 창은 뺀다 (Claude Code 가 빼 주지만 시계가 어긋날 수 있다).
     await write(stdout, Buffer.from(statusText(freshLimits(limits && { at: now(), ...limits }, now()), now()) + '\n'));
