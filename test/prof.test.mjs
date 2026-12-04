@@ -15,7 +15,7 @@ const SID = 'prof0000-0000-4000-8000-000000000001';
 fx.session({ sessionId: SID, name: 'prof 세션', status: 'idle' });
 fx.transcript(SID, [user('안녕'), assistant('m1', [{ type: 'text', text: '네' }], usage(100, 20))]);
 
-const { prof, timed, takeTimes, tickLine, eldMs, eldStats, startProf, recordTick, noteDraw, finishProf, resetProf, profPath, ELD_RES_MS, SRC_NAMES, MS_NAMES } = await import('../src/prof.mjs');
+const { prof, timed, takeTimes, bump, takeCounts, tickLine, eldMs, eldStats, startProf, recordTick, noteDraw, finishProf, resetProf, profPath, ELD_RES_MS, SRC_NAMES, MS_NAMES } = await import('../src/prof.mjs');
 const { collect } = await import('../src/collect.mjs');
 const { render } = await import('../src/ui.mjs');
 const { t } = await import('../src/i18n.mjs');
@@ -136,6 +136,26 @@ test('tickLine: 줄 모양', () => {
   assert.equal(l.ms.procs, 0.5);
   assert.equal(l.refreshMs, 5.12);
   assert.equal(l.syncMs, 5.12, 'syncMs 가 없으면 refreshMs');
+});
+
+test('bump: 켜져 있을 때만 이름별 횟수를 쌓고, tickLine 은 횟수가 있을 때만 counts 를 넣는다 (#385)', () => {
+  const was = prof.on;
+  prof.on = false;
+  bump('agyAppQuick');
+  assert.deepEqual(takeCounts(), {});
+  prof.on = true;
+  try {
+    bump('agyAppQuick');
+    bump('agyAppQuick', 2);
+    bump('agyAppFull');
+    assert.deepEqual(takeCounts(), { agyAppQuick: 3, agyAppFull: 1 });
+    assert.deepEqual(takeCounts(), {}, '꺼낸 뒤에는 비어 있다');
+  } finally {
+    prof.on = was;
+  }
+  const l = JSON.parse(tickLine({ n: 1, t: 0, counts: { agyAppFull: 4 } }));
+  assert.deepEqual(l.counts, { agyAppFull: 4 });
+  assert.equal('counts' in JSON.parse(tickLine({ n: 1, t: 0 })), false);
 });
 
 test('eldStats: 루프 지연 표본이 없으면 null', () => {

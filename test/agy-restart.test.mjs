@@ -240,7 +240,8 @@ test('꺼져 있는 동안 바뀐 앱 기록은 다시 열어 읽고, 읽기 전
   const id = ids.at(-1);
   slow = false;
   fx.makeConversation(app, id, [{ input: 100_000, output: 0 }]);
-  pin(id);
+  // 같은 5분 칸 안에서 수정 시각을 1초 옮긴다. 다시 켠 뒤의 확인은 캐시 서명의 수정 시각·크기만 견준다 (#385).
+  utimesSync(conv(id), fixedAt + 1, fixedAt + 1);
   slow = true;
   const opens = ledgerTest.opens();
   let ticks = 0;

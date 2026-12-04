@@ -61,6 +61,16 @@ const ids = Array.from({ length: N }, (_, i) => `lag-${String(i).padStart(4, '0'
 // 그 시각이 5분 칸 경계를 넘나들면 나눠 읽은 장부와 한 번에 읽은 장부가 다른 칸에 넣으므로, 수정 시각을 한 5분 칸 안에 고정한다.
 const fixedAt = (Math.floor(now / 300_000) * 300_000 - 600_000 + 60_000) / 1000;
 const pin = (id) => utimesSync(join(app, 'conversations', `${id}.db`), fixedAt, fixedAt);
+// 다시 쓴 기록의 수정 시각. 같은 5분 칸 안이지만 처음 값과 달라, 싼 확인(수정 시각·크기, #385)도 바뀐 것을 안다.
+const repin = (id) => utimesSync(join(app, 'conversations', `${id}.db`), fixedAt + 1, fixedAt + 1);
+// 장부에 있는 앱 기록을 모두 방금 쓴 것으로 둔다 (#385). 시간 한도가 지난 갱신은 쓰는 중이거나 2분 안에 쓰인 기록만 다시 확인해서,
+// 한도가 끝난 갱신을 이어 가며 공평하게 도는지 보는 테스트는 기록을 이렇게 데워 둔다.
+const heat = () => {
+  for (const id of ids) {
+    const b = ledgerTest.book(join(app, 'conversations', `${id}.db`));
+    if (b) b.walSeenAt = Date.now();
+  }
+};
 if (loadSqlite()) {
   ids.forEach((id, i) => fx.makeConversation(app, id, [{ input: i + 1, output: 1 }]));
   ids.forEach(pin);
@@ -92,6 +102,7 @@ test(`장부: 앱 기록 ${N}개의 TTL 이 다 끝나도 한도 있는 갱신 1
   const want = total(full);
   assert.equal(want, (N * (N + 1)) / 2 + N);
 
+  heat();
   ledgerTest.age(APP_TTL_MS);
   const seen = new Map();
   let ticks = 0;
@@ -121,10 +132,15 @@ test('장부: 한도 있는 갱신을 이어 가면 바뀐 기록도 결국 세�
   collectAgyLedger({ budget: createBudget() });
   fx.makeConversation(app, ids[123], [{ input: 1000, output: 0 }]);
   fx.makeConversation(app, ids[7], [{ input: 2000, output: 0 }]);
-  // 다시 쓴 기록도 수정 시각을 같은 칸에 둔다 (서명은 크기·변경 카운터가 바뀌어 달라진다).
+  // 다시 쓴 기록도 수정 시각을 그대로 둔다 (수정 시각으로 어림한 호출 시각이 한 번에 읽은 장부와 같게).
+  // 앱은 -wal 을 두고 쓰므로 -wal 을 만들어 쓰는 중으로 보이게 한다. 쓰는 중인 기록은 변경 카운터까지 보는 전체 확인이라 바뀐 것을 안다.
   pin(ids[123]);
   pin(ids[7]);
-  ledgerTest.age(APP_TTL_MS);
+  const wals = [ids[123], ids[7]].map((id) => join(app, 'conversations', `${id}.db-wal`));
+  for (const w of wals) writeFileSync(w, '');
+  heat();
+  // 목록을 다시 만들어 -wal 을 보게 한다 (LIST_TTL_MS).
+  ledgerTest.age(30_000);
   // 바뀐 두 기록을 첫 갱신에서 함께 확인하게 맨 앞에 세운다 (기계 속도에 따라 같은 갱신에 들 수도, 아닐 수도 있어서 정해 둔다).
   const first = Math.min(...[...ids.map((id) => ledgerTest.book(join(app, 'conversations', `${id}.db`)).checkedAt)]) - 1;
   for (const id of [ids[123], ids[7]]) ledgerTest.book(join(app, 'conversations', `${id}.db`)).checkedAt = first;
@@ -138,6 +154,7 @@ test('장부: 한도 있는 갱신을 이어 가면 바뀐 기록도 결국 세�
     out = collectAgyLedger({ budget });
     assert.equal(budget.exhausted, false, `갱신 ${i + 1}`);
   }
+  for (const w of wals) rmSync(w);
   ledgerTest.reset();
   const fresh = collectAgyLedger({ budget: createBudget() });
   assert.equal(total(out), total(fresh));
@@ -241,6 +258,7 @@ test('장부: 쓰는 중인(-wal 이 있는) 기록이 많아도 앞당기는 �
   const busy = paths.slice(-100);
   for (const p of busy) writeFileSync(`${p}-wal`, '');
   const target = paths[9];
+  heat();
   ledgerTest.age(30_000);
   const before = ledgerTest.book(target).checkedAt;
   let ticks = 0;
@@ -318,7 +336,7 @@ test('장부: 캐시에서 불러온 앱 기록이 꺼져 있는 동안 바뀌�
   flushCache();
   const last = join(app, 'conversations', `${ids.at(-1)}.db`);
   fx.makeConversation(app, ids.at(-1), [{ input: 100_000, output: 0 }]);
-  pin(ids.at(-1));
+  repin(ids.at(-1));
   ledgerTest.reset();
   const real = total(collectAgyLedger({ budget: createBudget() }));
   ledgerTest.reset();
