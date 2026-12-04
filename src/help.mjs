@@ -18,7 +18,7 @@ export const VIEWS = {
       k('table.search', '/', 'search'),
       k('table.select', '↑↓ j k', 'select', '↑↓/jk'),
       k('table.enter', 'Enter l', 'into'),
-      k('table.tab', 'Tab', 'detail'),
+      k('table.tab', 'Tab', 'pane'),
       k('table.page', 'PgUp PgDn', 'page', 'PgUp/PgDn'),
       k('table.ends', 'Home End', 'ends', 'Home/End'),
       k('table.next', 'n', 'next'),

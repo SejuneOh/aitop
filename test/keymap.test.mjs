@@ -328,7 +328,7 @@ test('표 Tab 은 칸 이동 (#378): 패널이 보이면 상세로, 접혔거나
 
 test('도움말: 새 규칙만 적는다 (← 없음), 상세 깊이는 상세 패널 화면', () => {
   for (const name of ['diff', 'artifact', 'files', 'artifacts']) assert.doesNotMatch(keysLine(name), /←(?!→)/, name);
-  assert.match(keysLine('table'), /Enter 상세로 · Tab 상세/);
+  assert.match(keysLine('table'), /Enter 상세로 · Tab 칸 이동/);
   assert.match(keysLine('table'), /Esc 검색어 지우기/);
   assert.match(keysLine('detail'), /Enter 목록으로 · Tab 구획/);
   assert.equal(helpContext({ focus: 'detail' }), 'detail');

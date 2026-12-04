@@ -296,6 +296,7 @@ export const STRINGS = {
     'key.into': '상세로',
     'key.list': '목록으로',
     'key.section': '구획',
+    'key.pane': '칸 이동',
     'key.toTable': '표로',
 
     'cli.unknown': '알 수 없는 옵션 {opts}',
@@ -708,7 +709,7 @@ export const STRINGS = {
     'hk.table.ended': '종료된 세션(24시간) 보이기·숨기기',
     'hk.table.back': '검색어 지우기. 표가 맨 바깥이라 더 나가지 않고 끝내지도 않는다',
     'hk.table.enter': '고른 세션의 상세로 들어가기 (좁은 화면은 접힌 상세를 지금 크기로 열고 들어감)',
-    'hk.table.tab': '칸 이동: 상세 패널이 보이면 상세로. 접혀 있으면 아무 일 없음',
+    'hk.table.tab': '칸 이동: 상세 패널이 보이면 상세로. 접혀 있거나 최소 화면이면 아무 일 없음',
     'hk.table.page': '한 쪽씩 (space 도 같다)',
     'hk.table.ends': '처음·끝 세션',
     'hk.detail.enter': '고른 구획의 목록으로 (변경 파일 · 아티팩트)',
@@ -918,6 +919,7 @@ export const STRINGS = {
     'key.into': 'into detail',
     'key.list': 'into list',
     'key.section': 'section',
+    'key.pane': 'pane',
     'key.toTable': 'to table',
 
     'cli.unknown': 'unknown option {opts}',
@@ -1315,7 +1317,7 @@ export const STRINGS = {
     'hk.table.ended': 'Show or hide ended sessions (24h)',
     'hk.table.back': 'Clear the search. The table is the top level, so it never quits',
     'hk.table.enter': 'Step into the session detail (narrow screens open the folded panel at its usual size)',
-    'hk.table.tab': 'Move to the detail pane when it is shown (does nothing when folded)',
+    'hk.table.tab': 'Move to the detail pane when shown (nothing when folded or too small)',
     'hk.table.page': 'One page (space too)',
     'hk.table.ends': 'First or last session',
     'hk.detail.enter': 'Into the list of the section (files, artifacts)',
