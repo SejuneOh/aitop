@@ -8,17 +8,18 @@ export const MIN_W = 60;
 export const MIN_H = 12;
 export const NORMAL_W = 100;
 export const NORMAL_H = 30;
-// 넓음 배치(#391): 상세를 표 오른쪽 칸에 둔다. 표 열이 하나도 빠지거나 좁아지지 않을 때만 쓴다.
+// 넓음 배치(#391): 상세를 표 오른쪽 칸에 둔다. STATUS 를 뺀 표 열이 모두 보이고 제 폭일 때만 쓴다.
 // TABLE_FULL: 모든 열(MODEL·PROJECT·COST·CONTEXT 막대)이 보이고 SESSION·PROJECT 가 제 상한 폭에 닿는 가장 작은 표 안쪽 폭.
-// 그보다 넓은 표는 남는 폭이 STATUS 에 가서 빈 칸으로 남는다. STATUS_FULL 은 그때의 STATUS 칸 폭.
+// STATUS 는 남는 폭을 받는 열이라 넓음에서는 STATUS_FULL(46칸)로 줄어든다. 고른 행의 상태 글 전체는 상세 칸 윗부분에 줄바꿈해 보인다.
+// 열 규칙이 바뀌어 TABLE_FULL_MAX 안에서 찾지 못하면 넓음을 끈다 (WIDE_W = Infinity).
+const TABLE_FULL_MAX = 400;
 const capped = columns(1000);
 const full = (c) => c.showModel && c.showProject && c.showCost && c.cells === capped.cells && c.name === capped.name && c.project === capped.project;
 export const TABLE_FULL = (() => {
-  let w = 96;
-  while (!full(columns(w))) w++;
-  return w;
+  for (let w = 96; w <= TABLE_FULL_MAX; w++) if (full(columns(w))) return w;
+  return Infinity;
 })();
-export const STATUS_FULL = columns(TABLE_FULL).status;
+export const STATUS_FULL = Number.isFinite(TABLE_FULL) ? columns(TABLE_FULL).status : 0;
 // 넓음 상세 상자 폭: 하한은 상세가 읽히는 가장 좁은 폭(최소 배치 경계 MIN_W 와 같다), 상한은 한 칸 모양이 남는 90 (detail.mjs NARROW_W 미만).
 export const WIDE_RW_MIN = MIN_W;
 export const WIDE_RW_MAX = 90;

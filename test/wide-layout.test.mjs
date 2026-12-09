@@ -181,7 +181,7 @@ test('넓음 스냅숏: WIDE_Wx40·(WIDE_W+40)x50 ko·en, 보통 159x40·(WIDE_W
   for (const k of Object.keys(got)) assert.deepEqual(got[k], snap[k], k);
 });
 
-// 리뷰 반영: 넓음으로 바뀌어도 표 열이 빠지거나 STATUS 가 좁아지면 안 된다.
+// 리뷰 반영: 넓음으로 바뀌어도 표 열이 빠지면 안 된다. STATUS 는 넓음에서 STATUS_FULL 칸으로 줄고, 고른 행의 전체 글은 상세 칸에 둔다.
 // 화면의 표 머리 줄(왼쪽 상자 안)에서 열 이름과 STATUS 칸 폭(STATUS 머리 시작부터 TOKENS 머리 앞 빈 칸 전까지)을 읽는다.
 // STATUS 는 남는 폭을 다 받으므로, 다른 열이 모두 제 폭에 닿은 뒤(STATUS_FULL)의 여분은 빈 칸이라 STATUS_FULL 까지만 견준다.
 const HEADS = ['TOOL', 'MODEL', 'SESSION', 'PROJECT', 'STATUS', 'TOKENS', 'COST', 'CONTEXT', 'CTX', 'IDLE'];
@@ -194,7 +194,7 @@ function tableHead(lines) {
   return { cols, status };
 }
 
-test('폭을 1칸씩 늘려도 보이는 표 열은 줄지 않고, 열이 같으면 STATUS 칸도 좁아지지 않는다 (ko·en, 세션 1·5개)', () => {
+test('폭을 1칸씩 늘려도 STATUS 밖의 표 열은 줄지 않고 STATUS 는 넓음에서 STATUS_FULL(46칸)까지만 남는다, 고른 행의 전체 글은 상세에 (ko·en, 세션 1·5개)', () => {
   for (const lang of ['ko', 'en']) {
     for (const n of [1, 5]) {
       const v = view({ data: { sessions: sessions.slice(0, n), usage, errors: [], at, tools: { tools: {} } }, selectedId: sessions[0].id });
@@ -211,4 +211,31 @@ test('폭을 1칸씩 늘려도 보이는 표 열은 줄지 않고, 열이 같으
       }
     }
   }
+});
+
+// 리뷰 반영: 넓음에서 STATUS 가 46칸으로 줄어 잘리는 글을 고른 행의 상세 칸 윗부분에 줄바꿈해 다 보인다.
+test('넓음에서 긴 응답 대기 요청·$ 명령 행을 고르면 상세 칸에 상태 글 전체가 보인다', () => {
+  const rsync = 'rsync -avz --delete ./dist/ deploy@example.test:/srv/www/site/html';
+  assert.equal(rsync.length, 66);
+  const cmd = '$ cd /home/dev/project && COLUMNS=230 LINES=40 NO_COLOR=1 node bin/aitop.mjs --once --all | tee /tmp/aitop-wide-check.txt';
+  const list = [
+    sess('w', { status: 'waiting', phase: { kind: 'waiting', args: { what: rsync } }, context: ctx(100), cost: 1 }),
+    sess('t', { status: 'busy', phase: { kind: 'tool', args: { what: cmd } }, context: ctx(100), cost: 1 }),
+  ];
+  // 오른쪽 상세 칸 안쪽 글만 이어 붙인다 (줄 끝 공백·테두리·들여쓰기를 걷어 낸다).
+  const rightText = (lines) => lines.slice(3, 9).map((l) => l.slice(l.lastIndexOf('│ │') + 3).replace(/│$/, '').trim()).join('');
+  for (const [id, want] of [['w', rsync], ['t', cmd]]) {
+    const v = view({ data: { sessions: list, usage, errors: [], at, tools: { tools: {} } }, selectedId: id });
+    const lines = draw(v, W0, 40);
+    const row = lines.find((l) => new RegExp(`\\s${id}\\s`).test(l.slice(0, TABLE_FULL + 4)));
+    assert.ok(!row.slice(0, TABLE_FULL + 4).includes(want), `${id}: 표 STATUS 칸에서는 잘린다`);
+    assert.ok(rightText(lines).includes(want.replace(/ /g, '')) || rightText(lines).replace(/ /g, '').includes(want.replace(/ /g, '')), `${id}: 상세 칸에 전체 글\n${lines.slice(2, 9).join('\n')}`);
+  }
+  // 보통 배치(W0-1)는 표 STATUS 칸이 넓어 행에 전체 글이 보인다 (상세 모양은 기존 스냅숏이 지킨다).
+  const v = view({ data: { sessions: list, usage, errors: [], at, tools: { tools: {} } }, selectedId: 'w', showDetail: true });
+  assert.ok(draw(v, W0 - 1, 40).some((l) => l.includes(rsync)));
+  // --show-requests 로 요청 구획이 보이면 상태 글은 줄바꿈하지 않는다 (같은 글이 두 번 나오지 않게).
+  const asked = [sess('w', { status: 'waiting', phase: { kind: 'waiting', args: { what: rsync } }, waitDetail: rsync, context: ctx(100), cost: 1 })];
+  const lines = draw(view({ data: { sessions: asked, usage, errors: [], at, tools: { tools: {} } }, selectedId: 'w', showRequests: true }), W0, 40);
+  assert.equal(lines.filter((l) => l.includes('site/html')).length, 1, '요청 구획에만 끝부분이 보인다');
 });

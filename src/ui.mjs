@@ -172,7 +172,7 @@ export function render(view, W, H) {
     const boxH = H - lines.length - 1 - (errors?.length ? 1 : 0);
     while (table.length < boxH - 2) table.push(line([], TW));
     const left = tableBox(table, LW, sessions.length);
-    const right = detail(sel, split.right, boxH, view.frame, view);
+    const right = detail(sel, split.right, boxH, view.frame, view, { wide: true });
     for (let i = 0; i < boxH; i++) lines.push(left[i] + ' ' + (right[i] ?? line([], split.right)));
     if (errors?.length) lines.push(line([], W));
   } else {
