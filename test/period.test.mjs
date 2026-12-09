@@ -250,8 +250,8 @@ test('수집 중 자정을 넘겨도 기간 보기 합계가 헤더 7일과 같�
   assert.equal(periodLines(usage, at, 76, 20).report.total.cost, 6);
 });
 
-// 리뷰 반영: r 칩이 들어와도 0.47 의 키 줄(p·e·c 칩과 ⊘ 읽기전용)은 60~240칸 어디서나 그대로이고, 넓힐수록 칩이 줄지 않는다.
-test('키 줄: r 칩이 들어와도 p·e·c 와 ⊘ 는 0.47 과 같고(60~240칸 ko·en), 넓힐수록 칩이 줄지 않는다', () => {
+// 리뷰 반영: r 칩은 남는 자리가 있을 때만 보인다. 0.47 의 키 줄(모든 칩과 ⊘ 읽기전용)은 60~260칸 어디서나 그대로이고, 넓힐수록 칩이 줄지 않는다.
+test('키 줄: r 칩이 들어와도 0.47 의 모든 칩과 ⊘ 는 그대로이고(60~260칸 ko·en), 넓힐수록 칩이 줄지 않는다', () => {
   const sel = periodView().data.sessions[0];
   const STATES = [{}, { preview: true }, { sort: 'cost', group: 'project' }, { showDetail: true }, { detailToggle: false }, { theme: 'dark', notify: true }];
   const keysOf = (line) => BAR.map((c) => c.key).filter((k) => new RegExp(`(^|\\s)${k.replace(/[?/]/g, '\\$&')}\\s{2}\\S`).test(line));
@@ -262,7 +262,7 @@ test('키 줄: r 칩이 들어와도 p·e·c 와 ⊘ 는 0.47 과 같고(60~240�
     setLang(lang);
     for (const v of STATES) {
       let prev = 0;
-      for (let W = 60; W <= 240; W++) {
+      for (let W = 60; W <= 260; W++) {
         const now = bar(v, W);
         // 0.47 키 줄: BAR 에서 r 을 잠깐 빼고 그린다.
         const [r] = BAR.splice(at, 1);
@@ -273,9 +273,9 @@ test('키 줄: r 칩이 들어와도 p·e·c 와 ⊘ 는 0.47 과 같고(60~240�
           BAR.splice(at, 0, r);
         }
         const tag = `${lang} ${W} ${JSON.stringify(v)}\n${now}\n${old}`;
-        // r 보다 덜 쓰는 y a t 는 r 에 자리를 내줄 수 있다. 나머지 칩은 0.47 과 같아야 한다.
-        const keep = (l) => keysOf(l).filter((k) => !['r', 'y', 'a', 't'].includes(k));
-        assert.deepEqual(keep(now), keep(old), tag);
+        // 0.47 의 칩 집합과 같다 (r 만 더해질 수 있다). 라벨(줄인 이름 포함)도 r 칩을 빼면 같다.
+        assert.deepEqual(keysOf(now).filter((k) => k !== 'r'), keysOf(old), tag);
+        assert.equal(now.replace(/ r {2}\S+ {4}/, ' ').replace(/\s+/g, ' '), old.replace(/\s+/g, ' '), tag);
         assert.equal(now.endsWith(RO[lang]), old.endsWith(RO[lang]), tag);
         const n = keysOf(now).length;
         assert.ok(n >= prev, `넓혔는데 칩이 줄었다: ${tag}`);
