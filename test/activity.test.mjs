@@ -87,20 +87,25 @@ const drawWith = (W, Hh, act, view = { tab: 'now' }) => {
 };
 const ruleOf = (lines) => lines.find((l) => l.includes('최근 활동'));
 
-test('상세 패널: 최근 활동 가로줄에 24시간 막대, 좁으면 12시간, 더 좁으면 뺀다. 폭을 넘지 않는다', () => {
+test('상세 패널: 최근 활동 가로줄에 24시간 막대와 최대값, 좁으면 12시간, 더 좁으면 숫자만, 그보다 좁으면 뺀다. 폭을 넘지 않는다', () => {
   const act = { [hour]: 5000, [hour - H]: 20000, [hour - 5 * H]: 800, [hour - 23 * H]: 100 };
   const wide = ruleOf(drawWith(140, 30, act));
-  assert.match(wide, /최근 활동 {2}▂▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▂▁▁▁█▃ 24시간 ─/);
+  assert.match(wide, /최근 활동 {2}▂▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▂▁▁▁█▃ 24시간 · 최대 20\.0k\/시간 ─/);
   for (let W = 36; W <= 160; W++) {
     const lines = drawWith(W, 24, act);
     assert.ok(lines.every((l) => width(l) <= W), `W=${W}`);
     const r = ruleOf(lines);
     assert.ok(r, `W=${W}`);
-    assert.match(r, /최근 활동( {2}[▁-█]{24} 24시간| {2}[▁-█]{12} 12시간)? ─/, `W=${W}: ${r}`);
+    // 막대는 최대값 없이 나오지 않는다 (그래프 옆에는 늘 숫자).
+    assert.match(r, /최근 활동( {2}[▁-█]{24} 24시간 · 최대 20\.0k\/시간| {2}[▁-█]{12} 12시간 · 최대 20\.0k\/시간| {2}24시간 최대 20\.0k\/시간)? ─/, `W=${W}: ${r}`);
   }
-  assert.match(ruleOf(drawWith(56, 24, act)), /[▁-█]{24} 24시간/, '56칸은 24시간');
-  assert.match(ruleOf(drawWith(44, 24, act)), /[▁-█]{12} 12시간/, '44칸은 12시간');
-  assert.doesNotMatch(ruleOf(drawWith(38, 24, act)), /시간/, '38칸은 막대 없음');
+  // 최대값(' · 최대 20.0k/시간' 14칸)이 붙어 경계가 바뀌었다 (#390). 예전 56칸 24시간·44칸 12시간.
+  assert.match(ruleOf(drawWith(69, 24, act)), /[▁-█]{24} 24시간/, '69칸은 24시간');
+  assert.match(ruleOf(drawWith(68, 24, act)), /[▁-█]{12} 12시간/, '68칸은 12시간');
+  assert.match(ruleOf(drawWith(57, 24, act)), /[▁-█]{12} 12시간/, '57칸은 12시간');
+  assert.match(ruleOf(drawWith(56, 24, act)), / {2}24시간 최대 20\.0k\/시간 ─/, '56칸은 막대 없이 숫자만');
+  assert.match(ruleOf(drawWith(42, 24, act)), / {2}24시간 최대/, '42칸은 숫자만');
+  assert.doesNotMatch(ruleOf(drawWith(41, 24, act)), /시간/, '41칸은 막대도 숫자도 없음');
 });
 
 test('상세 패널: 24시간 안에 토큰이 없으면 막대를 그리지 않는다 (예전 상세 화면 그대로)', () => {
@@ -112,7 +117,7 @@ test('상세 패널: 24시간 안에 토큰이 없으면 막대를 그리지 않
 test('상세 패널: 파일 목록에 들어가 있으면 막대도 제목처럼 흐리게', () => {
   setNow(at);
   const s = { activity: { [hour]: 5, [hour - H]: 9 } };
-  assert.ok(activitySpark(s, 80).some((x) => x.fg === PALETTE.info));
+  assert.ok(activitySpark(s, 80).some((x) => x.fg === PALETTE.subtle));
   const dim = activitySpark(s, 80, true);
   assert.ok(dim.length && dim.filter((x) => x.t.trim()).every((x) => x.fg === PALETTE.faint));
 });

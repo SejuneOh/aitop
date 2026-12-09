@@ -19,8 +19,8 @@ test('막대는 7일 중 가장 큰 날을 █ 로 맞추고, 0 인 날은 흐�
   assert.equal(glyphs(D([0, 0, 0, 0, 0, 0, 3])), '▁▁▁▁▁▁█', '오늘만');
   assert.equal(glyphs(D([10, 20, 30, 40, 50, 60, 70])), '▂▃▄▅▆▇█', '오래된 날 → 오늘 순서 그대로');
   const bar = weekBar(D([0, 5, 0, 0, 0, 0, 10]));
-  assert.equal(bar[1].fg, PALETTE.info);
-  for (const x of bar) assert.ok(![PALETTE.waiting, PALETTE.alert].includes(x.fg));
+  assert.equal(bar[1].fg, PALETTE.subtle);
+  for (const x of bar) assert.ok(![PALETTE.wait, PALETTE.warn].includes(x.fg));
   const unpriced = D([0, 0, 0, 0, 0, 0, 0]).map((d, i) => (i === 2 ? { ...d, unknown: true } : d));
   assert.equal(glyphs(unpriced), '▁▁▂▁▁▁▁', '가격 모르는 모델만 쓴 날은 흐린 ▂ 로 쓰지 않은 날과 갈린다');
   assert.equal(weekBar(unpriced)[2].fg, PALETTE.muted);
@@ -35,11 +35,15 @@ const U = { today: { cost: 12.3, costNoCache: 3, tokens: 5.8e7 }, week: { cost: 
 const head = (W, { budgetDay, costMode = 'api', u = U } = {}) => strip(header({ data: { sessions: [sess, { ...sess, id: 'b', status: 'idle' }, { ...sess, id: 'c', status: 'waiting' }], usage: u, at: AT }, costMode, budgetDay }, W));
 const BAR = '▅▁▃█▄▂▃';
 
-test('헤더: 7일 금액 뒤에 막대, 폭이 모자라면 지출 속도 다음, 토큰 수보다 먼저 뺀다', () => {
+test('헤더: 7일 금액 뒤에 막대, 폭이 모자라면 토큰 수·지출 속도보다 먼저 뺀다 (#390 폭 단조)', () => {
   assert.match(head(160), /오늘 \$12\.30 \(\$5\.00\/h\) 58\.0M · 7일 \$174 ▅▁▃█▄▂▃ 2\.20B · 18:00:00/);
   assert.match(head(120), /7일 \$174 ▅▁▃█▄▂▃ 2\.20B/);
   for (const W of [60, 80, 100]) assert.ok(!head(W).includes(BAR), `W=${W}`);
-  assert.match(head(100), /58\.0M · 7일 \$174 2\.20B/, '막대를 빼도 토큰 수는 남는다');
+  assert.match(head(120), /\(\$5\.00\/h\) 58\.0M · 7일 \$174 ▅▁▃█▄▂▃ 2\.20B/);
+  // 지출 속도보다 7일 막대와 토큰 수를 먼저 뺀다 (#390 D1, 폭을 넓혀도 속도가 사라지지 않게).
+  assert.match(head(110), /API 환산 {2}오늘 \$12\.30 \(\$5\.00\/h\) · 7일 \$174 · /, '막대·토큰 수가 속도보다 먼저 빠진다');
+  // API 표시와 토큰 수가 같이 들어가지 않는 폭에서는 토큰 수보다 지출 속도를 남긴다 (#390 D1).
+  assert.match(head(100), /오늘 \$12\.30 \(\$5\.00\/h\) · 7일 \$174 · /, '토큰 수보다 지출 속도');
   // 막대가 보이는 폭에서는 막대가 없는 헤더보다 앞선 단계를 쓰고, 막대가 빠지면 막대 없는 헤더와 같다.
   const plain = { ...U, days7: undefined };
   for (let W = 40; W <= 200; W++) {

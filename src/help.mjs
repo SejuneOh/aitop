@@ -127,6 +127,7 @@ export const COMMON = {
   title: ko('view.common'),
   keys: [
     k('common.help', '?', 'help'),
+    k('common.theme', 't', 'theme'),
     k('common.quit', 'q Ctrl-C', 'quit'),
   ],
 };
@@ -149,6 +150,7 @@ export const BAR = [
   { id: 'cost', key: 'c', label: 'foot.costMode', word: 'key.costMode', prio: 9 },
   { id: 'copy', key: 'y', label: 'key.copy', word: 'key.copy', prio: 10 },
   { id: 'notify', key: 'a', label: 'foot.notify', word: 'key.notify', prio: 11 },
+  { id: 'theme', key: 't', label: 'foot.theme', word: 'key.theme', prio: 12 },
   { id: 'help', key: '?', label: 'foot.help', word: 'key.help', prio: 0 },
   { id: 'quit', key: 'q', label: 'key.quit', word: 'key.quit', prio: 0 },
 ];

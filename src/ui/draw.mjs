@@ -45,14 +45,14 @@ export function glyph(s, frame) {
   const k = s.phase?.kind;
   const G = glyphs();
   // 응답 대기는 깜빡이지 않는다: 움직이는 기호는 작업 중 스피너 하나만 둔다 (#376).
-  if (s.status === 'waiting') return { t: G.waiting, fg: PALETTE.waiting, bold: true };
+  if (s.status === 'waiting') return { t: G.waiting, fg: PALETTE.wait, bold: true };
   if (k === 'ended') return { t: G.ended, fg: PALETTE.ended };
-  if (k === 'done') return { t: G.done, fg: PALETTE.info };
-  if (k === 'unseen') return { t: G.unseen, fg: PALETTE.busy, bold: true };
+  if (k === 'done') return { t: G.done, fg: PALETTE.done };
+  if (k === 'unseen') return { t: G.unseen, fg: PALETTE.unseen, bold: true };
   // 오류로 멈춤: 돌지 않는 기호(G.stopped)로 작업 중(스피너)과 구분한다.
-  if (k === 'stopped') return { t: G.stopped, fg: PALETTE.alert, bold: true };
+  if (k === 'stopped') return { t: G.stopped, fg: PALETTE.stop, bold: true };
   if (k === 'idle') return s.status === 'live' ? { t: G.live, fg: PALETTE.tools[s.tool] } : { t: G.idle, fg: PALETTE.idle };
-  return { t: SPIN[frame % SPIN.length], fg: PHASE_COLOR[k] ?? PALETTE.busy, bold: true };
+  return { t: SPIN[frame % SPIN.length], fg: PHASE_COLOR[k] ?? PALETTE.work, bold: true };
 }
 
 // glyph 가 frame 에 따라 모양을 바꾸는지 (작업 중 스피너만). 응답 대기만으로는 다시 그리지 않는다.
@@ -75,12 +75,12 @@ export function gauge(used, total, cells) {
   const pct = Math.round(r * 100);
   // 0% 로 보이면 칸도 채우지 않는다.
   const full = cells && pct > 0 ? filledCells(r, cells) : 0;
-  const color = r >= 0.85 ? PALETTE.alert : r >= 0.6 ? PALETTE.text : PALETTE.busy;
+  const color = r >= 0.85 ? PALETTE.warn : r >= 0.6 ? PALETTE.text : PALETTE.ok;
   // 단계 기호는 붙이지 않는다: ! 는 멈춤, ~ 는 예상 값의 뜻이다 (#376). 단계는 늘 옆의 숫자, 색, 막대 길이로 읽힌다.
   return [
     { t: BAR.fill.repeat(full), fg: color },
     { t: BAR.empty.repeat(cells - full), fg: PALETTE.faint },
-    { t: pad(`${pct}%`, 5, 'right'), fg: r >= 0.85 ? PALETTE.alert : PALETTE.muted },
+    { t: pad(`${pct}%`, 5, 'right'), fg: r >= 0.85 ? PALETTE.warn : PALETTE.muted },
   ];
 }
 
@@ -126,7 +126,7 @@ export function fill(segs, n, bg) {
 export function box(title, W, H, leftLines, rightLines, leftW, accent, focused = false) {
   const E = glyphs().edge;
   const e = focused && NO_COLOR ? E.heavy : E.normal;
-  const fg = focused ? PALETTE.brand : PALETTE.line;
+  const fg = focused ? PALETTE.focus : PALETTE.border;
   const out = [];
   const titleSegs = typeof title === 'string' ? [{ t: title, fg: accent, bold: true }] : title;
   const titleW = segsWidth(titleSegs) + 2;
@@ -145,11 +145,11 @@ export const hhmm = (ms) => clock(ms).slice(0, 5);
 
 // ── 라벨 ───────── 메타 ─. 오른쪽 칸의 구획(변경 파일·최근 활동·diff)을 나누는 가로줄.
 // 폭이 모자라면 메타부터 뺀다.
-export function rule(label, meta, w, color = PALETTE.line) {
+export function rule(label, meta, w, color = PALETTE.border) {
   const h = glyphs().rule;
   const head = [{ t: h + h + ' ', fg: color }, ...label];
   const headW = head.reduce((a, x) => a + width(x.t), 0);
-  const tail = meta && headW + width(meta) + 4 <= w ? [{ t: ` ${meta} `, fg: PALETTE.info }, { t: h, fg: color }] : [];
+  const tail = meta && headW + width(meta) + 4 <= w ? [{ t: ` ${meta} `, fg: PALETTE.subtle }, { t: h, fg: color }] : [];
   const used = [...head, ...tail].reduce((a, x) => a + width(x.t), 0);
   return [...head, { t: ' ' + h.repeat(Math.max(0, w - used - 1)), fg: color }, ...tail];
 }
@@ -157,11 +157,14 @@ export function rule(label, meta, w, color = PALETTE.line) {
 // 값 목록을 ▁▂…█ 막대로. 가장 큰 값을 █ 로 맞추고, 0 은 장식 색(faint) ▁, 0 보다 크면 ▂ 이상이라 색이 없어도 갈린다.
 // 헤더 7일 막대(table.mjs weekBar)와 상세 패널의 시간별 활동 막대가 같이 쓴다.
 // AITOP_AMBIGUOUS=wide 이면 ▁…█ 대신 1칸 ASCII 막대(glyphs().week)를 쓴다.
+// 숫자가 아니거나 NaN·Infinity·음수인 값은 0 으로 본다. NaN 하나가 최대값을 NaN 으로 만들어 막대 전체가 ▁ 가 되거나,
+// Infinity 가 글자 없는 조각을 내지 않게 한다 (#390).
+// 0.2/1.4*7 처럼 딱 단계 경계인 값이 소수 오차(1.0000000000000002)로 한 단계 올라가지 않게 아주 작은 값을 빼고 올림한다.
 export function levelBar(values) {
   const bars = glyphs().week;
-  const v = values.map((x) => Math.max(0, x ?? 0));
+  const v = values.map((x) => (Number.isFinite(x) && x > 0 ? x : 0));
   const max = Math.max(0, ...v);
-  return v.map((x) => (!(x > 0) || !(max > 0) ? { t: bars[0], fg: PALETTE.faint } : { t: bars[Math.min(7, Math.max(1, Math.ceil((x / max) * 7)))], fg: PALETTE.info }));
+  return v.map((x) => (!(x > 0) || !(max > 0) ? { t: bars[0], fg: PALETTE.faint } : { t: bars[Math.min(7, Math.max(1, Math.ceil((x / max) * 7 - 1e-9)))], fg: PALETTE.subtle }));
 }
 
 // 프롬프트 캐시 만료까지 남은 시간 (claude.mjs cacheOf). 남은 시간은 m:ss 로, 1분 미만이면 경고색, 만료면 흐린 '캐시 만료'.
@@ -176,7 +179,7 @@ export function cacheState(s, now = NOW) {
   if (left <= 0) return { expired: true, ttl, text: tr('cache.expired'), fg: PALETTE.faint };
   const sec = Math.ceil(left / 1000);
   const t = `${Math.floor(sec / 60)}:${String(sec % 60).padStart(2, '0')}`;
-  return { expired: false, ttl, left: t, text: tr('cache.left', { t }), fg: left < CACHE_WARN_MS ? PALETTE.alert : PALETTE.info, bold: left < CACHE_WARN_MS, warn: left < CACHE_WARN_MS };
+  return { expired: false, ttl, left: t, text: tr('cache.left', { t }), fg: left < CACHE_WARN_MS ? PALETTE.warn : PALETTE.subtle, bold: left < CACHE_WARN_MS, warn: left < CACHE_WARN_MS };
 }
 
 // 지금 도는 도구의 경과 시간 (수집기의 toolStartedAt). 작업 중이고 진행 단계가 도구 실행인 세션만 본다.
@@ -190,5 +193,5 @@ export function toolElapsed(s, now = NOW) {
   const ms = now - s.toolStartedAt;
   if (ms < TOOL_SHOW_MS) return null;
   const long = ms >= TOOL_LONG_MS;
-  return { text: fmtElapsed(ms), fg: long ? PALETTE.alert : PALETTE.info, dim: long, long, warn: long };
+  return { text: fmtElapsed(ms), fg: long ? PALETTE.warn : PALETTE.subtle, dim: long, long, warn: long };
 }

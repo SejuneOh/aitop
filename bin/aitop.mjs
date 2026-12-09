@@ -147,6 +147,7 @@ if (cfgFile.onWaitingIgnored && !cli.onWaiting) process.stderr.write(`aitop: ${c
 
 const { collect } = await import('../src/collect.mjs');
 const { render, pipeLines, filterSessions, animating } = await import('../src/ui.mjs');
+const { NO_COLOR, THEME, cycleTheme } = await import('../src/ui/theme.mjs');
 const { arrange } = await import('../src/order.mjs');
 const { frameTimer } = await import('../src/frames.mjs');
 const { flushCache } = await import('../src/cache.mjs');
@@ -200,6 +201,8 @@ const notifier = !once ? createNotifier(alerts) : null;
 const notifyToggle = createNotifyToggle({ on: alerts.notify, explicitOff: notifyExplicitOff(config.values.notify, alerts.notify), available: once || Boolean(notifier?.desk) });
 settings.notify = notifyToggle.on;
 if (!once) view.notify = notifyToggle.on;
+// 테마 칩(#389)은 실시간 화면에서 색이 켜져 있을 때만 보인다.
+if (!once && !NO_COLOR) view.theme = THEME;
 // 끝남(done)·context 경고는 켠 경우에만 센다 (#204). 벨은 늘 응답 대기만 울린다.
 const eventKinds = alerts.events.filter((k) => k !== 'waiting');
 const eventWatch = notifier && eventKinds.length ? createEventWatch({ doneMs: opt.doneMinutes * 60_000 }) : null;
@@ -484,10 +487,19 @@ function flipNotify() {
   toast(key);
 }
 
+// t: 테마를 이번 실행에만 돌린다 (#389). 설정 파일은 바꾸지 않는다. 색이 꺼져 있으면 안내만 한다.
+function flipTheme() {
+  const name = cycleTheme();
+  if (!name) return toast('foot.themeNoColor');
+  view.theme = name;
+  toast('foot.themeSet', TOAST_MS, { v: name });
+}
+
 stdin.setEncoding('utf8');
 const act = {
   copy,
   toggleNotify: flipNotify,
+  cycleTheme: flipTheme,
   quit,
   refresh,
   move,

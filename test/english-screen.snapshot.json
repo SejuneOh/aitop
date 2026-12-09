@@ -43,7 +43,7 @@
    ""
   ],
   "120": [
-   " ⣠⣴⣾   ◆ 1 wait  4 live  ⠿ 2 busy  ○ 1 idle     API cost  today $12.30/$10 1.0M · est $12! · 7d $50.00 10.0M · 05:00:00",
+   " ⣠⣴⣾   ◆ 1 wait  4 live  ⠿ 2 busy  ○ 1 idle      API cost  today $12.30/$10 ($3.00/h) · est $12! · 7d $50.00 · 05:00:00",
    " ▍claude 3 · 1.7M  ▍codex 1 · 571k  unused 7d: gemini",
    "",
    "   TOOL    MODEL      SESSION             PROJECT      STATUS                    TOKENS      COST CONTEXT          IDLE",

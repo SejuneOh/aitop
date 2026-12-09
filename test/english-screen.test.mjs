@@ -139,8 +139,8 @@ test('영어 화면: 표·상세 스냅숏 (en)', (t) => {
 });
 
 test('keysLine·settingsLine·describe 는 지금 언어가 기본이다', () => {
-  assert.equal(keysLine('common'), '? keys · q quit');
-  assert.equal(keysLine('common', 'ko'), '? 키 목록 · q 끝');
+  assert.equal(keysLine('common'), '? keys · t theme · q quit');
+  assert.equal(keysLine('common', 'ko'), '? 키 목록 · t 테마 · q 끝');
   assert.equal(settingsLine({ budgetDay: 0, notify: false, debug: true }), 'budget none · notify off · debug on');
   assert.equal(describe({ tool: 'codex', state: 'missing', path: '~/.codex', running: 0 }, at).state, 'missing');
   assert.equal(describe({ tool: 'codex', state: 'missing', path: '~/.codex', running: 0 }, at, 'ko').state, '없음');

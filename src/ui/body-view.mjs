@@ -16,5 +16,5 @@ export function bodyScreen({ title, head, body, W, H, view, scrollKey, pageKey }
   view[scrollKey] = top;
   const pos = body.length > page ? `${Math.round(((top + page) / body.length) * 100)}%` : '';
   const lines = [...head(pos, inner, rows), ...body.slice(top, top + page)];
-  return box(title, W, H, null, lines.slice(0, rows), 0, PALETTE.brand, true);
+  return box(title, W, H, null, lines.slice(0, rows), 0, PALETTE.focus, true);
 }

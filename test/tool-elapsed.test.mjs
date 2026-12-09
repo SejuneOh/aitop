@@ -124,13 +124,13 @@ test('표시: 1분 미만은 없음, 1분부터 fmtElapsed, 10분부터 흐린 �
   assert.equal(toolElapsed(sess({ toolStartedAt: now - 59 * S }), now), null);
   let e = toolElapsed(sess({ toolStartedAt: now - M }), now);
   assert.equal(e.text, '1m00s');
-  assert.equal(e.fg, PALETTE.info);
+  assert.equal(e.fg, PALETTE.subtle);
   assert.ok(!e.dim);
   e = toolElapsed(sess({ toolStartedAt: now - TOOL_LONG_MS + S }), now);
   assert.equal(e.text, '9m59s');
   assert.ok(!e.long);
   e = toolElapsed(sess({ toolStartedAt: now - TOOL_LONG_MS }), now);
-  assert.equal(e.fg, PALETTE.alert);
+  assert.equal(e.fg, PALETTE.warn);
   assert.ok(e.dim && e.long);
   assert.equal(toolElapsed(sess({ toolStartedAt: now - 2 * 3600 * S - 5 * M }), now).text, '2h05m');
   assert.equal(toolElapsed(sess({ toolStartedAt: now - 5 * M, status: 'waiting', phase: { kind: 'waiting' } }), now), null, '허락 대기');
@@ -141,7 +141,7 @@ test('표시: 1분 미만은 없음, 1분부터 fmtElapsed, 10분부터 흐린 �
 test('STATUS 칸: 넓으면 도구 이름 뒤에 붙고, 좁으면 상태 글을 줄여 붙이고, 더 좁으면 경과 시간이 먼저 빠진다 (폭은 그대로)', () => {
   const now = Date.now();
   const tag = toolElapsed(sess({ toolStartedAt: now - 4 * M - 12 * S }), now);
-  const look = { fg: PALETTE.tool };
+  const look = { fg: PALETTE.workTool };
   const wide = statusCell('도구 실행 · Bash', tag, 40, look);
   assert.equal(text(wide).trimEnd(), '도구 실행 · Bash · 4m12s');
   assert.equal(width(text(wide)), 41);

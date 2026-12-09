@@ -7,7 +7,7 @@ import { join } from 'node:path';
 import { JsonlTail } from '../tail.mjs';
 import { loadCache, markDirty } from '../cache.mjs';
 import { claudeCost, claudeLong, claudeVec } from '../pricing.mjs';
-import { dayKey, lastDays, addSlot, addModel, lastHourOf, recentTodayOf, recentDays, KEEP_DAYS } from './common.mjs';
+import { dayKey, lastDays, addSlot, addModel, lastHourOf, lastHourBinsOf, recentTodayOf, recentDays, KEEP_DAYS } from './common.mjs';
 import { collectAgyLedger } from './agy-ledger.mjs';
 import { collectCodexLedger } from './codex-ledger.mjs';
 import { debugIo } from '../log.mjs';
@@ -274,6 +274,8 @@ export function collectLedger({ budget, now = Date.now(), fold = true } = {}) {
       return { date, cost: d.cost, costNoCache: d.costNoCache, unknown: d.unknown };
     }),
     lastHour: lastHourOf(slots, now),
+    // 헤더 지출 스파크라인용 10분 칸 6개 (오래된 칸 → 지금 칸). 합이 lastHour 와 같다 (#390).
+    lastHourBins: lastHourBinsOf(slots, now),
     recentToday: recentTodayOf(slots, now),
     // 살아 있는 세션은 계속 조금씩 늘어나므로, 많이 밀렸을 때만 '집계 중' 으로 본다.
     // 앱 폴더 기록을 아직 목록에 다 넣지 못했거나 확인하지 못했으면(waiting) 크기와 상관없이 '집계 중' 으로 본다 (#356).

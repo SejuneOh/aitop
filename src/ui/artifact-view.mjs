@@ -431,7 +431,7 @@ export function parseDoc(path, text) {
 // ── 그리기 ──
 const runSeg = (r) => ({
   t: r.t,
-  fg: r.url ? PALETTE.info : r.code ? PALETTE.tool : r.link ? PALETTE.info : PALETTE.text,
+  fg: r.url ? PALETTE.subtle : r.code ? PALETTE.code : r.link ? PALETTE.subtle : PALETTE.text,
   ...(r.bold ? { bold: true } : {}),
   ...(r.italic ? { italic: true } : {}),
   ...(r.link ? { link: r.link, underline: true } : {}),
@@ -522,11 +522,11 @@ function tableLines(rows, w, sep) {
   rows.forEach((r, k) => {
     const segs = [];
     cols.forEach((cw, i) => {
-      if (i) segs.push({ t: sep, fg: PALETTE.line });
+      if (i) segs.push({ t: sep, fg: PALETTE.border });
       segs.push({ t: pad(r.cells[i] ?? '', cw), fg: PALETTE.text, ...(r.head ? { bold: true } : {}) });
     });
     out.push(segs);
-    if (r.head && k === 0) out.push([{ t: cols.map((cw) => glyphs().rule.repeat(cw)).join(glyphs().rule.repeat(gap)), fg: PALETTE.line }]);
+    if (r.head && k === 0) out.push([{ t: cols.map((cw) => glyphs().rule.repeat(cw)).join(glyphs().rule.repeat(gap)), fg: PALETTE.border }]);
   });
   return out;
 }
@@ -543,9 +543,9 @@ export function renderBlocks(blocks, w) {
     const qw = segsWidth(qPre);
     if (b.kind === 'h') {
       gapBefore();
-      const head = { t: '#'.repeat(b.level) + ' ', fg: PALETTE.brand, bold: true };
+      const head = { t: '#'.repeat(b.level) + ' ', fg: PALETTE.focus, bold: true };
       const lines = wrapRuns(b.runs.map((r) => ({ ...r, bold: true })), w - width(head.t));
-      lines.forEach((l, i) => out.push([i ? { t: ' '.repeat(width(head.t)) } : head, ...l.map((x) => ({ ...x, fg: x.link ? x.fg : PALETTE.brand }))]));
+      lines.forEach((l, i) => out.push([i ? { t: ' '.repeat(width(head.t)) } : head, ...l.map((x) => ({ ...x, fg: x.link ? x.fg : PALETTE.focus }))]));
       out.push([]);
     } else if (b.kind === 'p') {
       const lines = wrapRuns(b.runs, w - qw);
@@ -558,13 +558,13 @@ export function renderBlocks(blocks, w) {
       const head = ind + (mark || '  ');
       const lines = wrapRuns(b.runs, w - qw - width(head));
       lines.forEach((l, i) => {
-        const row = [...qPre, { t: i ? ' '.repeat(width(head)) : ind, fg: PALETTE.muted }, ...(i ? [] : [{ t: mark || '  ', fg: PALETTE.brand }]), ...l];
+        const row = [...qPre, { t: i ? ' '.repeat(width(head)) : ind, fg: PALETTE.muted }, ...(i ? [] : [{ t: mark || '  ', fg: PALETTE.focus }]), ...l];
         row.isLi = true;
         out.push(row);
       });
     } else if (b.kind === 'pre') {
       gapBefore();
-      for (const raw of b.text.split('\n')) for (const c of chunks(raw, Math.max(1, w - qw - 2))) out.push([...qPre, { t: `${bar} `, fg: PALETTE.faint }, { t: c, fg: PALETTE.tool }]);
+      for (const raw of b.text.split('\n')) for (const c of chunks(raw, Math.max(1, w - qw - 2))) out.push([...qPre, { t: `${bar} `, fg: PALETTE.faint }, { t: c, fg: PALETTE.code }]);
       out.push([]);
     } else if (b.kind === 'table') {
       gapBefore();
@@ -572,7 +572,7 @@ export function renderBlocks(blocks, w) {
       out.push([]);
     } else if (b.kind === 'hr') {
       gapBefore();
-      out.push([{ t: glyphs().rule.repeat(Math.max(1, w)), fg: PALETTE.line }]);
+      out.push([{ t: glyphs().rule.repeat(Math.max(1, w)), fg: PALETTE.border }]);
       out.push([]);
     }
   }
@@ -585,9 +585,9 @@ export function renderBlocks(blocks, w) {
 export function docLines(doc, w) {
   if (doc.lines && doc.linesW === w) return doc.lines;
   if (!doc.parsed) doc.parsed = doc.kind === 'none' || doc.kind === 'loading' ? { title: null, blocks: [] } : parseDoc(doc.path, doc.text);
-  if (doc.kind === 'loading') return [[{ t: tr('art.loading'), fg: PALETTE.info, italic: true }]];
-  const lines = doc.kind === 'none' ? [[{ t: tr('art.noneNote'), fg: PALETTE.info, italic: true }]] : renderBlocks(doc.parsed.blocks, w);
-  doc.lines = lines.length ? lines : [[{ t: tr('art.empty'), fg: PALETTE.info, italic: true }]];
+  if (doc.kind === 'loading') return [[{ t: tr('art.loading'), fg: PALETTE.subtle, italic: true }]];
+  const lines = doc.kind === 'none' ? [[{ t: tr('art.noneNote'), fg: PALETTE.subtle, italic: true }]] : renderBlocks(doc.parsed.blocks, w);
+  doc.lines = lines.length ? lines : [[{ t: tr('art.empty'), fg: PALETTE.subtle, italic: true }]];
   doc.linesW = w;
   return doc.lines;
 }
@@ -596,13 +596,13 @@ const SOURCE_KEY = { local: 'art.srcLocal', record: 'art.srcRecord', none: 'art.
 
 // 머리 두 줄: 제목 · v3 · 출처 · 경고 / 경로. 좁으면 경고 → 버전 순으로 줄이고 제목은 잘라 남긴다.
 export function headLines(doc, a, w, pos) {
-  const sep = { t: ' · ', fg: PALETTE.info };
+  const sep = { t: ' · ', fg: PALETTE.subtle };
   const title = a?.title || doc.parsed?.title || '-';
   const ver = a?.to != null ? `v${a.to}` : null;
-  const src = { t: tr(SOURCE_KEY[doc.kind] ?? 'art.srcNone'), fg: doc.kind === 'none' ? PALETTE.alert : doc.kind === 'record' ? PALETTE.waiting : PALETTE.busy, bold: true };
-  const warns = [doc.changed && { t: `! ${tr('art.mayDiffer')}`, fg: PALETTE.waiting, bold: true }, doc.cut && { t: tr('art.cut', { n: fmtBytes(SOURCE_MAX) }), fg: PALETTE.waiting }].filter(Boolean);
+  const src = { t: tr(SOURCE_KEY[doc.kind] ?? 'art.srcNone'), fg: doc.kind === 'none' ? PALETTE.warn : doc.kind === 'record' ? PALETTE.caution : PALETTE.ok, bold: true };
+  const warns = [doc.changed && { t: `! ${tr('art.mayDiffer')}`, fg: PALETTE.caution, bold: true }, doc.cut && { t: tr('art.cut', { n: fmtBytes(SOURCE_MAX) }), fg: PALETTE.caution }].filter(Boolean);
   const tail = (k) => [...(k < 2 && ver ? [sep, { t: ver, fg: PALETTE.muted }] : []), sep, src, ...(k < 1 ? warns.flatMap((x) => [sep, x]) : [])];
-  const meta = pos ? [{ t: `  ${pos}`, fg: PALETTE.info }] : [];
+  const meta = pos ? [{ t: `  ${pos}`, fg: PALETTE.subtle }] : [];
   let k = 0;
   while (k < 2 && w - segsWidth([...tail(k), ...meta]) < Math.min(12, width(title))) k++;
   const rest = [...tail(k), ...meta];
@@ -617,7 +617,7 @@ export function headLines(doc, a, w, pos) {
 // 전체 화면: 본문 공통 틀(body-view.mjs) 안에 머리, 가로줄, 본문.
 export function artifactScreen(doc, a, W, H, view) {
   const inner = Math.max(1, W - 4);
-  const head = (pos, w) => [...headLines(doc, a, w, pos), [{ t: glyphs().rule.repeat(w), fg: PALETTE.brand }]];
-  const title = [{ t: tr('view.artifact'), fg: PALETTE.brand, bold: true }];
+  const head = (pos, w) => [...headLines(doc, a, w, pos), [{ t: glyphs().rule.repeat(w), fg: PALETTE.focus }]];
+  const title = [{ t: tr('view.artifact'), fg: PALETTE.focus, bold: true }];
   return bodyScreen({ title, head, body: docLines(doc, inner), W, H, view, scrollKey: 'artScroll', pageKey: 'artPage' });
 }
