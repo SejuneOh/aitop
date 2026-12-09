@@ -9,7 +9,7 @@ import { join, basename, dirname } from 'node:path';
 import { isSessionAlive, parentPid } from '../procs.mjs';
 import { ClaudeTracker, headEntrypoint, tailCustomTitle, tailStopReason } from './claude-tracker.mjs';
 import { emptyTokens, isLongTool, mergeActivity, MEMBER_FADE_MS, sessionName } from './common.mjs';
-import { mergeFiles } from './files.mjs';
+import { MAIN_AGENT, mergeFiles } from './files.mjs';
 import { mergeArtifacts } from './artifacts.mjs';
 import { debug, debugIo } from '../log.mjs';
 import { claudeDirs, claudeProjectRoots, dedupeBy } from './dirs.mjs';
@@ -114,7 +114,7 @@ export function sessionTotals(t, sub) {
     // 메인이나 서브에이전트 기록을 아직 다 읽지 못해 숫자가 덜 찬 상태. 표는 이 동안 숫자 대신 … 를 보인다.
     loading: Boolean(t?.loading != null || sub.loading),
     context: { used, window: contextWindow(t?.model, used) },
-    files: t ? mergeFiles([{ agent: '메인', files: t.files }, ...sub.files]) : [],
+    files: t ? mergeFiles([{ agent: MAIN_AGENT, files: t.files }, ...sub.files]) : [],
     turns: t?.turns ?? [],
     // 시간별 토큰: 메인과 서브에이전트를 칸별로 더한다.
     activity: mergeActivity([t?.activity, ...sub.activity]),

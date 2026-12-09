@@ -1,9 +1,10 @@
 import { projectBudget } from './budget.mjs';
 import { toolsJson } from './doctor.mjs';
-import { phaseText } from './i18n.mjs';
+import { STRINGS, phaseText } from './i18n.mjs';
 import { resumeCmd } from './resume.mjs';
 import { cacheHitRate, hitJson, memberStalled } from './sources/common.mjs';
 import { artifactLink } from './sources/artifacts.mjs';
+import { MAIN_AGENT } from './sources/files.mjs';
 import { freshLimits } from './limits.mjs';
 
 // aitop --json 출력. 다른 스크립트나 AI 가 읽기 쉬운 모양으로 세션 목록과 사용량 합계를 담는다.
@@ -26,6 +27,8 @@ const usageOf = (u) => (u ? { ...u, ...('cost' in u ? { cost: money(u.cost) } : 
 // opts.budgetDay: 하루 예산. 있으면 usage.budget 에 예산, 오늘 끝 예상 비용(API 정가 환산, 화면과 같은 기준), 단계를 넣는다.
 // --json 의 phase 문구. 한국어 표로 만든다 (영어 화면 1/3 의 계약).
 const koPhase = (p) => (p?.kind ? phaseText(p, { lang: 'ko' }) : null);
+// 파일을 고친 쪽. 메인 키(MAIN_AGENT)는 phase 처럼 한국어 문구 '메인' 으로 낸다 (#394 전과 같은 출력).
+const agentJson = (a) => (a === MAIN_AGENT ? STRINGS.ko['detail.main'] : a);
 
 // --json 모양의 버전 (#308). 다른 aitop 이 --remote 로 이 출력을 읽을 때 모양이 맞는지 본다.
 // 필드를 더하기만 하면 그대로 두고, 있던 필드의 뜻이나 모양을 바꿀 때 올린다.
@@ -49,7 +52,8 @@ export function toJson(data, version = null, opts = {}) {
     version,
     schema: SCHEMA,
     at: iso(data.at),
-    tools: toolsJson(data.tools?.tools),
+    // 도구 점검 결과는 수집 밖 값이라 opts.tools 로 받는다 (#394). 예전처럼 data.tools 에 붙여 줘도 본다.
+    tools: toolsJson((opts.tools ?? data.tools)?.tools),
     usage: data.usage ? { today: usageOf(data.usage.today), last7days: { ...usageOf(data.usage.week), ...dailyOf(data.usage.days7) }, lastHour: lastHourOf(data.usage.lastHour), complete: data.usage.loading == null, ...(b ? { budget: { day: b.day, projected: money(b.projected), unknown: b.unknown, level: b.level } } : {}) } : null,
     // 이 기기의 Claude 남은 사용 한도 (aitop --statusline 을 Claude Code 상태줄에 넣었을 때만 값이 있다).
     limits: { claude: limitsJson(data.limits, now) },
@@ -104,7 +108,7 @@ export function toJson(data, version = null, opts = {}) {
       costUnknown: Boolean(s.costUnknown),
       context: { used: s.context?.used ?? 0, window: s.context?.window ?? null },
       // 변경 내용(diff)은 넣지 않고 파일별 통계만 넣는다. 줄 수는 편집마다 더한 누적값이다 (git diff 아님).
-      files: (s.files ?? []).map((f) => ({ path: f.path, created: Boolean(f.created), edits: f.edits, writtenLines: f.add, deletedLines: f.del, updatedAt: iso(f.at), agents: f.agents ?? [] })),
+      files: (s.files ?? []).map((f) => ({ path: f.path, created: Boolean(f.created), edits: f.edits, writtenLines: f.add, deletedLines: f.del, updatedAt: iso(f.at), agents: (f.agents ?? []).map(agentJson) })),
       // Artifact 도구로 게시한 것 (Claude·Cowork, 서브에이전트 포함, 마지막 게시가 최근인 것부터). url 은 https://claude.ai/ 주소만 두고 나머지는 null, audience 는 기록 값 그대로('owner'·'org' 등).
       // versionFrom·versionTo 는 이 세션에서 본 게시 버전 범위, viaEdits 는 마지막 게시가 edits 로 바로 고친 것인지다.
       artifacts: (s.artifacts ?? []).map((a) => ({ title: a.title ?? null, url: artifactLink(a.url), versionFrom: a.from ?? null, versionTo: a.to ?? null, updatedAt: iso(a.at), audience: a.audience ?? null, viaEdits: Boolean(a.edits) })),

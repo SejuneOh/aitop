@@ -7,7 +7,7 @@ import { JsonlTail } from '../tail.mjs';
 import { loadCache, markDirty } from '../cache.mjs';
 import { canListProcesses, findProcesses, isCodex, isCodexAppServer, openFiles, processStart } from '../procs.mjs';
 import { addActivity, emptyTokens, parseTs, pushEvent, describeTool, isNoisePrompt, sessionName } from './common.mjs';
-import { addChange, mergeFiles } from './files.mjs';
+import { MAIN_AGENT, addChange, mergeFiles } from './files.mjs';
 import { codexCost } from '../pricing.mjs';
 import { parsePatch, extractPatch, patchSucceeded } from './patch.mjs';
 import { debug, debugIo } from '../log.mjs';
@@ -613,7 +613,7 @@ export function collectCodex({ showEnded, budget, now = Date.now(), filesOf = op
       tokens: { ...st.tokens, sub: 0 },
       context: { used: st.context, window: st.window || 258_400 },
       events: st.events,
-      files: mergeFiles([{ agent: '메인', files: st.files }]),
+      files: mergeFiles([{ agent: MAIN_AGENT, files: st.files }]),
       turns: st.turns,
       activity: st.activity,
       members: [],
