@@ -98,9 +98,10 @@ let listed = { at: 0, files: [], days: 0 };
 
 // 최근 days 일(평소 7일) 안에 바뀐 메인 기록과 서브에이전트 기록. 설정 폴더가 여럿이면 모두 본다.
 // 같은 기록(projects/ 아래 같은 상대 경로)이 두 폴더에 있으면 더 최근에 바뀐 하나만 센다.
-function recentFiles(days = DAYS) {
+// now: days 일 범위를 재는 기준 시각 (장부를 부른 쪽의 now). 목록 재사용(LIST_TTL_MS)은 벽시계로 본다 (#394).
+function recentFiles(days = DAYS, now = Date.now()) {
   if (listed.days === days && Date.now() - listed.at < LIST_TTL_MS) return listed.files;
-  const cutoff = Date.now() - days * 86400_000;
+  const cutoff = now - days * 86400_000;
   const found = [];
   for (const root of claudeProjectRoots()) {
     const add = (p, key) => {
@@ -137,7 +138,7 @@ function recentFiles(days = DAYS) {
   // Claude Desktop Cowork 기록도 Claude 몫으로 함께 센다 (#304). key 가 같은 모양이라 ~/.claude/projects 에도 같은 기록이 있으면 한 번만.
   // audit.jsonl 의 total_cost_usd 는 쓰지 않는다 (기록의 사용량으로만 센다).
   try {
-    found.push(...coworkLedgerFiles(days));
+    found.push(...coworkLedgerFiles(days, now));
   } catch (e) {
     debugIo('ledger', 'cowork files failed', e);
   }
@@ -150,7 +151,7 @@ const trackers = new Map();
 
 // 최근 days 일 안에 바뀐 기록(Claude + agy + Codex)을 읽는다. books 는 기록마다 { tool, days }.
 function gather({ budget, now, days = DAYS }) {
-  const files = recentFiles(days);
+  const files = recentFiles(days, now);
   const keep = new Set(files);
   for (const p of trackers.keys()) if (!keep.has(p)) trackers.delete(p);
   let pending = 0;
@@ -167,7 +168,7 @@ function gather({ budget, now, days = DAYS }) {
   }
   const others = [
     ['agy', collectAgyLedger({ budget, now, days })],
-    ['codex', collectCodexLedger({ budget, days })],
+    ['codex', collectCodexLedger({ budget, now, days })],
   ];
   // path: 리포트 --by project 가 기록 파일에서 프로젝트를 찾을 때 쓴다 (projects.mjs).
   const books = [...trackers.entries()].map(([path, t]) => ({ tool: 'claude', path, days: t.days }));
