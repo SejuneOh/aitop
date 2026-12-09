@@ -164,7 +164,7 @@ export function levelBar(values) {
   const bars = glyphs().week;
   const v = values.map((x) => (Number.isFinite(x) && x > 0 ? x : 0));
   const max = Math.max(0, ...v);
-  return v.map((x) => (!(x > 0) || !(max > 0) ? { t: bars[0], fg: PALETTE.faint } : { t: bars[Math.min(7, Math.max(1, Math.ceil((x / max) * 7 - 1e-9)))], fg: PALETTE.info }));
+  return v.map((x) => (!(x > 0) || !(max > 0) ? { t: bars[0], fg: PALETTE.faint } : { t: bars[Math.min(7, Math.max(1, Math.ceil((x / max) * 7 - 1e-9)))], fg: PALETTE.subtle }));
 }
 
 // 프롬프트 캐시 만료까지 남은 시간 (claude.mjs cacheOf). 남은 시간은 m:ss 로, 1분 미만이면 경고색, 만료면 흐린 '캐시 만료'.

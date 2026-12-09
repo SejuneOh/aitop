@@ -125,7 +125,7 @@ export function activity(s, n, dim = false) {
 function sparkFit(s, room, dim) {
   const all = activitySeries(s.activity, NOW);
   if (!all.some((x) => x > 0)) return { n: 0, segs: [] };
-  const fg = dim ? PALETTE.faint : PALETTE.info;
+  const fg = dim ? PALETTE.faint : PALETTE.subtle;
   const peak = (v) => fmtTokens(Math.max(...v));
   for (const n of [24, 12]) {
     const v = all.slice(-n);
@@ -152,7 +152,7 @@ export function activityScale(at, n, w) {
     if (h % 6 || col < width(out) || col + 2 > w) continue;
     out = out.padEnd(col) + String(h).padStart(2, '0');
   }
-  return out ? [{ t: out, fg: PALETTE.info }] : [];
+  return out ? [{ t: out, fg: PALETTE.subtle }] : [];
 }
 
 // ‹이번 지시›  T5  T3  전체. 색을 꺼도 보이게 고른 탭은 ‹ › 로 감싼다. 폭이 모자라면 가운데 지시 탭부터 줄인다.
@@ -358,7 +358,7 @@ export function rightColumn(s, w, rows, view, lit = view?.focus === 'detail' ? s
   const files = filesForTab(s, tab);
   // 이번 지시에 고친 파일이 없으면 한 줄로 접고 남는 줄을 최근 활동에 준다. 목록에 들어가면(f) 다시 펼친다.
   if (!files.length && !focused) {
-    const folded = rule([{ t: tr('detail.files'), fg: PALETTE.text, bold: true }, { t: tr('detail.tabNone', { tab: tabLabel(tab) }), fg: PALETTE.muted }], tr('detail.allFiles', { n: all.length }), w, lit === 'files' ? PALETTE.brand : PALETTE.line);
+    const folded = rule([{ t: tr('detail.files'), fg: PALETTE.text, bold: true }, { t: tr('detail.tabNone', { tab: tabLabel(tab) }), fg: PALETTE.muted }], tr('detail.allFiles', { n: all.length }), w, lit === 'files' ? PALETTE.focus : PALETTE.border);
     const head = activityHead();
     return [folded, ...head, ...activity(s, rows - 1 - head.length)];
   }
