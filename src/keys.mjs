@@ -345,6 +345,8 @@ function dispatch(view, key, act) {
     return;
   }
   if (key === 'q') return act.quit();
+  // t: 테마를 돌린다 (#389). 표·상세·목록·본문(diff·원본) 어디서나 듣는다. 이번 실행에만, 설정 파일은 바꾸지 않는다.
+  if (key === 't') return act.cycleTheme?.();
   const d = depthOf(view);
   if (d === 3) return bodyKey(view, key, act);
   if (d === 2 && listKey(view, key, act)) return;

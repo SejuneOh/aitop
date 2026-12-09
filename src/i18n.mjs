@@ -291,6 +291,7 @@ export const STRINGS = {
     'key.apply': '적용',
     'key.cancel': '취소',
     'key.help': '키 목록',
+    'key.theme': '테마',
     'key.quit': '끝',
     // d 의 짧은 이름 (#375). ⏎ 상세(key.detail)와 헷갈리지 않게 따로 둔다.
     'key.panel': '칸',
@@ -637,6 +638,9 @@ export const STRINGS = {
     'foot.notifyOn': '응답 대기 알림 켬 (이번 실행만)',
     'foot.notifyOff': '응답 대기 알림 끔 (이번 실행만)',
     'foot.notifyNone': '알림 도구를 찾지 못함. aitop --doctor 로 확인',
+    'foot.theme': '테마:{v}',
+    'foot.themeSet': '테마: {v} (이번 실행만)',
+    'foot.themeNoColor': '색이 꺼져 있어 테마를 바꾸지 않음',
     'foot.clearSearch': '검색 지우기',
     // 표 키 줄의 정렬·묶기 칩 (#375). 기본이 아니면 지금 값을 붙이고, 자리가 모자라면 값만 보인다.
     'foot.sort': '정렬',
@@ -757,6 +761,7 @@ export const STRINGS = {
     'hk.search.apply': '검색어를 남기고 표로',
     'hk.search.cancel': '검색 취소 (검색어 지우기)',
     'hk.common.help': '키 목록 열기·닫기',
+    'hk.common.theme': '테마 돌리기 dark → light → contrast (이번 실행만)',
     'hk.common.quit': '나가기',
 
     // 화면 안 도움말의 옵션 묶음 (help.mjs 의 OPTIONS). 값이 있는 옵션은 이름도 언어마다 다르다.
@@ -915,6 +920,7 @@ export const STRINGS = {
     'key.apply': 'apply',
     'key.cancel': 'cancel',
     'key.help': 'keys',
+    'key.theme': 'theme',
     'key.quit': 'quit',
     'key.panel': 'panel',
     'key.into': 'into detail',
@@ -1248,6 +1254,9 @@ export const STRINGS = {
     'foot.notifyOn': 'waiting alerts on (this run only)',
     'foot.notifyOff': 'waiting alerts off (this run only)',
     'foot.notifyNone': 'no alert tool found. Check with aitop --doctor',
+    'foot.theme': 'theme:{v}',
+    'foot.themeSet': 'theme: {v} (this run only)',
+    'foot.themeNoColor': 'colors are off, theme not changed',
     'foot.clearSearch': 'clear search',
     'foot.sort': 'sort',
     'foot.group': 'group',
@@ -1365,6 +1374,7 @@ export const STRINGS = {
     'hk.search.apply': 'Keep the search and go to the table',
     'hk.search.cancel': 'Cancel (clear the search)',
     'hk.common.help': 'Open or close the key list',
+    'hk.common.theme': 'Switch theme dark → light → contrast (this run only)',
     'hk.common.quit': 'Quit',
 
     'hopt.onWaiting': '--on-waiting <cmd>',

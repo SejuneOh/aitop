@@ -195,7 +195,7 @@ export function hintBar(items, W, right = '', rightPrio = null) {
 // 알림 켜기 힌트(foot.notifyHint)와 a 키 결과도 같은 자리에 보인다 (#294).
 // 색은 뜻을 따른다 (#388): 해낸 결과는 성공(ok), 안내는 길잡이(focus), 하지 못한 결과는 주의(caution). 응답 대기 색은 쓰지 않는다.
 const TOAST_OK = ['foot.copied', 'foot.notifyOn'];
-const TOAST_HINT = ['foot.notifyHint', 'foot.firstRun', 'foot.notifyOff'];
+const TOAST_HINT = ['foot.notifyHint', 'foot.firstRun', 'foot.notifyOff', 'foot.themeSet', 'foot.themeNoColor'];
 const toastColor = (key) => (TOAST_OK.includes(key) ? PALETTE.ok : TOAST_HINT.includes(key) ? PALETTE.focus : PALETTE.caution);
 // 첫 실행 토스트(#375)의 키 글은 그릴 때 만든다. 최소 배치(#373)에서는 ⏎ 가 상세를 열지 못하므로 빼고 안내한다.
 const firstRunOn = (view, now = Date.now()) => view.toast?.key === 'foot.firstRun' && now < view.toast.until;
@@ -233,6 +233,8 @@ export function tableChips(view, sel) {
     copy: Boolean(view.showDetail && resumeCmd(sel)),
     // 알림 상태 칩은 bin 이 실시간 화면에서만 view.notify 를 둔다 (--once 출력과 스냅숏에는 없다). 빠져도 a 키는 듣는다 (#294).
     notify: typeof view.notify === 'boolean',
+    // 테마 칩도 bin 이 실시간 화면에서 색이 켜져 있을 때만 view.theme 을 둔다 (#389). 폭이 모자라면 가장 먼저 빠진다.
+    theme: typeof view.theme === 'string',
     help: true,
     quit: true,
   };
@@ -244,6 +246,7 @@ export function tableChips(view, sel) {
     pin: t(sel && view.pins?.includes(sel.id) ? 'foot.unpin' : 'key.pin'),
     ended: t(view.showEnded ? 'foot.hideEnded' : 'foot.showEnded'),
     notify: t('foot.notify', { v: t(view.notify ? 'set.on' : 'set.off') }),
+    theme: t('foot.theme', { v: view.theme }),
   };
   const short = {
     ...(sorted ? { sort: t(`sort.${view.sort}`) } : {}),
@@ -290,7 +293,7 @@ export function footer(view, W, matched, sel) {
   };
   if (DEPTH_KEYS[view.focus]) return hintBar([...toast, ...DEPTH_KEYS[view.focus](), ...tail], W, RO);
   // 세션이 하나도 없으면 쓸 수 있는 키만 남긴다.
-  if (!view.filter && !view.data?.sessions?.length) return hintBar([ended, ...tail], W, RO);
+  if (!view.filter && !view.data?.sessions?.length) return hintBar([...toast, ended, ...tail], W, RO);
   // 검색어가 걸려 있으면 / 칩 자리에 검색어와 지우기 묶음을 둔다 (늘 남김).
   const search = view.filter ? [{ segs: [{ t: ` /${view.filter} `, fg: PALETTE.onChip, bg: PALETTE.focus, bold: true }, { t: ` ${t('foot.count', { n: matched })} `, fg: PALETTE.muted }, keyChip('Esc'), keyLabel(t('foot.clearSearch'))], keep: true, keepDrop: 1 }] : [];
   // 첫 실행 토스트가 떠 있는 동안은 그 글이 말하는 ⏎ 칩을 뺀다 (80칸에 ? q 가 온전히 남게).

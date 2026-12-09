@@ -242,6 +242,15 @@ export function setTheme(theme, colorBlind = COLOR_BLIND) {
   return paletteName(theme, colorBlind);
 }
 
+// t 키 (#389): dark → light → contrast → dark 로 돌린다. 색약 모드면 dark-cb → light-cb → contrast → dark-cb 다.
+// 색이 꺼져 있으면(NO_COLOR) 바꿀 것이 없으므로 아무것도 하지 않고 null 을 돌려준다. 바꿨으면 새 테마 이름.
+export const nextTheme = (theme) => THEMES[(THEMES.indexOf(theme) + 1) % THEMES.length];
+export function cycleTheme() {
+  if (NO_COLOR) return null;
+  setTheme(nextTheme(THEME));
+  return THEME;
+}
+
 // 상자 테두리. 포커스가 있으면 강조색으로, 색이 없으면 굵은 선으로 구분한다.
 export const EDGE = {
   normal: { tl: '╭', tr: '╮', bl: '╰', br: '╯', h: '─', v: '│' },

@@ -299,6 +299,7 @@ AI 코딩 에이전트를 위한 `top`. 내 PC 의 Claude Code · Codex CLI · A
 | e | 종료된 세션 보이기·숨기기 |
 | c | 비용 기준 전환: API 환산(캐시 포함, 기본) ↔ 캐시 제외(입력·출력만). 표·헤더·상세가 같이 바뀐다 |
 | a | 응답 대기 데스크톱 알림 켜기·끄기. 이번 실행에만, 설정 파일은 그대로 ([알림](#알림) 참고) |
+| t | 테마 돌리기 dark → light → contrast. 표·상세·목록·diff·원본 어디서나. 이번 실행에만, 설정 파일은 그대로 (`--theme` 참고) |
 | ? | 키 목록 (아래 세부) |
 | Esc / h | 한 단계 밖으로 (diff → 파일 목록 → 상세 → 표, 원본 → 아티팩트 목록 → 상세 → 표). 표에서는 검색어만 지운다. 종료하지 않는다 |
 | q / Ctrl-C | 끝 (나가기) |
@@ -1052,6 +1053,7 @@ Claude Desktop 의 에이전트 모드(Cowork) 세션도 표에 보인다. TOOL 
 - 순서: 옵션 > `AITOP_THEME` 환경변수 > 설정 파일의 `theme` > `auto`. 설정 파일의 `theme` 을 이번 실행만 되돌릴 때 `--theme auto` 를 쓴다.
 - aitop 는 화면 바탕을 칠하지 않으므로 `contrast` 는 흰 배경 터미널에서 글자가 안 보인다. `COLORFGBG` 가 밝은 배경이면 `aitop --doctor` 가 경고한다.
 - `contrast` 는 `--color-blind` 와 함께 켜도 같은 팔레트를 쓴다.
+- 실시간 화면에서 `t` 를 누르면 `dark` → `light` → `contrast` 로 이번 실행에만 바꾼다. `--color-blind` 를 켰으면 `dark-cb` → `light-cb` → `contrast` 로 돈다. 설정 파일은 바꾸지 않는다. `NO_COLOR` 이면 바꾸지 않고 안내만 한다.
 
 > `aitop --color-blind`
 
