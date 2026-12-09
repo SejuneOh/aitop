@@ -75,7 +75,7 @@
 **Keys on the live screen**
 
 - `↑↓` select · `n` next session to check · `/` search · `s` sort · `g` group
-- `p` pin · `f` changed files · `v` artifacts (Enter views the source) · `a` waiting alerts on/off · `?` keys · `q` quit
+- `p` pin · `f` changed files · `v` artifacts (Enter views the source) · `a` waiting alerts on/off · `t` theme · `?` keys · `q` quit
 - The key bar keeps its order at any width. When it runs short the less used keys drop out first (alerts, copy, cost, ended, pin, …, then `d`, `g`, `s`); `? keys` and `q quit` always stay, and every hidden key is listed under `?`. `⏎ detail` stays too, except on narrow screens where the preview line above already shows it. A non-default sort or group shows its value on the chip (`s sort:cost`, just `cost` when narrow).
 - On the first live run a one-line hint (`Tip: ⏎ detail · n next to check · ? keys`) shows in the key bar for 10 seconds. It does not block the screen and is remembered in `hints.json` in the cache folder, so it shows once.
 - The same keys work everywhere. `Enter` or `l` goes one level in (table → detail → list → diff or source), `Esc` or `h` one level out. `Esc` never quits; on the table it only clears the search. `↑↓ j k` moves one line, `PgUp PgDn space` one page, `Home End` to the first or last, in the table, lists, diff, source and help alike. On the table `Tab` moves to the detail pane when it is shown (nothing when folded or too small); in the detail it switches between changed files and artifacts. `←→` only changes the prompt tab in the file list.
@@ -91,6 +91,7 @@
 - `auto` (or no value) picks `dark` or `light` from `COLORFGBG`, and dark when that is unknown. Use it to undo a `theme` set in the config file.
 - Also `AITOP_THEME` and config `theme`. Order: option > `AITOP_THEME` > config file > `auto`.
 - aitop does not paint the screen background, so `contrast` is unreadable on a white terminal. `aitop --doctor` warns when `COLORFGBG` reports a light background.
+- Press `t` on the live screen (table, detail, lists, diff or source) to switch `dark` → `light` → `contrast` for this run only. With `--color-blind` the color blind palettes take part (`dark-cb` → `light-cb` → `contrast`). The config file is not changed. With `NO_COLOR` it only shows a note.
 
 **Config file**
 

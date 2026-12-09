@@ -4,7 +4,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawn, spawnSync } from 'node:child_process';
 import { setTimeout as sleep } from 'node:timers/promises';
-import { mkdtempSync, existsSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, existsSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { pathToFileURL } from 'node:url';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
@@ -293,4 +293,79 @@ test('첫 실행 토스트는 hints.json 이 없을 때 한 번만 뜨고, --onc
   assert.equal(await live(), true, '처음에는 뜬다');
   assert.ok(JSON.parse(readFileSync(file, 'utf8')).firstRun >= 1, '띄울 때 파일을 쓴다');
   assert.equal(await live(), false, '다시 띄우면 안 뜬다');
+});
+
+// #389: t 로 테마를 이번 실행에만 돌린다. diff 화면에서도 듣고, 설정 파일은 바꾸지 않는다. NO_COLOR 면 토스트로 안내만 한다.
+test('t 는 테마를 dark → light → contrast 로 돌리고 diff 에서도 들으며 설정 파일은 그대로, NO_COLOR 는 안내만 (#389)', { skip: !hasScript && 'util-linux script 없음', timeout: 90_000 }, async () => {
+  makeSession();
+  const dir = join(process.env.XDG_CONFIG_HOME, 'aitop');
+  mkdirSync(dir, { recursive: true });
+  const cfg = join(dir, 'config.json');
+  const text = '{ "theme": "dark" }\n';
+  writeFileSync(cfg, text);
+  const mtime = statSync(cfg).mtimeMs;
+  const env = { ...process.env, AITOP_NODE: process.execPath, AITOP_BIN: BIN };
+  for (const k of ['NO_COLOR', 'AITOP_THEME', 'AITOP_COLOR_BLIND', 'COLORFGBG']) delete env[k];
+  const live = (extra) => {
+    const child = spawn('script', ['-qfec', 'stty cols 140 rows 45; exec "$AITOP_NODE" "$AITOP_BIN"', '/dev/null'], { env: { ...env, ...extra } });
+    let out = '';
+    child.stdout.setEncoding('utf8');
+    child.stdout.on('data', (d) => (out += d));
+    const exited = new Promise((resolve) => child.on('exit', resolve));
+    const last = () => out.split('\x1b[H').at(-1);
+    const screen = () => last().replace(/\x1b\[[0-9;?]*[A-Za-z]/g, '');
+    const waitFor = async (re, what) => {
+      const end = Date.now() + WAIT_MS;
+      while (Date.now() < end) {
+        if (re.test(screen())) return;
+        await sleep(50);
+      }
+      throw new Error(`${what} 화면이 나오지 않음\n${screen()}`);
+    };
+    const press = async (key) => {
+      child.stdin.write(key);
+      await sleep(200);
+    };
+    return { child, exited, last, waitFor, press };
+  };
+  const { hex, PALETTES } = await import('../../src/ui/theme.mjs');
+  const fg = (name) => `38;2;${hex(PALETTES[name].text)}m`;
+
+  const a = live({});
+  try {
+    await a.waitFor(/e2e 세션/, '첫');
+    assert.ok(a.last().includes(fg('dark')), '설정 파일의 dark 로 시작');
+    await a.press('t');
+    await a.waitFor(/테마: light \(이번 실행만\)/, 't 한 번');
+    assert.ok(a.last().includes(fg('light')), 'light 글자색으로 다시 그린다');
+    // 변경 파일 목록 → diff 로 들어가 t 를 누른다 (D11).
+    await a.press('f');
+    await a.waitFor(/파일 선택/, '목록 포커스');
+    await a.press(KEY.enter);
+    await a.waitFor(/── ‹ src\/(app|footer)\.mjs/, 'diff');
+    await a.press('t');
+    await a.waitFor(/테마: contrast \(이번 실행만\)/, 'diff 에서 t');
+    assert.ok(a.last().includes(fg('contrast')), 'diff 화면도 contrast 로');
+    await a.press('t');
+    await a.waitFor(/테마: dark \(이번 실행만\)/, '한 바퀴');
+    await a.press('q');
+    assert.equal(await Promise.race([a.exited, sleep(5_000).then(() => 'timeout')]), 0);
+  } finally {
+    if (a.child.exitCode == null) a.child.kill('SIGKILL');
+  }
+  assert.equal(readFileSync(cfg, 'utf8'), text, '설정 파일 내용은 그대로');
+  assert.equal(statSync(cfg).mtimeMs, mtime, '설정 파일을 다시 쓰지 않는다');
+  assert.deepEqual(readdirSync(dir), ['config.json'], '설정 폴더에 새 파일이 없다');
+
+  const b = live({ NO_COLOR: '1' });
+  try {
+    await b.waitFor(/e2e 세션/, 'NO_COLOR 첫');
+    await b.press('t');
+    await b.waitFor(/색이 꺼져 있어 테마를 바꾸지 않음/, 'NO_COLOR 안내');
+    assert.doesNotMatch(b.last(), /38;2;/, '색은 여전히 없다');
+    await b.press('q');
+    await Promise.race([b.exited, sleep(5_000)]);
+  } finally {
+    if (b.child.exitCode == null) b.child.kill('SIGKILL');
+  }
 });

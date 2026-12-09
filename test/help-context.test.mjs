@@ -122,7 +122,7 @@ test('파일 목록·diff 도움말에도 어디서나 쓰는 키(? q)가 한 �
 
 test('keysLine: common 은 어디서나 키, 없는 화면 이름은 공통 키로 대신하지 않고 오류', () => {
   assert.equal(keysLine('common'), COMMON.keys.map((e) => `${e[0].split(' ')[0]} ${e[2]}`).join(' · '));
-  assert.equal(keysLine('common'), '? 키 목록 · q 끝');
+  assert.equal(keysLine('common'), '? 키 목록 · t 테마 · q 끝');
   assert.throws(() => keysLine('nope'), TypeError);
   assert.doesNotMatch(keysLine('diff'), /키 목록/);
 });

@@ -512,7 +512,8 @@ export function memberRow(m, last, c, W, frame, parentModel, costMode = 'api', p
 }
 
 // 세션이 없을 때: aitop --doctor 와 같은 도구별 점검 줄과 종료 세션 보기 안내.
-export const MARK_COLOR = { ok: PALETTE.ok, missing: PALETTE.warn, limited: PALETTE.muted };
+// 색 이름만 두고 그릴 때 PALETTE 에서 읽는다. 실행 중 테마를 바꿔도 따라간다 (#389).
+export const MARK_TOKEN = { ok: 'ok', missing: 'warn', limited: 'muted' };
 
 export function emptyLines(view, W) {
   const tools = Object.values(view.data.tools?.tools ?? {});
@@ -527,7 +528,7 @@ export function emptyLines(view, W) {
     const d = describe(r, NOW);
     // 일부 지원(○)은 폭이 모호한 글자라 기호 세트를 따른다.
     const mark = r.state === 'limited' ? glyphs().idle : d.mark;
-    out.push(line([{ t: `   ${mark} `, fg: MARK_COLOR[r.state], bold: true }, { t: pad(r.tool, 7), fg: PALETTE.tools[r.tool], bold: true }, { t: pad(d.state, 10), fg: PALETTE.text }, { t: pad(d.path, pathW + 2), fg: PALETTE.muted }, { t: d.detail, fg: PALETTE.subtle }], W));
+    out.push(line([{ t: `   ${mark} `, fg: PALETTE[MARK_TOKEN[r.state]], bold: true }, { t: pad(r.tool, 7), fg: PALETTE.tools[r.tool], bold: true }, { t: pad(d.state, 10), fg: PALETTE.text }, { t: pad(d.path, pathW + 2), fg: PALETTE.muted }, { t: d.detail, fg: PALETTE.subtle }], W));
     if (d.hint) out.push(line([{ t: `            → ${d.hint}`, fg: PALETTE.subtle }], W));
   }
   if (!view.showEnded) out.push(line([], W), line([{ t: `   ${t('empty.show')}`, fg: PALETTE.subtle }, { t: 'e', fg: PALETTE.text, bold: true }, { t: t('empty.or'), fg: PALETTE.subtle }, { t: 'aitop --all', fg: PALETTE.text }], W));

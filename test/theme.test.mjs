@@ -1,11 +1,12 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { mkdtempSync } from 'node:fs';
+import { mkdtempSync, readdirSync, readFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { BUDGET_TOKEN, paletteName, pickColorBlind, pickTheme, PALETTES } from '../src/ui/theme.mjs';
+import * as theme from '../src/ui/theme.mjs';
 import { render } from '../src/ui.mjs';
 
 const BIN = join(fileURLToPath(new URL('.', import.meta.url)), '..', 'bin', 'aitop.mjs');
@@ -257,5 +258,48 @@ test('aitop --theme light 는 밝은 팔레트로 그리고, 모르는 값은 �
     const r = run(...args);
     assert.equal(r.status, 2, args.join(' '));
     assert.match(r.stderr, /--theme 값이 없습니다/);
+  }
+});
+
+// #389: 실행 중 테마를 바꾸면 PALETTE 가 새 객체로 다시 묶인다. 모듈 맨 위에서 값을 상수에 담아 두면 시작 테마 색이 굳는다.
+// src 의 맨 위 문장 중 함수(화살표·function)가 아닌 선언이 PALETTE·PHASE_COLOR·BUDGET_COLOR 를 읽으면 실패한다. theme.mjs 는 setTheme 이 함께 다시 묶으므로 뺀다.
+test('모듈 맨 위에서 팔레트 값을 상수에 복사해 두지 않는다 (#389)', () => {
+  const root = fileURLToPath(new URL('../src/', import.meta.url));
+  const files = readdirSync(root, { recursive: true }).filter((f) => f.endsWith('.mjs') && !f.replace(/\\/g, '/').endsWith('ui/theme.mjs'));
+  assert.ok(files.length > 20);
+  const bad = [];
+  for (const f of files) {
+    const lines = readFileSync(join(root, f), 'utf8').split('\n');
+    // 들여쓰지 않은 줄에서 맨 위 문장이 시작한다. 들여쓴 줄과 닫는 괄호 줄은 앞 문장에 붙인다.
+    const stmts = [];
+    lines.forEach((l, i) => {
+      if (/^[^\s})\]/]/.test(l)) stmts.push({ at: i + 1, text: l });
+      else if (stmts.length) stmts.at(-1).text += '\n' + l;
+    });
+    for (const s of stmts) {
+      const m = s.text.match(/^(?:export\s+)?(?:const|let|var)\s+[\w$]+\s*=\s*([\s\S]*)/);
+      if (!m) continue;
+      if (/^(?:async\s+)?(?:function\b|(?:\([^)]*\)|[\w$]+)\s*=>)/.test(m[1])) continue;
+      if (/\b(?:PALETTE|PHASE_COLOR|BUDGET_COLOR)\b/.test(m[1])) bad.push(`src/${f}:${s.at}`);
+    }
+  }
+  assert.deepEqual(bad, [], '함수 안에서 읽거나 색 이름(토큰)만 담아 둔다');
+});
+
+test('setTheme 은 PALETTE·PHASE_COLOR·BUDGET_COLOR 를 함께 다시 묶고, 모르는 테마는 거절한다 (#389)', () => {
+  const before = paletteName(theme.THEME, theme.COLOR_BLIND);
+  try {
+    for (const name of Object.keys(PALETTES)) {
+      const [t, cb] = name.split('-');
+      assert.equal(theme.setTheme(t, cb === 'cb'), name);
+      assert.equal(theme.PALETTE, PALETTES[name]);
+      assert.equal(theme.THEME, t);
+      assert.equal(theme.PHASE_COLOR.waiting, PALETTES[name].wait);
+      assert.equal(theme.BUDGET_COLOR.warn, PALETTES[name].warn);
+    }
+    assert.throws(() => theme.setTheme('blue'));
+  } finally {
+    const [t, cb] = before.split('-');
+    theme.setTheme(t, cb === 'cb');
   }
 });

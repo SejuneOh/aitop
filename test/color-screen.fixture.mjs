@@ -5,11 +5,16 @@ process.env.TZ = 'UTC';
 const { setLang } = await import('../src/i18n.mjs');
 const { render } = await import('../src/ui.mjs');
 const { setNow } = await import('../src/ui/draw.mjs');
-const { _setLinks } = await import('../src/ui/theme.mjs');
+const { _setLinks, setTheme } = await import('../src/ui/theme.mjs');
 const { session, ROOT } = await import('./detail-fixture.mjs');
 
 setLang('ko');
 _setLinks(false);
+// AITOP_SET_THEME=<팔레트 이름>(예: light-cb) 이면 시작 팔레트로 모듈을 다 불러온 뒤 실행 중에 그 팔레트로 바꿔서 그린다 (#389).
+if (process.env.AITOP_SET_THEME) {
+  const [theme, cb] = process.env.AITOP_SET_THEME.split('-');
+  setTheme(theme, cb === 'cb');
+}
 const at = Date.parse('2026-10-30T05:00:00Z');
 // 그릴 때 시계를 다시 읽으므로 지금 시각을 고정한다.
 Date.now = () => at;
@@ -92,7 +97,8 @@ const HTML = `<html><head><title>보고서</title></head><body><h1>제목 하나
 <blockquote>인용한 글</blockquote><pre><code>const a = 1;</code></pre><ul><li>목록 하나</li><li>목록 둘</li></ul>
 <table><tr><th>이름</th><th>값</th></tr><tr><td>가</td><td>1</td></tr></table><hr><p><a href="https://x.test">링크</a></p></body></html>`;
 const artView = (doc) => view({ focus: 'artifact', artifactId: 'a1', artDoc: doc, artScroll: 0, showDetail: true });
-const toast = (key) => view({ toast: { key, until: at + 1000 } });
+// 테마 토스트(#389)는 바꾼 테마 이름을 vars 로 받는다. 다른 토스트에는 vars 가 없어 그대로다.
+const toast = (key) => view({ toast: { key, until: at + 1000, ...(key === 'foot.themeSet' ? { vars: { v: 'light' } } : {}) } });
 
 const SCREENS = {
   table: [view(), 140, 30],
@@ -110,7 +116,7 @@ const SCREENS = {
   empty: [view({ data: data({ sessions: [] }), showEnded: false }), 120, 20],
   searching: [view({ searching: true, filter: 'to' }), 140, 12],
 };
-const TOASTS = ['foot.copied', 'foot.notifyOn', 'foot.copyNone', 'foot.tooSmall', 'foot.notifyNone', 'foot.notifyHint', 'foot.notifyOff', 'foot.firstRun'];
+const TOASTS = ['foot.copied', 'foot.notifyOn', 'foot.copyNone', 'foot.tooSmall', 'foot.notifyNone', 'foot.notifyHint', 'foot.notifyOff', 'foot.firstRun', 'foot.themeSet', 'foot.themeNoColor'];
 
 const out = {};
 // Windows 는 경로를 \ 로 이어 붙이고 보인다 (english-screen.test.mjs 의 px 와 같은 방식). 스냅숏은 / 로 적었으므로 / 로 바꾼다.
