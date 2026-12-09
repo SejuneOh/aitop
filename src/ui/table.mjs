@@ -102,7 +102,7 @@ export function header(view, W) {
       ...counts,
     ];
   };
-  // 오른쪽: 오늘 $52 ($8.40/h ▂▂▃▅▃█) 132M · 7일 $644 ▂▃▅█▁▄▆ 1.2B · 12:42:05. 폭이 모자라면 스파크라인, 지출 속도, 7일 막대, 토큰 수, API 표시, 7일, 오늘 순으로 뺀다 (캐시 제외 기준이면 그 표시는 끝까지 남긴다).
+  // 오른쪽: 오늘 $52 ($8.40/h ▂▂▃▅▃█) 132M · 7일 $644 ▂▃▅█▁▄▆ 1.2B · 12:42:05. 폭이 모자라면 7일 막대, 토큰 수, API 표시, 스파크라인, 지출 속도, 7일, 오늘 순으로 뺀다 (아래 shapes 참고. 캐시 제외 기준이면 그 표시는 끝까지 남긴다).
   // 하루 예산이 있으면 오늘 $12.30/$50 ($5.00/h) 58.0M · 예상 $45 처럼 붙고, 예상 경고는 시각 다음으로 오래 남는다.
   const u = view.data.usage;
   const dot = { t: ' · ', fg: PALETTE.faint, bg: B };
@@ -157,17 +157,22 @@ export function header(view, W) {
     const today = budget === 'only' ? [projApi] : [...period(t('hdr.today'), u.today, tok, withRate ? (withSpark ? spark : rate) : [], budget === 'full' && !net ? ofBudget : []), ...budgetPart(budget)];
     return [...label, ...today, ...(withWeek ? [dot, ...week(tok, withBar)] : []), ...(clock ? [dot, clockSeg] : [])];
   };
-  // 스파크라인 → 지출 속도 → 7일 막대 순으로 먼저 뺀다 (토큰 수보다 먼저).
-  // 단 API 표시와 토큰 수가 같이 들어가지 않는 폭(80칸 등)에서는 토큰 수보다 지출 속도와 스파크라인을 남긴다 (#390).
+  // 토큰 수보다 지출 속도를 남긴다 (#390 D1). 폭을 넓혔을 때 한 번 보인 속도·스파크라인이 사라지지 않게,
+  // 스파크라인이 있는 모양을 모두 먼저, 그다음 속도만 있는 모양, 마지막에 속도 없는 모양을 대 본다.
+  // 같은 무리 안에서는 7일 막대 → 토큰 수 → API 표시(긴 이름 → 짧은 이름) 순으로 뺀다. 그래서 줄일 때는
+  // 막대·토큰 수가 먼저 빠지고, 그다음 스파크라인, 그다음 속도가 빠진다.
+  const withRate = (extra) => [
+    ...(bar ? [{ api: 'long', tok: true, week: true, bar: true, ...extra }] : []),
+    { api: 'long', tok: true, week: true, ...extra },
+    { api: 'long', week: true, ...extra },
+    { api: 'short', week: true, ...extra },
+    { week: true, ...extra },
+  ];
   const shapes = [
-    ...(spark && bar ? [{ api: 'long', rate: true, spark: true, tok: true, week: true, bar: true }] : []),
-    ...(rate && bar ? [{ api: 'long', rate: true, tok: true, week: true, bar: true }] : []),
+    ...(spark ? withRate({ rate: true, spark: true }) : []),
+    ...(rate ? withRate({ rate: true }) : []),
     ...(bar ? [{ api: 'long', tok: true, week: true, bar: true }] : []),
-    ...(spark && !bar ? [{ api: 'long', rate: true, spark: true, tok: true, week: true }] : []),
-    ...(rate && !bar ? [{ api: 'long', rate: true, tok: true, week: true }] : []),
     { api: 'long', tok: true, week: true },
-    ...(spark ? [{ rate: true, spark: true, week: true }] : []),
-    ...(rate ? [{ rate: true, week: true }] : []),
     { tok: true, week: true },
     { api: 'long', week: true },
     { api: 'short', week: true },

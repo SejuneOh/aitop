@@ -11,7 +11,7 @@ import { setAmbiguous, width } from '../src/text.mjs';
 import { setLang } from '../src/i18n.mjs';
 import { SLOT_MS, addSlot, lastHourBinsOf, lastHourOf } from '../src/sources/common.mjs';
 import { header } from '../src/ui/table.mjs';
-import { activityScale, detail } from '../src/ui/detail.mjs';
+import { activityScale, activitySpark, detail } from '../src/ui/detail.mjs';
 import { render } from '../src/ui.mjs';
 
 const bar = (v) => levelBar(v).map((x) => x.t).join('');
@@ -124,13 +124,14 @@ test('헤더: 지출 속도가 숨으면 스파크라인도 없다 ($0.005 미�
   assert.match(head(140, { u: usageOf({ lastHourBins: [] }) }), /\(\$3\.00\/h\)/);
 });
 
-test('헤더: 빠지는 순서는 스파크라인 → (토큰 수) → 지출 속도 → 7일 막대. 40~200칸 폭 그대로, 그래프는 늘 /h 숫자와 같이', () => {
+test('헤더: 줄일 때 7일 막대 → 토큰 수 → API 표시 → 스파크라인 → 지출 속도 순으로 뺀다. 40~200칸 폭 그대로, 그래프는 늘 /h 숫자와 같이', () => {
   for (const lang of ['ko', 'en']) {
     setLang(lang);
-    // 80칸은 토큰 수보다 지출 속도와 스파크라인 (D1). 100칸은 스파크라인만 빠진다.
+    // 80칸은 토큰 수보다 지출 속도와 스파크라인 (D1). 100칸은 7일 막대만 빠진다.
     assert.match(head(80), /\(\$3\.00\/h [▁-█]{6}\) · (7일|7d) \$50\.00 · /, `${lang} 80`);
     assert.doesNotMatch(head(80), /1\.0M/, `${lang} 80`);
-    assert.match(head(100), /\(\$3\.00\/h\) 1\.0M · (7일|7d) \$50\.00 [▁-█]{7} 10\.0M/, `${lang} 100`);
+    assert.match(head(100), /\(\$3\.00\/h [▁-█]{6}\) 1\.0M · (7일|7d) \$50\.00 10\.0M · /, `${lang} 100`);
+    assert.match(head(140), /\(\$3\.00\/h [▁-█]{6}\) 1\.0M · (7일|7d) \$50\.00 [▁-█]{7} 10\.0M · /, `${lang} 140`);
     for (const sessions of [[sess], [sess, { ...sess, id: 'b', status: 'idle' }, { ...sess, id: 'c', status: 'waiting' }, { ...sess, id: 'd', status: 'idle', unseen: true }]])
       for (const costMode of ['api', 'net'])
         for (let W = 40; W <= 200; W++) {
@@ -157,6 +158,34 @@ test('헤더: 예산 경고는 스파크라인보다 오래 남는다', () => {
   }
 });
 
+test('헤더: 폭을 한 칸씩 넓혀도 한 번 보인 지출 속도·스파크라인은 사라지지 않고, 그래프는 숫자 없이 나오지 않는다 (60~200칸)', () => {
+  const crowd = [sess, { ...sess, id: 'b', status: 'idle' }, { ...sess, id: 'c', status: 'waiting' }, { ...sess, id: 'd', status: 'idle', unseen: true }, { ...sess, id: 'e', status: 'idle', phase: { kind: 'error' }, error: 'x' }];
+  try {
+    for (const lang of ['ko', 'en'])
+      for (const sessions of [[sess], crowd])
+        for (const budgetDay of [undefined, 15])
+          for (const costMode of ['api', 'net']) {
+            setLang(lang);
+            const name = `${lang} 상태${sessions.length} 예산${budgetDay ?? '없음'} ${costMode}`;
+            let prev = null;
+            for (let W = 60; W <= 200; W++) {
+              const line = head(W, { sessions, budgetDay, costMode });
+              assert.equal(width(line), W, `${name} W=${W}`);
+              const r = rateOf(line);
+              const now = { rate: Boolean(r), spark: Boolean(r?.[2]) };
+              // 그래프는 괄호 안 /h 숫자 뒤에만 있다.
+              if (now.spark) assert.match(r[2], /^ [▁-█]{6}$/, `${name} W=${W}: ${line}`);
+              assert.doesNotMatch(line.replace(r?.[0] ?? '\0', ''), /(^|[^▁-█])[▁-█]{6}([^▁-█]|$)/, `${name} W=${W}: ${line}`);
+              if (prev?.rate) assert.ok(now.rate, `${name}: W=${W - 1} 에서 보인 지출 속도가 W=${W} 에서 사라짐\n${line}`);
+              if (prev?.spark) assert.ok(now.spark, `${name}: W=${W - 1} 에서 보인 스파크라인이 W=${W} 에서 사라짐\n${line}`);
+              prev = now;
+            }
+          }
+  } finally {
+    setLang('ko');
+  }
+});
+
 test('헤더: AITOP_AMBIGUOUS=wide 에서는 스파크라인도 1칸 ASCII 막대', () => {
   setLang('ko');
   setAmbiguous('wide');
@@ -178,6 +207,16 @@ const act = {};
   if (v) act[hour - (11 - i) * H] = v * 1e4;
 });
 const fix = () => ({ ...session(), id: 'fix', activity: act });
+
+test('24시간 막대: 보이는 12칸이 모두 0 이면 최대 0/시간 을 붙이지 않는다', () => {
+  setLang('ko');
+  setNow(at);
+  const s = { activity: { [hour - 20 * H]: 5000 } };
+  const txt = (room) => activitySpark(s, room).map((x) => x.t).join('');
+  assert.equal(txt(30), '  ▁▁▁▁▁▁▁▁▁▁▁▁ 12시간');
+  assert.match(txt(80), /^ {2}[▁-█]{24} 24시간 · 최대 5\.0k\/시간$/, '24칸에는 쓴 시간이 있어 최대값을 붙인다');
+  assert.doesNotMatch(txt(30), /최대 0/);
+});
 
 test('눈금 줄: 6시간마다 그 칸의 시각, 막대 칸 위치에 맞고 폭을 넘지 않는다', () => {
   setNow(at);

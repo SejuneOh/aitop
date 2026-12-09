@@ -129,7 +129,8 @@ function sparkFit(s, room, dim) {
   const peak = (v) => fmtTokens(Math.max(...v));
   for (const n of [24, 12]) {
     const v = all.slice(-n);
-    const tail = { t: tr('detail.hours', { n }) + tr('detail.hoursMax', { v: peak(v) }), fg };
+    // 보이는 칸이 모두 0 이면(12칸에 든 시간에 쓴 것이 없으면) '최대 0/시간' 은 뜻이 없어 빼고 기간만 둔다.
+    const tail = { t: tr('detail.hours', { n }) + (v.some((x) => x > 0) ? tr('detail.hoursMax', { v: peak(v) }) : ''), fg };
     const bar = levelBar(v).map((x) => (dim ? { ...x, fg: PALETTE.faint } : x));
     const segs = [{ t: '  ' }, ...bar, tail];
     if (segsWidth(segs) <= room) return { n, segs };
