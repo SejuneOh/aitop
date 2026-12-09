@@ -199,7 +199,7 @@ test('넘치면 ↑↓ 로 스크롤하고 끝에서 멈춘다', () => {
 test('키 줄: 176칸 표부터 r 기간 칩, 그보다 좁으면 없음, 기간 보기 안에서는 닫기 안내', () => {
   const sel = periodView().data.sessions[0];
   const bar = (v, W) => strip(footer({ ...periodView({ period: false }), ...v }, W, 1, sel));
-  // r 은 c 보다 먼저 빠지는 prio 10 이라 ko 는 176칸부터 보인다 (0.47 의 p·e·c 칩 자리는 그대로).
+  // r 은 어느 칩보다 먼저 빠지는 prio 13 이라 남는 자리가 있을 때만 보인다. ko 는 176칸부터 (0.47 의 칩 자리는 그대로).
   assert.match(bar({}, 176), / r {2}기간 /);
   assert.doesNotMatch(bar({}, 175), / r {2}기간 /);
   assert.doesNotMatch(bar({}, 80), / r {2}기간 /);
