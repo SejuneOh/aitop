@@ -229,7 +229,7 @@ test('넓음에서 긴 응답 대기 요청·$ 명령 행을 고르면 상세 �
     const lines = draw(v, W0, 40);
     const row = lines.find((l) => new RegExp(`\\s${id}\\s`).test(l.slice(0, TABLE_FULL + 4)));
     assert.ok(!row.slice(0, TABLE_FULL + 4).includes(want), `${id}: 표 STATUS 칸에서는 잘린다`);
-    assert.ok(rightText(lines).includes(want.replace(/ /g, '')) || rightText(lines).replace(/ /g, '').includes(want.replace(/ /g, '')), `${id}: 상세 칸에 전체 글\n${lines.slice(2, 9).join('\n')}`);
+    assert.ok(rightText(lines).replace(/ /g, '').includes(want.replace(/ /g, '')), `${id}: 상세 칸에 전체 글\n${lines.slice(2, 9).join('\n')}`);
   }
   // 보통 배치(W0-1)는 표 STATUS 칸이 넓어 행에 전체 글이 보인다 (상세 모양은 기존 스냅숏이 지킨다).
   const v = view({ data: { sessions: list, usage, errors: [], at, tools: { tools: {} } }, selectedId: 'w', showDetail: true });
