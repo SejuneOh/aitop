@@ -113,12 +113,17 @@ test('c 키로 비용 기준을 바꾸면 표·헤더·상세가 같이 바뀐�
   assert.match(lines.join("\n"), /캐시제외 +\$195[\s\S]*API 환산 \$2,120/);
   // 기간 보기 r(prio 6, #392)가 들어와 160칸에서는 c(prio 9) 칩이 빠진다. 200칸에서 본다.
   assert.match(draw(v, 200, 40).at(-1), /c +비용 기준/, '키 안내는 바뀔 상태가 아니라 고정된 이름이다');
+  // 넓음 배치(#391, 230칸): 상세가 표 오른쪽 칸이어도 표 행과 상세 요약 줄이 같이 바뀐다.
+  const wide = draw(v, 230, 40);
+  assert.match(wide[0], /캐시 제외 +오늘 \$5\.20/);
+  assert.match(wide.find((l) => l.includes(' a ') && l.includes('▲')), /▲\$195 .*│ │ .*캐시제외 \$195/);
   for (const W of [60, 70, 80, 90, 100, 110, 120]) {
     const head = draw(v, W, 40)[0];
     if (/\$/.test(head)) assert.match(head, /캐시 ?제외/, `W=${W} 금액이 보이면 기준도 보인다: ${head}`);
   }
   onKey(v, 'c', act);
   assert.equal(v.costMode, 'api');
+  assert.match(draw(v, 230, 40).find((l) => l.includes(' a ') && l.includes('▲')), /▲\$2,120 .*│ │ .* \$2,120 /, '넓음에서 API 환산으로 돌아온다');
   assert.match(draw(v, 200, 40).at(-1), /c +비용 기준/);
   assert.doesNotMatch(draw(v, 200, 40).at(-1), /비용 캐시 제외|비용 API 환산/);
 });
@@ -144,6 +149,11 @@ test('응답 대기 행의 STATUS 칸은 요청 내용을 바로 보이고, 상�
   assert.match(lines.find((l) => l.includes('◆ claude') && / b +/.test(l)), /응답 대기/, '요청 내용이 없으면 응답 대기라고 적는다');
   assert.ok(lines.some((l) => l.includes('◆ 응답 대기 · $ which cloudflared')), '상세 창');
   assert.match(lines[0], /◆ 2 응답 대기/, '헤더 수는 그대로');
+  // 넓음 배치(#391, 230칸): 표 STATUS 칸이 보통과 같이 요청 전체를 보이고, 오른쪽 상세 칸 첫 줄도 요청을 보인다.
+  const wide = draw(view([s, bare], { showDetail: true }), 230, 30);
+  const wrow = wide.find((l) => l.includes('◆ claude') && / w +/.test(l));
+  assert.match(wrow, / w +\$ which cloudflared && which python3 /);
+  assert.ok(wide.some((l) => /│ │ ◆ 응답 대기 · \$ which cloudflared && which python3/.test(l)), '오른쪽 상세 칸');
 });
 
 test('STATUS 칸 글: 응답 대기 접두어를 빼고, 요청이 없으면 응답 대기를 남긴다', async () => {

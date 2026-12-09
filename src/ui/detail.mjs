@@ -201,6 +201,8 @@ export function tabNote(tab, files) {
 
 // 허락을 기다리는 요청을 폭에 맞춰 여러 줄로 나눈다. 명령은 띄어쓰기와 상관없이 글자 단위로 끊어 빠짐없이 보인다.
 export const REQUEST_LINES = 6;
+// 넓음 배치(#391)의 상세 칸에서 상태 글(도구 대상 $ 명령, 응답 대기 요청 등)을 줄바꿈해 보이는 최대 줄 수.
+export const PHASE_LINES = 3;
 
 export function wrapText(text, w) {
   const out = [];
@@ -436,10 +438,18 @@ function kindText(s) {
 // 2줄: 571k +서브2 (입력 90.3k·출력 18.4k·캐시 463k·적중 80%) · $0.17 · ctx 5% · pid 218093. 캐시는 읽기와 쓰기를 더한 값이다.
 // 적중은 프롬프트 캐시 적중률(#334)로, 80칸에서도 보이게 토큰 내역 괄호 안에 짧게 둔다.
 // 폭이 모자라면 pid → 토큰 내역 → 서브에이전트 수 → ctx 순으로 뺀다.
-export function summaryLines(s, w, frame, view) {
+// fullPhase: 넓음 배치(#391)의 상세 칸. 상태 글이 첫 줄에 다 들어가지 않으면 PHASE_LINES 줄까지 줄바꿈해 따로 두고,
+// 폴더·브랜치 등은 그 아래 줄로 내린다. 다 들어가면 지금 모양 그대로다.
+export function summaryLines(s, w, frame, view, fullPhase = false) {
   const g = glyph(s, frame);
-  const phase = [{ ...g, t: g.t + ' ' }, { t: phaseText(s.phase) || s.status, fg: PHASE_COLOR[s.phase?.kind] ?? PALETTE.text, bold: true }];
+  const phaseFg = PHASE_COLOR[s.phase?.kind] ?? PALETTE.text;
+  const text = phaseText(s.phase) || s.status;
   const sep = { t: ' · ', fg: PALETTE.subtle };
+  // 상태 글이 폴더 최소 폭(FOLDER_MIN)과 함께 첫 줄에 들어가지 않을 때만 줄바꿈한다.
+  const pathW = s.cwd ? 3 + Math.min(width(tilde(s.cwd)), FOLDER_MIN) : 0;
+  const wrapPhase = fullPhase && width(g.t) + 1 + width(text) + pathW > w;
+  const phaseRows = wrapPhase ? phaseWrap(text, w - 2) : null;
+  const phase = phaseRows ? [{ t: '  ' }] : [{ ...g, t: g.t + ' ' }, { t: text, fg: phaseFg, bold: true }];
   const cache = cacheState(s);
   const optional = [
     s.branch && [sep, { t: s.branch, fg: PALETTE.subtle }],
@@ -452,11 +462,13 @@ export function summaryLines(s, w, frame, view) {
   // 폴더가 FOLDER_MIN 칸(짧으면 제 길이)을 얻을 때까지 시작 → 종류 → 브랜치 순으로 뺀다. 폴더는 왼쪽부터 줄여 끝 이름을 남긴다.
   const path = tilde(s.cwd ?? '');
   const want = Math.min(width(path), FOLDER_MIN);
-  const room = (k) => w - segsWidth(phase) - (path ? 3 : 0) - optional.slice(0, k).reduce((a, x) => a + segsWidth(x), 0);
+  const room = (k) => w - segsWidth(phase) - (path && !phaseRows ? 3 : 0) - optional.slice(0, k).reduce((a, x) => a + segsWidth(x), 0);
   let k = optional.length;
   while (k > 0 && room(k) < want) k--;
-  const folder = path ? [sep, { t: truncateLeft(path, Math.max(1, room(k))), fg: PALETTE.muted }] : [];
+  // 상태 글을 따로 줄바꿈했으면 폴더 줄은 들여 쓴 칸 뒤에 앞 구분점 없이 둔다.
+  const folder = path ? [...(phaseRows ? [] : [sep]), { t: truncateLeft(path, Math.max(1, room(k))), fg: PALETTE.muted }] : [];
   const first = [...phase, ...folder, ...optional.slice(0, k).flat()];
+  const head = phaseRows ? phaseRows.map((l, i) => [i ? { t: '  ' } : { ...g, t: g.t + ' ' }, { t: l, fg: phaseFg, bold: true }]) : [];
 
   const t = s.tokens ?? {};
   const net = view?.costMode === 'net';
@@ -476,7 +488,20 @@ export function summaryLines(s, w, frame, view) {
   const pid = s.pid ? { segs: [sep, { t: `pid ${s.pid}`, fg: PALETTE.subtle }], drop: 4 } : null;
   // 둘째 줄은 상태 글자 아래에 맞춰 2칸 들여 쓴다.
   const second = fitGroups([total, sub, parts, cost, ctx, pid], w - 2);
-  return [first, [{ t: '  ' }, ...second]];
+  return [...head, first, [{ t: '  ' }, ...second]];
+}
+
+// 상태 글을 폭 w 로 글자 단위 줄바꿈한다. PHASE_LINES 를 넘으면 마지막 줄 끝을 … 로 바꾼다.
+function phaseWrap(text, w) {
+  let lines = wrapText(text, Math.max(1, w));
+  if (lines.length > PHASE_LINES) {
+    lines = lines.slice(0, PHASE_LINES);
+    const last = [...lines[PHASE_LINES - 1]];
+    const mark = ellipsis(w);
+    while (last.length && width(last.join('')) + width(mark) > w) last.pop();
+    lines[PHASE_LINES - 1] = last.join('') + mark;
+  }
+  return lines;
 }
 
 // 좁은 배치(#373)에서 상세 패널을 접었을 때 키 줄 바로 위에 두는 미리보기 두 줄.
@@ -629,7 +654,8 @@ export function resumeSummary(s, w) {
   return [...head, { t: truncateLeft(cmd, room), fg: PALETTE.text }];
 }
 
-export function detail(s, W, H, frame, view) {
+// opts.wide: 넓음 배치(#391)의 오른쪽 상세 칸. 상태 글 전체를 줄바꿈해 보인다 (--show-requests 요청 구획이 보일 때는 그쪽에 맡긴다).
+export function detail(s, W, H, frame, view, opts = {}) {
   const tc = PALETTE.tools[s.tool];
   // 제목: 세션 이름은 진하게, 도구·모델은 도구 색으로.
   // 원격 세션(#308)은 제목 끝에 '@ 호스트' 를 붙인다.
@@ -638,7 +664,8 @@ export function detail(s, W, H, frame, view) {
     const inner = W - 4;
     // 셋째 줄(이어 열기)은 오른쪽 칸이 넉넉할(ROOMY 줄 이상 남을) 때만 둔다. 낮은 화면의 구획 배치는 그대로다.
     const resume = H - 5 >= ROOMY ? resumeSummary(s, inner) : null;
-    const top = [...summaryLines(s, inner, frame, view), ...(resume ? [resume] : [])];
+    const asked = view?.showRequests && s.status === 'waiting' && s.waitDetail;
+    const top = [...summaryLines(s, inner, frame, view, Boolean(opts.wide) && !asked), ...(resume ? [resume] : [])];
     const R = rightColumn(s, inner, H - 2 - top.length, view);
     return box(title, W, H, null, [...top, ...R], 0, tc, Boolean(view?.focus));
   }
