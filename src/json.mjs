@@ -41,8 +41,10 @@ export function limitsJson(rec, now = Date.now()) {
   return { fiveHour: winJson(f.fiveHour), sevenDay: winJson(f.sevenDay), ...(f.spend ? { spend: winJson(f.spend) } : {}), at: iso(f.at) };
 }
 
+// 시각은 수집 시각 data.at 하나만 본다. 없으면(null 포함) 각 함수의 기본값(지금)을 쓴다 (#394).
 export function toJson(data, version = null, opts = {}) {
-  const b = data.usage ? projectBudget(data.usage, opts.budgetDay, { now: data.at ?? Date.now() }) : null;
+  const now = data.at ?? undefined;
+  const b = data.usage ? projectBudget(data.usage, opts.budgetDay, { now }) : null;
   return {
     version,
     schema: SCHEMA,
@@ -50,7 +52,7 @@ export function toJson(data, version = null, opts = {}) {
     tools: toolsJson(data.tools?.tools),
     usage: data.usage ? { today: usageOf(data.usage.today), last7days: { ...usageOf(data.usage.week), ...dailyOf(data.usage.days7) }, lastHour: lastHourOf(data.usage.lastHour), complete: data.usage.loading == null, ...(b ? { budget: { day: b.day, projected: money(b.projected), unknown: b.unknown, level: b.level } } : {}) } : null,
     // 이 기기의 Claude 남은 사용 한도 (aitop --statusline 을 Claude Code 상태줄에 넣었을 때만 값이 있다).
-    limits: { claude: limitsJson(data.limits, data.at ?? Date.now()) },
+    limits: { claude: limitsJson(data.limits, now) },
     // --remote 로 모은 원격마다 마지막 결과 (#308). 원격을 켜지 않으면 빈 배열. at 은 마지막으로 성공한 시각.
     remotes: (data.remotes ?? []).map(remoteOf),
     sessions: data.sessions.map((s) => ({
@@ -108,7 +110,7 @@ export function toJson(data, version = null, opts = {}) {
       artifacts: (s.artifacts ?? []).map((a) => ({ title: a.title ?? null, url: artifactLink(a.url), versionFrom: a.from ?? null, versionTo: a.to ?? null, updatedAt: iso(a.at), audience: a.audience ?? null, viaEdits: Boolean(a.edits) })),
       // startedAt·lastActivityAt 은 세션의 startedAt·updatedAt 과 같은 ISO 시각이다 (모르면 null).
       // stalled 는 화면의 '멈춘 듯' 과 같은 짐작(common.mjs memberStalled)을 data.at 기준으로 본 값이다.
-      members: (s.members ?? []).map((m) => ({ ...(m.sdk ? { id: m.id, entrypoint: m.entrypoint ?? null, parentId: m.parentId ?? s.id } : {}), name: m.name, task: m.task ?? null, model: m.model ?? null, status: m.status, phase: koPhase(m.phase), phaseKind: m.phase?.kind ?? null, tokens: m.tokens ?? 0, cost: money(m.cost), startedAt: iso(m.startedAt), lastActivityAt: iso(m.lastActivityAt), stalled: memberStalled(m, data.at ?? Date.now(), s.status) })),
+      members: (s.members ?? []).map((m) => ({ ...(m.sdk ? { id: m.id, entrypoint: m.entrypoint ?? null, parentId: m.parentId ?? s.id } : {}), name: m.name, task: m.task ?? null, model: m.model ?? null, status: m.status, phase: koPhase(m.phase), phaseKind: m.phase?.kind ?? null, tokens: m.tokens ?? 0, cost: money(m.cost), startedAt: iso(m.startedAt), lastActivityAt: iso(m.lastActivityAt), stalled: memberStalled(m, now, s.status) })),
     })),
   };
 }

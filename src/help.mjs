@@ -230,7 +230,8 @@ const KO_UNIT = { s: '초', m: '분', h: '시간', d: '일' };
 const agoText = (ms, lang) => (lang === 'ko' ? fmtAgo(ms).replace(/[smhd]$/, (u) => KO_UNIT[u]) : fmtAgo(ms));
 
 // 지금 설정 값 한 줄 (예: 예산 $50 · 알림 켜짐 · 디버그 꺼짐). settings 가 없으면 null.
-export function settingsLine(s, lang = getLang()) {
+// 한도의 마지막 갱신은 s.now(수집 시각) 기준으로 센다. 없으면 now 인자 (#394).
+export function settingsLine(s, lang = getLang(), now = Date.now()) {
   if (!s) return null;
   const o = { lang };
   const onOff = (v) => t(v ? 'set.on' : 'set.off', null, o);
@@ -238,6 +239,6 @@ export function settingsLine(s, lang = getLang()) {
   // 알림이 켜져 있고 종류를 기본(waiting)과 다르게 정했으면 함께 보인다. 예: 알림 켜짐 (waiting,done)
   const kinds = s.notify && s.events && s.events.join(',') !== 'waiting' ? ` (${s.events.join(',')})` : '';
   // Claude 한도 (#332): 상태줄(aitop --statusline)이 저장한 적이 있으면 마지막 갱신, 없으면 연결 안 됨. limitsAt 을 줬을 때만 넣는다.
-  const lim = 'limitsAt' in s ? [t('set.limits', { v: Number.isFinite(s.limitsAt) ? t('set.limitsOn', { ago: agoText((s.now ?? Date.now()) - s.limitsAt, lang) }, o) : t('set.limitsOff', null, o) }, o)] : [];
+  const lim = 'limitsAt' in s ? [t('set.limits', { v: Number.isFinite(s.limitsAt) ? t('set.limitsOn', { ago: agoText((s.now ?? now) - s.limitsAt, lang) }, o) : t('set.limitsOff', null, o) }, o)] : [];
   return [t('set.budget', { v: s.budgetDay > 0 ? usd(s.budgetDay) : t('set.none', null, o) }, o), t('set.notify', { v: onOff(s.notify) + kinds }, o), ...(s.onWaiting ? [t('set.onWaiting', null, o)] : []), t('set.debug', { v: onOff(s.debug) }, o), ...lim].join(' · ');
 }

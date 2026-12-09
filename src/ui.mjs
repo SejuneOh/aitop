@@ -67,8 +67,9 @@ function bodyFor(view, W, H) {
   return f ? diffScreen(s, files, f, W, H, view) : null;
 }
 
-export function render(view, W, H) {
-  setNow(settling(view) && view.data.at ? view.data.at : Date.now());
+// now: 그리는 시각(ms). 경과 시간·남은 시간을 이 시각에 맞춰 센다. 주지 않으면 지금 (#394).
+export function render(view, W, H, now = Date.now()) {
+  setNow(settling(view) && view.data.at ? view.data.at : now);
   const lines = [];
   if (!view.data) {
     // 첫 수집은 동기로 돌아 이 화면이 다시 그려지지 않으므로 움직이지 않는 로고를 둔다.
