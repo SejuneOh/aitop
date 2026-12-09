@@ -204,3 +204,26 @@ test('키 줄: 140칸 표에 r 기간 칩, 80칸에는 없음, 기간 보기 안
   assert.match(bar({ period: true }, 80), /Esc {2}닫기 +r {2}닫기/);
   assert.match(keysText('ko'), /기간 보기: r\/Esc 닫기/);
 });
+
+// 넓음 배치(#391, 230칸 이상)에서도 기간 보기는 상세 칸과 나뉘지 않고 머리 줄과 키 줄 사이 전체 폭 상자 하나다.
+test('넓음 배치(230·260칸): 기간 보기 상자가 전체 폭이고 숫자는 리포트와 같다', async () => {
+  const { width } = await import('../src/text.mjs');
+  const { layoutOf } = await import('../src/ui/layout.mjs');
+  const want = reportCells(formatReport(buildReport(fakeBooks(), { by: 'tool', days: 7, now: AT })));
+  for (const [W, H] of [[230, 40], [260, 50]]) {
+    assert.equal(layoutOf(W, H), 'wide');
+    const lines = screen(periodView(), W, H);
+    assert.equal(lines.length, H);
+    assert.ok(lines[1].startsWith('╭─ 기간 보기') && lines[1].endsWith('╮') && width(lines[1]) === W, `${W}: 위 테두리`);
+    assert.ok(lines[H - 2].startsWith('╰') && lines[H - 2].endsWith('╯') && width(lines[H - 2]) === W, `${W}: 아래 테두리`);
+    // 상자 안 줄은 모두 양 끝이 테두리이고, 상세 칸 구분(│)이 없다.
+    for (const l of lines.slice(2, H - 2)) {
+      assert.ok(l.startsWith('│') && l.endsWith('│') && width(l) === W, `${W}: ${l.slice(0, 40)}`);
+      assert.ok(!l.slice(1, -1).includes('│'), `${W}: 칸이 나뉘지 않는다`);
+    }
+    assert.deepEqual(screenCells(lines), want, `${W}x${H} 숫자`);
+    assert.match(lines.at(-1), /Esc {2}닫기 +r {2}닫기/);
+  }
+  // 넓음 배치의 표 키 줄에도 r 기간 칩이 있다.
+  assert.match(screen(periodView({ period: false }), 230, 40).at(-1), / r {2}기간 /);
+});
