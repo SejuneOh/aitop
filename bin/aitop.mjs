@@ -175,7 +175,7 @@ if (opt.remotes?.length) {
 const showRequests = opt.showRequests;
 // settings: 도움말(?)에 보이는 지금 설정 값.
 const settings = { budgetDay: opt.budgetDay, notify: Boolean(alerts.notify), events: alerts.events, onWaiting: Boolean(alerts.onWaiting), debug: log.on, configPath: config.path };
-const view = { showRequests, budgetDay: opt.budgetDay, hideIdleTools: opt.hideIdleTools, settings, data: null, selectedId: null, showDetail: 'auto', detailBy: { narrow: null, normal: null, wide: null }, showEnded: opt.all, frame: 0, filter: '', searching: false, help: false, focus: null, filePath: null, diffScroll: 0, tab: 'now', costMode: 'api', sort: 'default', group: 'none', pins: [] };
+const view = { showRequests, budgetDay: opt.budgetDay, hideIdleTools: opt.hideIdleTools, settings, data: null, selectedId: null, showDetail: 'auto', detailBy: { narrow: null, normal: null, wide: null }, showEnded: opt.all, frame: 0, filter: '', searching: false, help: false, period: false, focus: null, filePath: null, diffScroll: 0, tab: 'now', costMode: 'api', sort: 'default', group: 'none', pins: [] };
 const once = mode === 'once';
 // ready: 시작할 때 세션 기록을 다 읽었는지 (loading.mjs). 그 전에는 비용·컨텍스트 정렬과 ▲ 를 고정한다. 한 번에 다 읽는 --once·--json 은 처음부터 준비 완료다.
 view.ready = once;
@@ -234,7 +234,7 @@ function refreshNow({ throttle = false } = {}) {
   if (!once && loading.ready) firstRunToast();
   // 알림이 꺼진 채로 응답 대기 세션이 처음 보이면 키 줄에 켜기 힌트를 한 번 띄운다 (기록을 다 읽은 뒤).
   // 도움말·검색 중에는 키 줄이 힌트를 그리지 않으므로 닫힐 때까지 미룬다. 첫 실행 토스트가 떠 있는 동안도 미룬다.
-  if (!once && loading.ready && notifyHintDue(notifyToggle, data.sessions, { visible: !view.help && !view.searching && !firstRunShowing() })) toast('foot.notifyHint', HINT_MS);
+  if (!once && loading.ready && notifyHintDue(notifyToggle, data.sessions, { visible: !view.help && !view.period && !view.searching && !firstRunShowing() })) toast('foot.notifyHint', HINT_MS);
   if (eventWatch) {
     const evs = takeEvents(eventWatch, data.sessions, { ready: loading.ready });
     for (const kind of eventKinds) notifier.fire(evs.filter((e) => e.kind === kind).map((e) => e.session), kind);
@@ -291,7 +291,7 @@ function toast(key, ms = TOAST_MS, vars) {
 let firstRun = null;
 function firstRunToast() {
   if (firstRun === null) firstRun = firstRunDue() ? 'due' : 'done';
-  if (firstRun !== 'due' || view.help || view.searching) return;
+  if (firstRun !== 'due' || view.help || view.period || view.searching) return;
   firstRun = 'done';
   markFirstRun();
   toast('foot.firstRun', HINT_MS);

@@ -29,6 +29,7 @@ export const VIEWS = {
       k('table.pin', 'p', 'pin'),
       k('table.files', 'f', 'files'),
       k('table.detail', 'd', 'panel'),
+      k('table.period', 'r', 'period'),
       k('table.ended', 'e', 'ended'),
       k('table.back', 'Esc h', 'clearSearch'),
     ],
@@ -108,6 +109,17 @@ export const VIEWS = {
       k('filtered.new', '/', 'newSearch'),
     ],
   },
+  // 기간 보기(#392)는 도움말과 같은 모달이다. 깊이 0~2 에서 r 로 열고 r·Esc 로 닫는다.
+  period: {
+    name: 'period',
+    title: ko('view.period'),
+    keys: [
+      k('period.close', 'r Esc', 'close', 'r/Esc'),
+      k('period.scroll', '↑↓ j k', 'scroll', '↑↓/jk'),
+      k('period.page', 'PgUp PgDn', 'page', 'PgUp/PgDn'),
+      k('period.ends', 'Home End', 'ends', 'Home/End'),
+    ],
+  },
   // 검색어를 입력하는 동안은 ? 도 검색어로 들어가므로 도움말에서는 '다른 화면' 과 --help 에만 나온다.
   search: {
     name: 'search',
@@ -145,6 +157,8 @@ export const BAR = [
   { id: 'sort', key: 's', label: 'foot.sort', word: 'key.sort', prio: 1 },
   { id: 'group', key: 'g', label: 'foot.group', word: 'key.group', prio: 1 },
   { id: 'panel', key: 'd', label: 'foot.showDetail', word: 'key.panel', prio: 1 },
+  // 기간 보기 r (#392): 자리는 d 다음이지만 어느 칩보다 먼저 빠진다 (prio 13). 남는 자리가 있을 때만 보여 0.47 의 칩과 ⊘ 는 그대로다.
+  { id: 'period', key: 'r', label: 'foot.period', word: 'key.period', prio: 13 },
   { id: 'pin', key: 'p', label: 'key.pin', word: 'key.pin', prio: 7 },
   { id: 'ended', key: 'e', label: 'foot.showEnded', word: 'key.ended', prio: 8 },
   { id: 'cost', key: 'c', label: 'foot.costMode', word: 'key.costMode', prio: 9 },
@@ -182,6 +196,8 @@ export const OPTIONS = options('ko');
 
 // 지금 보는 화면: 상세·파일 목록·diff·아티팩트 목록·원본에 들어가 있으면 그 화면, 아니면 세션 표. 검색어는 표에 붙는 것이라 helpSections 가 따로 본다.
 export function helpContext(view) {
+  // 기간 보기는 어느 깊이 위에나 덮이는 모달이라 포커스보다 먼저 본다.
+  if (view.period) return 'period';
   if (['detail', 'diff', 'files', 'artifacts', 'artifact'].includes(view.focus)) return view.focus;
   return 'table';
 }
@@ -203,7 +219,7 @@ export function viewText(v, lang = getLang()) {
 // aitop --help 끝의 키 안내. 지금 언어(bin 이 정한다)로 쓴다.
 export function keysText(lang = getLang()) {
   const title = (n) => t(`view.${n}`, null, { lang });
-  return [`${t('help.keys', null, { lang })}: ${keysLine('table', lang)} · ${keysLine('common', lang)}`, ...['detail', 'files', 'diff', 'artifacts', 'artifact', 'filtered', 'search'].map((n) => `  ${title(n)}: ${keysLine(n, lang)}`)].join('\n');
+  return [`${t('help.keys', null, { lang })}: ${keysLine('table', lang)} · ${keysLine('common', lang)}`, ...['detail', 'files', 'diff', 'artifacts', 'artifact', 'period', 'filtered', 'search'].map((n) => `  ${title(n)}: ${keysLine(n, lang)}`)].join('\n');
 }
 
 // aitop --help all · --help 의 짜임 (#386). 묶음마다 블록(i18n 키)을 줄바꿈으로 잇고, 묶음 사이는 빈 줄 하나.

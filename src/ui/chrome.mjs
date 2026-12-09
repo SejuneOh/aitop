@@ -226,6 +226,8 @@ export function tableChips(view, sel) {
     sort: true,
     group: true,
     panel: roomy,
+    // 기간 보기(r, #392)도 최소 배치에서는 열 수 없어 안내하지 않는다.
+    period: roomy,
     pin: Boolean(sel),
     ended: true,
     cost: true,
@@ -279,6 +281,8 @@ export function footer(view, W, matched, sel) {
   const ended = { k: 'e', t: t(view.showEnded ? 'foot.hideEnded' : 'foot.showEnded') };
   // 도움말이 열려 있으면 ↑↓ 는 도움말을 스크롤하고 ? · Esc 는 닫는다.
   if (view.help) return hintBar([{ k: '↑↓', t: t('key.scroll') }, { k: 'Home End', t: t('key.ends') }, { k: '?', t: t('foot.closeHelp'), keep: true }, { k: 'Esc', t: t('key.close') }, { k: 'q', t: t('key.quit'), keep: true }], W, RO);
+  // 기간 보기(#392)가 열려 있으면 ↑↓ 는 스크롤, r · Esc 는 닫기.
+  if (view.period) return hintBar([{ k: '↑↓', t: t('key.scroll') }, { k: 'Esc', t: t('key.close'), keep: true }, { k: 'r', t: t('key.close') }, { k: '?', t: t('foot.help'), keep: true }, { k: 'q', t: t('key.quit'), keep: true }], W, RO);
   if (view.searching) {
     const input = NO_COLOR ? [{ t: '[/]' }] : [{ t: ' / ', fg: PALETTE.onChip, bg: PALETTE.focus, bold: true }];
     return hintBar([{ segs: [...input, { t: ` ${view.filter ?? ''}`, fg: PALETTE.text, bold: true }, { t: glyphs().cursor, fg: PALETTE.focus }, { t: `  ${t('foot.count', { n: matched })}   `, fg: PALETTE.muted }], keep: true }, { k: '⏎', t: t('key.apply'), keep: true }, { k: 'Esc', t: t('foot.clear'), keep: true }], W);
@@ -298,6 +302,6 @@ export function footer(view, W, matched, sel) {
   const search = view.filter ? [{ segs: [{ t: ` /${view.filter} `, fg: PALETTE.onChip, bg: PALETTE.focus, bold: true }, { t: ` ${t('foot.count', { n: matched })} `, fg: PALETTE.muted }, keyChip('Esc'), keyLabel(t('foot.clearSearch'))], keep: true, keepDrop: 1 }] : [];
   // 첫 실행 토스트가 떠 있는 동안은 그 글이 말하는 ⏎ 칩을 뺀다 (80칸에 ? q 가 온전히 남게).
   const chips = tableChips(view, sel).filter((c) => !(firstRunOn(view) && c.id === 'enter'));
-  // ⊘ 읽기전용은 덜 쓰는 칩(e c y a)보다 먼저 남긴다. 140칸에서도 보이게.
+  // ⊘ 읽기전용은 덜 쓰는 칩(r e c y a)보다 먼저 남긴다. 140칸에서도 보이게.
   return hintBar([...toast, ...search, ...chips], W, RO, 7);
 }

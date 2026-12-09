@@ -281,7 +281,25 @@ export function collectLedger({ budget, now = Date.now(), fold = true } = {}) {
     // 살아 있는 세션은 계속 조금씩 늘어나므로, 많이 밀렸을 때만 '집계 중' 으로 본다.
     // 앱 폴더 기록을 아직 목록에 다 넣지 못했거나 확인하지 못했으면(waiting) 크기와 상관없이 '집계 중' 으로 본다 (#356).
     loading: (pending > LOADING_MIN_BYTES && size) || waiting ? Math.min(size ? 1 - pending / size : 1, count ? 1 - waiting / count : 1) : null,
+    // 기간 보기(r, #392)용 기록별 장부 [{ tool, days }]. 리포트의 buildReport 에 그대로 넣어 --report --days 7 과 같은 숫자를 낸다.
+    // 새로 읽지 않고 이번에 모은 books 에서 최근 7일 날짜만 남긴다 (buildReport 는 그 밖의 날을 보지 않는다). 그 7일에 값이 없는 기록은 뺀다.
+    // 하루 값은 장부 내부 객체를 그대로 가리키므로 다음 수집이 바꿀 수 있다 (collect 결과의 다른 배열과 같다).
+    books: weekBooks(g.books, now),
+    // 장부를 센 기준 시각. 기간 보기가 같은 날짜 창(오늘·7일)을 잡게 한다 (수집 중 자정을 넘겨도 헤더와 하루 어긋나지 않게).
+    now,
   };
+}
+
+// books 에서 도구 이름과 최근 7일 날짜 값만 남긴 평범한 객체 배열 (structuredClone 가능, #394).
+function weekBooks(books, now) {
+  const dates = lastDays(DAYS, now);
+  const out = [];
+  for (const b of books) {
+    const days = {};
+    for (const k of dates) if (b.days?.[k]) days[k] = b.days[k];
+    if (Object.keys(days).length) out.push({ tool: b.tool, days });
+  }
+  return out;
 }
 
 export const _test = { lastDays, resetFold: () => (folded = { hi: null, retry: 0 }) };
