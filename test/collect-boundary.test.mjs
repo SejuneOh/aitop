@@ -79,3 +79,15 @@ test('화면 상태는 view 에 따로 두고 그릴 때 덧씌운다 (수집 �
   assert.equal(JSON.stringify(data), before, '수집 결과에 unseen·tools 가 섞이지 않는다');
   assert.deepEqual(toJson(data, null, { tools }).tools, toJson({ ...data, tools }).tools, '--json 은 도구 점검을 인자로 받는다');
 });
+
+// now 를 주지 않으면 data.at 은 예전처럼 수집을 마친 시각이다. 읽은 기록의 마지막 시각보다 앞서지 않는다
+// (캐시가 빈 첫 --once --json 에서 at 이 세션의 lastActivityAt 보다 앞서지 않게).
+test('now 를 주지 않으면 data.at 은 수집을 마친 시각이라 읽은 기록 시각보다 앞서지 않는다', () => {
+  fx.append(fx.transcript('aaaaaaaa-1', [user('작업 시작')]), [assistant('m9', [{ type: 'text', text: '끝' }], usage(1, 1))]);
+  const t0 = Date.now();
+  const data = collect({ showEnded: true });
+  assert.ok(data.at >= t0);
+  const latest = Math.max(...data.sessions.flatMap((s) => [s.updatedAt ?? 0, ...(s.members ?? []).map((m) => m.lastActivityAt ?? 0), ...(s.events ?? []).map((e) => e.at ?? 0)]));
+  assert.ok(data.at >= latest, `at ${data.at} >= 기록 ${latest}`);
+  assert.equal(collect({ showEnded: true, now: AT }).at, AT, 'now 를 주면 그 값');
+});

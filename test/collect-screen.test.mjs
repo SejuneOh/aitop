@@ -62,6 +62,7 @@ test('시각을 고정한 수집 결과의 화면이 스냅숏과 같다 (Date.n
   assert.ok(!JSON.stringify(got).includes('aitop-fixture'), '임시 폴더 경로가 화면에 없다');
   // 같은 시각으로 다시 모아 그려도 같다 (갱신 사이 캐시를 거쳐도).
   assert.deepEqual(screens(), got);
-  if (UPDATE || !existsSync(SNAP)) writeFileSync(SNAP, JSON.stringify(got, null, 1) + '\n');
+  if (UPDATE) writeFileSync(SNAP, JSON.stringify(got, null, 1) + '\n');
+  assert.ok(existsSync(SNAP), '스냅숏 파일이 없다 (UPDATE_COLLECT_SNAPSHOT=1 로 만든다)');
   assert.deepEqual(got, JSON.parse(readFileSync(SNAP, 'utf8')));
 });
