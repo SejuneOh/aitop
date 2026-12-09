@@ -239,3 +239,12 @@ test('넓음에서 긴 응답 대기 요청·$ 명령 행을 고르면 상세 �
   const lines = draw(view({ data: { sessions: asked, usage, errors: [], at, tools: { tools: {} } }, selectedId: 'w', showRequests: true }), W0, 40);
   assert.equal(lines.filter((l) => l.includes('site/html')).length, 1, '요청 구획에만 끝부분이 보인다');
 });
+
+// #394 화면 데이터: 넓음 배치도 render 가 덧씌운 확인 전(unseen) 표시를 표 행과 오른쪽 상세 칸에 같이 보인다.
+test('넓음 배치에서 view.unseen 으로 덧씌운 확인 전 상태가 표 행과 상세 칸에 보인다 (#394)', () => {
+  const v = view({ selectedId: 'idle', unseen: new Set(['idle']) });
+  const lines = draw(v, W0, 40);
+  assert.ok(lines.some((l) => /\sidle\s.*완료 · 확인 전.*│ │/.test(l)), '표 행');
+  assert.ok(lines.some((l) => /│ │ \S+ 완료 · 확인 전/.test(l)), '상세 칸 첫 줄');
+  assert.equal(v.data.sessions.find((s) => s.id === 'idle').phase.kind, 'idle', '수집 결과는 그대로');
+});
