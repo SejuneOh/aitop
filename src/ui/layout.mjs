@@ -1,5 +1,6 @@
 // 화면 배치 (#373, #391): 화면 크기로 최소·좁음·보통·넓음을 정하고, 상세 패널을 열지와 표에 그릴 행을 고른다.
 import { callsYou, isStopped } from '../attention.mjs';
+import { columns } from './table.mjs';
 
 // 이보다 작으면 최소 배치(표만). 둘 다 넘어야 보통 배치.
 // 30 은 표 상자를 두는 높이(table.mjs TABLE_BOX_H), 100 은 상세 패널이 두 칸으로 나뉘는 폭(detail.mjs NARROW_W)과 같다.
@@ -7,10 +8,22 @@ export const MIN_W = 60;
 export const MIN_H = 12;
 export const NORMAL_W = 100;
 export const NORMAL_H = 30;
-// 넓음 배치(#391): 이 폭 이상이고 보통 높이를 넘으면 상세를 표 오른쪽 칸에 둔다.
-export const WIDE_W = 160;
-// 넓음에서 상세 상자 폭의 상한. 상세는 NARROW_W(100) 미만이라야 한 칸 모양이다.
+// 넓음 배치(#391): 상세를 표 오른쪽 칸에 둔다. 표 열이 하나도 빠지거나 좁아지지 않을 때만 쓴다.
+// TABLE_FULL: 모든 열(MODEL·PROJECT·COST·CONTEXT 막대)이 보이고 SESSION·PROJECT 가 제 상한 폭에 닿는 가장 작은 표 안쪽 폭.
+// 그보다 넓은 표는 남는 폭이 STATUS 에 가서 빈 칸으로 남는다. STATUS_FULL 은 그때의 STATUS 칸 폭.
+const capped = columns(1000);
+const full = (c) => c.showModel && c.showProject && c.showCost && c.cells === capped.cells && c.name === capped.name && c.project === capped.project;
+export const TABLE_FULL = (() => {
+  let w = 96;
+  while (!full(columns(w))) w++;
+  return w;
+})();
+export const STATUS_FULL = columns(TABLE_FULL).status;
+// 넓음 상세 상자 폭: 하한은 상세가 읽히는 가장 좁은 폭(최소 배치 경계 MIN_W 와 같다), 상한은 한 칸 모양이 남는 90 (detail.mjs NARROW_W 미만).
+export const WIDE_RW_MIN = MIN_W;
 export const WIDE_RW_MAX = 90;
+// 표 상자(안쪽 + 테두리·여백 4) + 사이 빈 칸 1 + 상세 하한이 들어가는 가장 작은 화면 폭.
+export const WIDE_W = TABLE_FULL + 4 + 1 + WIDE_RW_MIN;
 // 상세 패널 최소 높이. 표 줄을 먼저 확보하고 상세는 남는 자리를 쓴다.
 export const DETAIL_ROWS = 12;
 
@@ -20,10 +33,10 @@ export function layoutOf(W, H) {
   return W >= WIDE_W ? 'wide' : 'normal';
 }
 
-// 넓음 배치의 두 상자 폭. 표 상자를 먼저 100칸(안쪽 96 = table.mjs WIDE, 막대 11칸) 남기고 나머지를 상세에 준다.
+// 넓음 배치의 두 상자 폭. 표 상자를 먼저 TABLE_FULL + 4 칸 남기고 나머지(WIDE_RW_MAX 까지)를 상세에 준다.
 // 표 상자 폭 + 사이 빈 칸 1 + 상세 상자 폭 = W.
 export function wideSplit(W) {
-  const right = Math.min(WIDE_RW_MAX, W - 101);
+  const right = Math.min(WIDE_RW_MAX, W - 1 - (TABLE_FULL + 4));
   return { left: W - right - 1, right };
 }
 

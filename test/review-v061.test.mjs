@@ -52,8 +52,7 @@ test('상세 패널 컨텍스트 줄은 왼쪽 칸 폭 안에 % 까지 들어간
   const strip = (x) => x.replace(/\x1b\[[0-9;]*m/g, '');
   const at = Date.now();
   const s = { tool: 'claude', id: 's', name: 'demo', cwd: '/w', status: 'idle', live: true, phase: { kind: 'idle' }, updatedAt: at, tokens: { total: 1 }, context: { used: 162_000, window: 1_000_000 }, members: [], events: [] };
-  // 159 는 왼쪽 칸 폭이 상한(46)에 닿는 보통 배치. 160 부터는 넓음(#391)이라 상세가 한 칸 모양이다.
-  for (const W of [100, 140, 159]) {
+  for (const W of [100, 140, 200]) {
     const row = render({ data: { sessions: [s], usage: null, errors: [], at }, selectedId: 's', showDetail: true, frame: 0 }, W, 30).map(strip).find((l) => l.includes('컨텍스트 162k'));
     assert.match(row, /16% │/, `W=${W}: ${row}`);
   }
