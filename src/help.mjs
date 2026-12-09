@@ -29,6 +29,7 @@ export const VIEWS = {
       k('table.pin', 'p', 'pin'),
       k('table.files', 'f', 'files'),
       k('table.detail', 'd', 'panel'),
+      k('table.period', 'r', 'period'),
       k('table.ended', 'e', 'ended'),
       k('table.back', 'Esc h', 'clearSearch'),
     ],
@@ -108,6 +109,17 @@ export const VIEWS = {
       k('filtered.new', '/', 'newSearch'),
     ],
   },
+  // 기간 보기(#392)는 도움말과 같은 모달이다. 깊이 0~2 에서 r 로 열고 r·Esc 로 닫는다.
+  period: {
+    name: 'period',
+    title: ko('view.period'),
+    keys: [
+      k('period.close', 'r Esc', 'close', 'r/Esc'),
+      k('period.scroll', '↑↓ j k', 'scroll', '↑↓/jk'),
+      k('period.page', 'PgUp PgDn', 'page', 'PgUp/PgDn'),
+      k('period.ends', 'Home End', 'ends', 'Home/End'),
+    ],
+  },
   // 검색어를 입력하는 동안은 ? 도 검색어로 들어가므로 도움말에서는 '다른 화면' 과 --help 에만 나온다.
   search: {
     name: 'search',
@@ -145,6 +157,8 @@ export const BAR = [
   { id: 'sort', key: 's', label: 'foot.sort', word: 'key.sort', prio: 1 },
   { id: 'group', key: 'g', label: 'foot.group', word: 'key.group', prio: 1 },
   { id: 'panel', key: 'd', label: 'foot.showDetail', word: 'key.panel', prio: 1 },
+  // 기간 보기 r (#392): 자리는 d 다음이지만 어느 칩보다 먼저 빠진다 (prio 13). 남는 자리가 있을 때만 보여 0.47 의 칩과 ⊘ 는 그대로다.
+  { id: 'period', key: 'r', label: 'foot.period', word: 'key.period', prio: 13 },
   { id: 'pin', key: 'p', label: 'key.pin', word: 'key.pin', prio: 7 },
   { id: 'ended', key: 'e', label: 'foot.showEnded', word: 'key.ended', prio: 8 },
   { id: 'cost', key: 'c', label: 'foot.costMode', word: 'key.costMode', prio: 9 },
@@ -182,6 +196,8 @@ export const OPTIONS = options('ko');
 
 // 지금 보는 화면: 상세·파일 목록·diff·아티팩트 목록·원본에 들어가 있으면 그 화면, 아니면 세션 표. 검색어는 표에 붙는 것이라 helpSections 가 따로 본다.
 export function helpContext(view) {
+  // 기간 보기는 어느 깊이 위에나 덮이는 모달이라 포커스보다 먼저 본다.
+  if (view.period) return 'period';
   if (['detail', 'diff', 'files', 'artifacts', 'artifact'].includes(view.focus)) return view.focus;
   return 'table';
 }
@@ -203,7 +219,7 @@ export function viewText(v, lang = getLang()) {
 // aitop --help 끝의 키 안내. 지금 언어(bin 이 정한다)로 쓴다.
 export function keysText(lang = getLang()) {
   const title = (n) => t(`view.${n}`, null, { lang });
-  return [`${t('help.keys', null, { lang })}: ${keysLine('table', lang)} · ${keysLine('common', lang)}`, ...['detail', 'files', 'diff', 'artifacts', 'artifact', 'filtered', 'search'].map((n) => `  ${title(n)}: ${keysLine(n, lang)}`)].join('\n');
+  return [`${t('help.keys', null, { lang })}: ${keysLine('table', lang)} · ${keysLine('common', lang)}`, ...['detail', 'files', 'diff', 'artifacts', 'artifact', 'period', 'filtered', 'search'].map((n) => `  ${title(n)}: ${keysLine(n, lang)}`)].join('\n');
 }
 
 // aitop --help all · --help 의 짜임 (#386). 묶음마다 블록(i18n 키)을 줄바꿈으로 잇고, 묶음 사이는 빈 줄 하나.
@@ -230,7 +246,8 @@ const KO_UNIT = { s: '초', m: '분', h: '시간', d: '일' };
 const agoText = (ms, lang) => (lang === 'ko' ? fmtAgo(ms).replace(/[smhd]$/, (u) => KO_UNIT[u]) : fmtAgo(ms));
 
 // 지금 설정 값 한 줄 (예: 예산 $50 · 알림 켜짐 · 디버그 꺼짐). settings 가 없으면 null.
-export function settingsLine(s, lang = getLang()) {
+// 한도의 마지막 갱신은 s.now(수집 시각) 기준으로 센다. 없으면 now 인자 (#394).
+export function settingsLine(s, lang = getLang(), now = Date.now()) {
   if (!s) return null;
   const o = { lang };
   const onOff = (v) => t(v ? 'set.on' : 'set.off', null, o);
@@ -238,6 +255,6 @@ export function settingsLine(s, lang = getLang()) {
   // 알림이 켜져 있고 종류를 기본(waiting)과 다르게 정했으면 함께 보인다. 예: 알림 켜짐 (waiting,done)
   const kinds = s.notify && s.events && s.events.join(',') !== 'waiting' ? ` (${s.events.join(',')})` : '';
   // Claude 한도 (#332): 상태줄(aitop --statusline)이 저장한 적이 있으면 마지막 갱신, 없으면 연결 안 됨. limitsAt 을 줬을 때만 넣는다.
-  const lim = 'limitsAt' in s ? [t('set.limits', { v: Number.isFinite(s.limitsAt) ? t('set.limitsOn', { ago: agoText((s.now ?? Date.now()) - s.limitsAt, lang) }, o) : t('set.limitsOff', null, o) }, o)] : [];
+  const lim = 'limitsAt' in s ? [t('set.limits', { v: Number.isFinite(s.limitsAt) ? t('set.limitsOn', { ago: agoText((s.now ?? now) - s.limitsAt, lang) }, o) : t('set.limitsOff', null, o) }, o)] : [];
   return [t('set.budget', { v: s.budgetDay > 0 ? usd(s.budgetDay) : t('set.none', null, o) }, o), t('set.notify', { v: onOff(s.notify) + kinds }, o), ...(s.onWaiting ? [t('set.onWaiting', null, o)] : []), t('set.debug', { v: onOff(s.debug) }, o), ...lim].join(' · ');
 }

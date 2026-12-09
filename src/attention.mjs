@@ -24,6 +24,18 @@ export function markSeen(state, id) {
   state.unseen.delete(id);
 }
 
+// 화면에 보일 세션 목록: 수집 결과에 확인 전(●) 표시를 덧씌운다 (#394). 수집 결과와 그 행은 바꾸지 않는다.
+// unseen: 확인 전 세션 id 집합 (view.unseen). 바꿀 때는 새 Set 으로 바꿔 넣는다 (같은 집합을 고치면 아래 기억이 낡는다).
+// 같은 목록·같은 집합이면 지난번 배열을 그대로 돌려줘, 프레임마다 행이 새 객체가 되지 않게 한다 (turns.mjs 의 행별 기억).
+let shown = { sessions: null, unseen: null, out: null };
+export function markUnseen(sessions, unseen) {
+  if (!sessions || !unseen?.size) return sessions;
+  if (shown.sessions === sessions && shown.unseen === unseen) return shown.out;
+  const out = sessions.map((s) => (unseen.has(s.id) ? { ...s, unseen: true, phase: { kind: 'unseen' } } : s));
+  shown = { sessions, unseen, out };
+  return out;
+}
+
 // 사람을 부르는 응답 대기인지. 부모 세션을 못 찾은 claude -p 실행(auto, cron 등)은 사람이 답할 수 없으므로
 // 응답 대기여도 알림·n 이동·창 제목·헤더 수·맨 위 올림에서 뺀다 (#286). 행 자체의 ◆ 와 상태 글은 그대로 보인다.
 export const callsYou = (s) => s.status === 'waiting' && !s.auto;

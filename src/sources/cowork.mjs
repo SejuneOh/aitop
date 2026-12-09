@@ -530,7 +530,7 @@ function row(s, { budget, now, want, timeLive }) {
     lazy: !t && !live,
     status,
     phase,
-    toolStartedAt: toolStartOf(status, phase, t),
+    toolStartedAt: toolStartOf(status, phase, t, now),
     stopReason: status === 'idle' && stoppedPhase(t) ? t.stopReason : null,
     ...cacheOf(live, status, t),
     waitingFor,

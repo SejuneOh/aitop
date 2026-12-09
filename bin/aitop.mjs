@@ -153,7 +153,7 @@ const { frameTimer } = await import('../src/frames.mjs');
 const { flushCache } = await import('../src/cache.mjs');
 const { toJson } = await import('../src/json.mjs');
 const { createSummaryWriter, summarize, writeSummary } = await import('../src/summary.mjs');
-const { createAttention, updateAttention, markSeen, nextAttention, windowTitle, createWaitWatch, takeNewlyWaiting, attentionCounts, createEventWatch, takeEvents } = await import('../src/attention.mjs');
+const { createAttention, updateAttention, markSeen, markUnseen, nextAttention, windowTitle, createWaitWatch, takeNewlyWaiting, attentionCounts, createEventWatch, takeEvents } = await import('../src/attention.mjs');
 const { applyNotifyToggle, createNotifier, createNotifyToggle, notifyExplicitOff, notifyHintDue } = await import('../src/notify.mjs');
 const { onKey, fixFocus } = await import('../src/keys.mjs');
 const { admit, createLoading, latchReady } = await import('../src/loading.mjs');
@@ -175,7 +175,7 @@ if (opt.remotes?.length) {
 const showRequests = opt.showRequests;
 // settings: 도움말(?)에 보이는 지금 설정 값.
 const settings = { budgetDay: opt.budgetDay, notify: Boolean(alerts.notify), events: alerts.events, onWaiting: Boolean(alerts.onWaiting), debug: log.on, configPath: config.path };
-const view = { showRequests, budgetDay: opt.budgetDay, hideIdleTools: opt.hideIdleTools, settings, data: null, selectedId: null, showDetail: 'auto', detailBy: { narrow: null, normal: null }, showEnded: opt.all, frame: 0, filter: '', searching: false, help: false, focus: null, filePath: null, diffScroll: 0, tab: 'now', costMode: 'api', sort: 'default', group: 'none', pins: [] };
+const view = { showRequests, budgetDay: opt.budgetDay, hideIdleTools: opt.hideIdleTools, settings, data: null, selectedId: null, showDetail: 'auto', detailBy: { narrow: null, normal: null, wide: null }, showEnded: opt.all, frame: 0, filter: '', searching: false, help: false, period: false, focus: null, filePath: null, diffScroll: 0, tab: 'now', costMode: 'api', sort: 'default', group: 'none', pins: [] };
 const once = mode === 'once';
 // ready: 시작할 때 세션 기록을 다 읽었는지 (loading.mjs). 그 전에는 비용·컨텍스트 정렬과 ▲ 를 고정한다. 한 번에 다 읽는 --once·--json 은 처음부터 준비 완료다.
 view.ready = once;
@@ -222,10 +222,10 @@ function refreshNow({ throttle = false } = {}) {
     view.tab = 'now';
   }
   updateAttention(attention, data.sessions, view.selectedId);
-  data.sessions = data.sessions.map((s) => (attention.unseen.has(s.id) ? { ...s, unseen: true, phase: { kind: 'unseen' }, plain: s } : s));
+  // 화면 상태(확인 전 표시, 도구 점검 결과)는 수집 결과에 섞지 않고 view 에 따로 둔다. 그릴 때 덧씌운다 (#394, ui.mjs render).
+  const unseen = new Set(attention.unseen);
   // 도구별 점검은 기록 폴더를 훑으므로 30초에 한 번만 한다.
   if (!tools || Date.now() - tools.at > 30_000) tools = { at: Date.now(), result: timed('tools', checkTools) };
-  data.tools = tools.result;
   if (!once && (bell || notifier)) {
     const fresh = takeNewlyWaiting(waitWatch, data.sessions);
     if (fresh.length && bell) process.stdout.write('\x07');
@@ -234,7 +234,7 @@ function refreshNow({ throttle = false } = {}) {
   if (!once && loading.ready) firstRunToast();
   // 알림이 꺼진 채로 응답 대기 세션이 처음 보이면 키 줄에 켜기 힌트를 한 번 띄운다 (기록을 다 읽은 뒤).
   // 도움말·검색 중에는 키 줄이 힌트를 그리지 않으므로 닫힐 때까지 미룬다. 첫 실행 토스트가 떠 있는 동안도 미룬다.
-  if (!once && loading.ready && notifyHintDue(notifyToggle, data.sessions, { visible: !view.help && !view.searching && !firstRunShowing() })) toast('foot.notifyHint', HINT_MS);
+  if (!once && loading.ready && notifyHintDue(notifyToggle, data.sessions, { visible: !view.help && !view.period && !view.searching && !firstRunShowing() })) toast('foot.notifyHint', HINT_MS);
   if (eventWatch) {
     const evs = takeEvents(eventWatch, data.sessions, { ready: loading.ready });
     for (const kind of eventKinds) notifier.fire(evs.filter((e) => e.kind === kind).map((e) => e.session), kind);
@@ -246,6 +246,8 @@ function refreshNow({ throttle = false } = {}) {
     view.ready = loading.ready;
   }
   view.data = data;
+  view.unseen = unseen;
+  view.tools = tools.result;
   if (view.filter) keepSelectionVisible();
   fixFocus(view);
   return true;
@@ -289,7 +291,7 @@ function toast(key, ms = TOAST_MS, vars) {
 let firstRun = null;
 function firstRunToast() {
   if (firstRun === null) firstRun = firstRunDue() ? 'due' : 'done';
-  if (firstRun !== 'due' || view.help || view.searching) return;
+  if (firstRun !== 'due' || view.help || view.period || view.searching) return;
   firstRun = 'done';
   markFirstRun();
   toast('foot.firstRun', HINT_MS);
@@ -322,7 +324,7 @@ if (once) {
   const H = process.stdout.rows || size(process.env.LINES) || 40;
   // 터미널이 아니면(파이프·파일) 높이 맞춤 빈 줄과 쓸 수 없는 키 안내를 빼고 내용만 낸다 (#292).
   const screen = () => (process.stdout.isTTY ? render(view, W, H) : pipeLines(render(view, W, H)));
-  await printAndExit(args.has('--json') ? JSON.stringify(toJson(view.data, VERSION, { showRequests, budgetDay: opt.budgetDay }), null, 2) : screen().join('\n'));
+  await printAndExit(args.has('--json') ? JSON.stringify(toJson(view.data, VERSION, { showRequests, budgetDay: opt.budgetDay, tools: view.tools }), null, 2) : screen().join('\n'));
 }
 
 const out = process.stdout;
@@ -348,12 +350,12 @@ function draw() {
   const r0 = prof.on ? performance.now() : 0;
   const frame = render(view, out.columns, out.rows).join('\r\n');
   const renderMs = prof.on ? performance.now() - r0 : 0;
-  const title = windowTitle(view.data?.sessions ?? [], BRAND.tab);
+  const title = windowTitle(shownSessions(), BRAND.tab);
   if (title !== lastTitle) {
     lastTitle = title;
     out.write(`\x1b]0;${title}\x07`);
     // WezTerm 탭 제목에서 읽을 수 있게 같은 수를 user var 로도 내보낸다.
-    if (BRAND.userVars) out.write(userVarsSeq(attentionCounts(view.data?.sessions ?? [])));
+    if (BRAND.userVars) out.write(userVarsSeq(attentionCounts(shownSessions())));
   }
   if (frame === last) {
     if (prof.on) noteDraw(renderMs, 0, 0);
@@ -447,8 +449,13 @@ out.on('resize', () => {
   draw();
 });
 
+// 확인 전 표시를 덧씌운 세션 목록 (화면에 보이는 그대로). 창 제목과 이동 순서가 쓴다.
+function shownSessions() {
+  return markUnseen(view.data?.sessions ?? [], view.unseen);
+}
+
 // 화면에 그린 순서 그대로 (정렬·묶기 반영). ↑↓ 와 n 이 이 순서를 따른다.
-const visible = () => arrange(filterSessions(view.data?.sessions ?? [], view.filter), view).sessions;
+const visible = () => arrange(filterSessions(shownSessions(), view.filter), view).sessions;
 
 function move(delta) {
   const list = visible();
@@ -462,7 +469,8 @@ function goTo(next) {
   select(next.id);
   // 아직 본문을 읽지 않은 종료 세션을 고르면 다음 갱신을 기다리지 않고 바로 읽는다. 그 밖에는 전체 갱신 없이 화면만 바꾼다.
   if (next.lazy) return refresh();
-  if (next.unseen) view.data.sessions = view.data.sessions.map((s) => (s.id === next.id ? s.plain : s));
+  // 확인 전 표시는 다음 갱신을 기다리지 않고 바로 뗀다. 집합은 새로 만들어 넣는다 (markUnseen 의 기억).
+  if (next.unseen) view.unseen = new Set([...view.unseen].filter((id) => id !== next.id));
 }
 
 function keepSelectionVisible() {

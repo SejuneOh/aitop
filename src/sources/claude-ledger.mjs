@@ -98,9 +98,10 @@ let listed = { at: 0, files: [], days: 0 };
 
 // 최근 days 일(평소 7일) 안에 바뀐 메인 기록과 서브에이전트 기록. 설정 폴더가 여럿이면 모두 본다.
 // 같은 기록(projects/ 아래 같은 상대 경로)이 두 폴더에 있으면 더 최근에 바뀐 하나만 센다.
-function recentFiles(days = DAYS) {
+// now: days 일 범위를 재는 기준 시각 (장부를 부른 쪽의 now). 목록 재사용(LIST_TTL_MS)은 벽시계로 본다 (#394).
+function recentFiles(days = DAYS, now = Date.now()) {
   if (listed.days === days && Date.now() - listed.at < LIST_TTL_MS) return listed.files;
-  const cutoff = Date.now() - days * 86400_000;
+  const cutoff = now - days * 86400_000;
   const found = [];
   for (const root of claudeProjectRoots()) {
     const add = (p, key) => {
@@ -137,7 +138,7 @@ function recentFiles(days = DAYS) {
   // Claude Desktop Cowork 기록도 Claude 몫으로 함께 센다 (#304). key 가 같은 모양이라 ~/.claude/projects 에도 같은 기록이 있으면 한 번만.
   // audit.jsonl 의 total_cost_usd 는 쓰지 않는다 (기록의 사용량으로만 센다).
   try {
-    found.push(...coworkLedgerFiles(days));
+    found.push(...coworkLedgerFiles(days, now));
   } catch (e) {
     debugIo('ledger', 'cowork files failed', e);
   }
@@ -150,7 +151,7 @@ const trackers = new Map();
 
 // 최근 days 일 안에 바뀐 기록(Claude + agy + Codex)을 읽는다. books 는 기록마다 { tool, days }.
 function gather({ budget, now, days = DAYS }) {
-  const files = recentFiles(days);
+  const files = recentFiles(days, now);
   const keep = new Set(files);
   for (const p of trackers.keys()) if (!keep.has(p)) trackers.delete(p);
   let pending = 0;
@@ -167,7 +168,7 @@ function gather({ budget, now, days = DAYS }) {
   }
   const others = [
     ['agy', collectAgyLedger({ budget, now, days })],
-    ['codex', collectCodexLedger({ budget, days })],
+    ['codex', collectCodexLedger({ budget, now, days })],
   ];
   // path: 리포트 --by project 가 기록 파일에서 프로젝트를 찾을 때 쓴다 (projects.mjs).
   const books = [...trackers.entries()].map(([path, t]) => ({ tool: 'claude', path, days: t.days }));
@@ -280,7 +281,25 @@ export function collectLedger({ budget, now = Date.now(), fold = true } = {}) {
     // 살아 있는 세션은 계속 조금씩 늘어나므로, 많이 밀렸을 때만 '집계 중' 으로 본다.
     // 앱 폴더 기록을 아직 목록에 다 넣지 못했거나 확인하지 못했으면(waiting) 크기와 상관없이 '집계 중' 으로 본다 (#356).
     loading: (pending > LOADING_MIN_BYTES && size) || waiting ? Math.min(size ? 1 - pending / size : 1, count ? 1 - waiting / count : 1) : null,
+    // 기간 보기(r, #392)용 기록별 장부 [{ tool, days }]. 리포트의 buildReport 에 그대로 넣어 --report --days 7 과 같은 숫자를 낸다.
+    // 새로 읽지 않고 이번에 모은 books 에서 최근 7일 날짜만 남긴다 (buildReport 는 그 밖의 날을 보지 않는다). 그 7일에 값이 없는 기록은 뺀다.
+    // 하루 값은 장부 내부 객체를 그대로 가리키므로 다음 수집이 바꿀 수 있다 (collect 결과의 다른 배열과 같다).
+    books: weekBooks(g.books, now),
+    // 장부를 센 기준 시각. 기간 보기가 같은 날짜 창(오늘·7일)을 잡게 한다 (수집 중 자정을 넘겨도 헤더와 하루 어긋나지 않게).
+    now,
   };
+}
+
+// books 에서 도구 이름과 최근 7일 날짜 값만 남긴 평범한 객체 배열 (structuredClone 가능, #394).
+function weekBooks(books, now) {
+  const dates = lastDays(DAYS, now);
+  const out = [];
+  for (const b of books) {
+    const days = {};
+    for (const k of dates) if (b.days?.[k]) days[k] = b.days[k];
+    if (Object.keys(days).length) out.push({ tool: b.tool, days });
+  }
+  return out;
 }
 
 export const _test = { lastDays, resetFold: () => (folded = { hi: null, retry: 0 }) };

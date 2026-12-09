@@ -104,9 +104,10 @@ let listed = { at: 0, files: [], days: 0 };
 
 // 며칠 전에 시작했거나 다시 이어 쓴 세션도 시작한 날짜 폴더에 쓰므로, 모든 날짜 폴더에서 days 일 안에 바뀐 기록을 고른다.
 // 오래전에 시작해 최근까지 이어 쓴 세션도 빠지지 않아야 월별 보관함에 빠짐없이 접힌다 (목록은 30초 동안 다시 쓴다).
-function recentFiles(days = DAYS) {
+// now: days 일 범위를 재는 기준 시각. 목록 재사용(LIST_TTL_MS)은 벽시계로 본다 (#394).
+function recentFiles(days = DAYS, now = Date.now()) {
   if (listed.days === days && Date.now() - listed.at < LIST_TTL_MS) return listed.files;
-  const cutoff = Date.now() - days * 86400_000;
+  const cutoff = now - days * 86400_000;
   const found = [];
   for (const dir of allDayDirs()) {
     let names = [];
@@ -134,9 +135,9 @@ const books = new Map();
 
 // 기록마다 날짜별 합계(days)와 5분 칸(slots), 아직 읽지 않은 크기(pending)·전체 크기(size).
 // days: 최근 며칠 안에 바뀐 기록을 볼지 (평소 7일, 리포트는 더 길게).
-export function collectCodexLedger({ budget, days = DAYS } = {}) {
+export function collectCodexLedger({ budget, days = DAYS, now = Date.now() } = {}) {
   const out = { days: [], slots: [], paths: [], cwds: [], pending: 0, size: 0 };
-  const files = recentFiles(days);
+  const files = recentFiles(days, now);
   const keep = new Set(files);
   for (const p of books.keys()) if (!keep.has(p)) books.delete(p);
   for (const p of files) {

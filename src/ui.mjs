@@ -9,9 +9,10 @@ import { detail, diffScreen, previewLines } from './ui/detail.mjs';
 import { currentTab, filesForTab } from './turns.mjs';
 import { artifactScreen } from './ui/artifact-view.mjs';
 import { footer, help } from './ui/chrome.mjs';
-import { DETAIL_ROWS, detailOpen, layoutOf, tableWindow } from './ui/layout.mjs';
+import { periodScreen } from './ui/period.mjs';
+import { DETAIL_ROWS, detailOpen, layoutOf, tableWindow, wideSplit } from './ui/layout.mjs';
 import { arrange } from './order.mjs';
-import { callsYou, isStopped } from './attention.mjs';
+import { callsYou, isStopped, markUnseen } from './attention.mjs';
 import { t } from './i18n.mjs';
 
 export { PALETTE, style } from './ui/theme.mjs';
@@ -22,8 +23,8 @@ export { detailOpen, layoutOf } from './ui/layout.mjs';
 // 프레임마다 바뀌는 표시(세션 스피너, 일하는 팀원 스피너)가 화면에 있는지.
 // 표에서 가려진 세션까지 셈에 넣으므로, 실제보다 조금 더 자주 그릴 수는 있어도 덜 그리지는 않는다.
 export function animating(view) {
-  if (!view.data || view.help) return false;
-  return filterSessions(view.data.sessions, view.filter).some((s) => glyphMoves(s) || (s.members ?? []).some((m) => m.status !== 'done'));
+  if (!view.data || view.help || view.period) return false;
+  return filterSessions(markUnseen(view.data.sessions, view.unseen), view.filter).some((s) => glyphMoves(s) || (s.members ?? []).some((m) => m.status !== 'done'));
 }
 
 // 터미널이 아닌 곳(파이프·파일)으로 내는 --once 용 (#292). render 결과에서 맨 아래 키 안내 줄과,
@@ -67,8 +68,35 @@ function bodyFor(view, W, H) {
   return f ? diffScreen(s, files, f, W, H, view) : null;
 }
 
-export function render(view, W, H) {
-  setNow(settling(view) && view.data.at ? view.data.at : Date.now());
+// 화면용 데이터: 수집 결과(view.data)에 화면 상태를 덧씌운다 (#394). 확인 전 표시(view.unseen)와 도구 점검 결과(view.tools).
+// 덧씌울 것이 없으면 수집 결과 그대로다. 수집 결과에 이미 들어 있는 값(시험 픽스처의 unseen·tools)도 그대로 그린다.
+let screen = { data: null, sessions: null, tools: null, out: null };
+function screenData(view) {
+  const data = view.data;
+  const sessions = markUnseen(data.sessions, view.unseen);
+  const tools = view.tools ?? data.tools;
+  if (sessions === data.sessions && tools === data.tools) return data;
+  if (screen.data === data && screen.sessions === sessions && screen.tools === tools) return screen.out;
+  screen = { data, sessions, tools, out: { ...data, sessions, tools } };
+  return screen.out;
+}
+
+// now: 그리는 시각(ms). 경과 시간·남은 시간을 이 시각에 맞춰 센다. 주지 않으면 지금 (#394).
+// 그리는 동안만 view.data 를 화면용 데이터로 바꿔 끼운다. 그리기가 view 의 다른 칸(tablePage·helpScroll 등)을 적으므로
+// view 를 복사하지 않고 그 자리에서 바꿨다가 돌려놓는다. 수집 결과는 바뀌지 않는다.
+export function render(view, W, H, now = Date.now()) {
+  const data = view.data;
+  if (!data) return drawScreen(view, W, H, now);
+  view.data = screenData(view);
+  try {
+    return drawScreen(view, W, H, now);
+  } finally {
+    view.data = data;
+  }
+}
+
+function drawScreen(view, W, H, now) {
+  setNow(settling(view) && view.data.at ? view.data.at : now);
   const lines = [];
   if (!view.data) {
     // 첫 수집은 동기로 돌아 이 화면이 다시 그려지지 않으므로 움직이지 않는 로고를 둔다.
@@ -81,12 +109,17 @@ export function render(view, W, H) {
   const remotes = view.data.remotes ?? [];
   const { sessions, groups, hosts } = arrange(filterSessions(view.data.sessions, view.filter), { ...view, remotes });
   const boxed = H >= TABLE_BOX_H && W >= 60;
-  const TW = boxed ? W - 4 : W;
-  const c = columns(TW);
   if (view.help) {
     lines.push(header(view, W), ...help(W, Math.max(3, H - 2), view, detailOpen(view, W, H)));
     lines.length = H - 1;
     lines.push(footer({ ...view, showDetail: detailOpen(view, W, H) }, W, sessions.length));
+    return lines;
+  }
+  // 기간 보기(#392)도 도움말과 같은 모달 상자다. 도움말이 위에 열리면 도움말이 먼저 그려진다.
+  if (view.period) {
+    lines.push(header(view, W), ...periodScreen(view, W, Math.max(3, H - 2)));
+    lines.length = H - 1;
+    lines.push(footer(view, W, sessions.length));
     return lines;
   }
   // 본문(diff·아티팩트 원본, #374)은 머리 줄과 키 줄 사이 전체를 쓴다. 보던 것을 못 찾으면 표를 그리고 다음 fixFocus 가 깊이를 맞춘다.
@@ -97,6 +130,14 @@ export function render(view, W, H) {
     lines.push(footer(view, W, sessions.length));
     return lines;
   }
+  const sel = sessions.find((s) => s.id === view.selectedId) ?? sessions[0];
+  const open = detailOpen(view, W, H);
+  const wantDetail = open && Boolean(sel);
+  // 넓음 배치(#391)에서 상세가 열렸으면 표는 왼쪽 상자(LW), 상세는 오른쪽 상자로 나란히 둔다. 넓음은 늘 상자다.
+  const split = wantDetail && layoutOf(W, H) === 'wide' ? wideSplit(W) : null;
+  const LW = split ? split.left : W;
+  const TW = boxed ? LW - 4 : LW;
+  const c = columns(TW);
   lines.push(header(view, W), toolStrip(view, W));
   if (!boxed) lines.push(line([], W));
   const table = [tableHeader(c, TW)];
@@ -123,16 +164,14 @@ export function render(view, W, H) {
     rows.push({ remote: remotes.find((r) => r.name === name) ?? { name, ok: true, at: null }, n: part.sessions.length });
     pushPart(part);
   }
-  const sel = sessions.find((s) => s.id === view.selectedId) ?? sessions[0];
-  const open = detailOpen(view, W, H);
-  const wantDetail = open && Boolean(sel);
   // 좁은 배치(#373)에서 상세를 접었으면 키 줄 바로 위에 미리보기 두 줄을 둔다. 최소 배치는 표만.
   const preview = !wantDetail && sel && layoutOf(W, H) === 'narrow' ? 2 : 0;
   // 표 줄을 먼저 확보하고 상세는 남는 자리(최소 DETAIL_ROWS)를 쓴다. 상세 앞에는 빈 줄 하나.
   let minDetail = wantDetail ? DETAIL_ROWS : 0;
   const used = lines.length + table.length + (boxed ? 2 : 0);
   // 표 아래: 빈 줄 + 상세, 또는 미리보기, 또는 (예전과 같은) 여백 한 줄. 마지막 1 은 키 줄.
-  const below = wantDetail ? minDetail + 1 : preview || 1;
+  // 넓음에서 나눴으면 표 아래에는 오류 줄 자리만 둔다 (두 상자 아래 테두리를 오류 줄이 덮지 않게).
+  const below = split ? (errors?.length ? 1 : 0) : wantDetail ? minDetail + 1 : preview || 1;
   let room = Math.max(1, Math.min(Math.max(1, rows.length), H - used - below - 1));
   // 표가 다 들어가지 않으면 마지막 줄에 몇 개가 가려졌는지 알린다.
   // 고른 세션 한 줄밖에 안 남으면 상세 패널에서 한 줄을 가져와 그 알림 줄을 둔다.
@@ -163,14 +202,24 @@ export function render(view, W, H) {
     const attn = [waitingHidden && t('ui.moreWaiting', { n: waitingHidden }), stoppedHidden && t('ui.moreStopped', { n: stoppedHidden })].filter(Boolean);
     table.push(line([{ t: `   ${t('ui.more', { n: hidden.length })}`, fg: PALETTE.muted }, ...(attn.length ? [{ t: ` (${attn.join(' · ')})`, fg: PALETTE.wait, bold: true }] : []), { t: t('ui.moveHint'), fg: PALETTE.subtle }], TW));
   }
-  lines.push(...(boxed ? tableBox(table, W, sessions.length) : table));
-  if (wantDetail) {
-    lines.push(line([], W));
-    lines.push(...detail(sel, W, Math.max(minDetail, H - lines.length - 1), view.frame, view));
-  } else if (preview) {
-    // 세션 수가 바뀌어도 자리가 흔들리지 않게 빈 줄로 채운 뒤 키 줄 바로 위에 둔다.
-    while (lines.length < H - 1 - preview) lines.push(line([], W));
-    lines.push(...previewLines(sel, W, view.frame, view).map((l) => line(l, W)));
+  if (split) {
+    // 두 상자는 머리 두 줄과 키 줄(오류가 있으면 오류 줄까지) 사이를 채운다. 표 상자는 상세 상자 아래 끝까지 빈 줄로 늘린다.
+    const boxH = H - lines.length - 1 - (errors?.length ? 1 : 0);
+    while (table.length < boxH - 2) table.push(line([], TW));
+    const left = tableBox(table, LW, sessions.length);
+    const right = detail(sel, split.right, boxH, view.frame, view, { wide: true });
+    for (let i = 0; i < boxH; i++) lines.push(left[i] + ' ' + (right[i] ?? line([], split.right)));
+    if (errors?.length) lines.push(line([], W));
+  } else {
+    lines.push(...(boxed ? tableBox(table, W, sessions.length) : table));
+    if (wantDetail) {
+      lines.push(line([], W));
+      lines.push(...detail(sel, W, Math.max(minDetail, H - lines.length - 1), view.frame, view));
+    } else if (preview) {
+      // 세션 수가 바뀌어도 자리가 흔들리지 않게 빈 줄로 채운 뒤 키 줄 바로 위에 둔다.
+      while (lines.length < H - 1 - preview) lines.push(line([], W));
+      lines.push(...previewLines(sel, W, view.frame, view).map((l) => line(l, W)));
+    }
   }
   if (errors?.length) lines[lines.length - 1] = line([{ t: ' ! ' + errors.join(' / '), fg: PALETTE.warn }], W);
   while (lines.length < H - 1) lines.push(line([], W));

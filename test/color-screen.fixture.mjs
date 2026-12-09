@@ -115,6 +115,8 @@ const SCREENS = {
   help: [view({ help: true }), 140, 40],
   empty: [view({ data: data({ sessions: [] }), showEnded: false }), 120, 20],
   searching: [view({ searching: true, filter: 'to' }), 140, 12],
+  // 넓음 배치(#391): 표 상자와 상세 상자가 나란히. 새 색 토큰 없이 같은 테두리·포커스 색을 쓴다.
+  wide: [view({ showDetail: true }), 230, 40],
 };
 const TOASTS = ['foot.copied', 'foot.notifyOn', 'foot.copyNone', 'foot.tooSmall', 'foot.notifyNone', 'foot.notifyHint', 'foot.notifyOff', 'foot.firstRun', 'foot.themeSet', 'foot.themeNoColor'];
 
