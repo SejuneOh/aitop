@@ -89,10 +89,11 @@ test('폭이 모자라면 지출 속도를 가장 먼저 빼고, 40~160 칸 어�
       assert.ok(width(line) <= W, `W=${W} ${mode}: ${line}`);
       // 속도가 빠진 폭에서는 속도가 없는 헤더와 똑같다 (다른 요소를 먼저 빼지 않는다).
       if (!line.includes('/h)')) assert.equal(line, head(plain, W, mode), `W=${W} ${mode}`);
-      else assert.match(line, /API 환산|캐시 제외/);
+      // 속도가 보이면 API 표시가 있거나, 그 자리에서 토큰 수를 뺀 모양이다 (#390 D1: 토큰 수보다 지출 속도).
+      else if (!/API 환산|캐시 제외/.test(line)) assert.doesNotMatch(line, /\d(\.\d)?[MB] /, `W=${W} ${mode}: ${line}`);
     }
   }
-  assert.doesNotMatch(head(u, 80), /\/h\)/);
+  assert.match(head(u, 80), /오늘 \$194 \(\$31\/h\) · 7일 \$808 · /, '80칸은 토큰 수 대신 지출 속도 (#390 D1)');
 });
 
 test('아는 1시간 비용이 0 인데 모르는 모델이 섞였어도 시간당 지출을 숨긴다', () => {

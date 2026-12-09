@@ -102,7 +102,7 @@ export function header(view, W) {
       ...counts,
     ];
   };
-  // 오른쪽: 오늘 $52 ($8.40/h) 132M · 7일 $644 ▂▃▅█▁▄▆ 1.2B · 12:42:05. 폭이 모자라면 지출 속도, 7일 막대, 토큰 수, API 표시, 7일, 오늘 순으로 뺀다 (캐시 제외 기준이면 그 표시는 끝까지 남긴다).
+  // 오른쪽: 오늘 $52 ($8.40/h ▂▂▃▅▃█) 132M · 7일 $644 ▂▃▅█▁▄▆ 1.2B · 12:42:05. 폭이 모자라면 7일 막대, 토큰 수, API 표시, 스파크라인, 지출 속도, 7일, 오늘 순으로 뺀다 (아래 shapes 참고. 캐시 제외 기준이면 그 표시는 끝까지 남긴다).
   // 하루 예산이 있으면 오늘 $12.30/$50 ($5.00/h) 58.0M · 예상 $45 처럼 붙고, 예상 경고는 시각 다음으로 오래 남는다.
   const u = view.data.usage;
   const dot = { t: ' · ', fg: PALETTE.faint, bg: B };
@@ -131,10 +131,15 @@ export function header(view, W) {
     ...rate,
     ...(tok ? [{ t: ` ${fmtTokens(p.tokens)}`, fg: PALETTE.subtle, bg: B }] : []),
   ];
-  // 지출 속도: 최근 1시간 비용(5분 칸 근사)을 시간당으로. 0 이거나 아직 집계 중이면 숨기고, 폭이 모자라면 가장 먼저 뺀다.
+  // 지출 속도: 최근 1시간 비용(5분 칸 근사)을 시간당으로. 0 이거나 아직 집계 중이면 숨긴다.
+  // 폭이 모자라면 7일 막대 → 토큰 수 → API 표시 → 스파크라인 → 지출 속도 순으로 뺀다 (폭을 넓혀도 속도가 사라지지 않게, 아래 shapes).
   const hour = u?.lastHour && u.loading == null ? (net ? u.lastHour.costNoCache : u.lastHour.cost) : null;
   const rateText = hour >= 0.005 ? usd(hour) : null;
   const rate = rateText ? [{ t: ` (${rateText}/h)`, fg: PALETTE.muted, bg: B }] : null;
+  // 지출 속도 스파크라인: 최근 1시간 10분 칸 6개를 괄호 안 숫자 뒤에 ($3.00/h ▂▂▂▃▅█). 6칸 합이 숫자와 같다 (#390).
+  // 숫자가 보일 때만 붙고, 폭이 모자라면 숫자보다 먼저 뺀다. 그리는 법은 7일 막대와 같다 (가격 모름 칸은 흐린 ▂).
+  const bins = u?.lastHourBins?.length ? u.lastHourBins : null;
+  const spark = rate && bins ? [{ t: ` (${rateText}/h `, fg: PALETTE.muted, bg: B }, ...weekBar(bins, view.costMode).map((x) => ({ ...x, bg: B })), { t: ')', fg: PALETTE.muted, bg: B }] : null;
   // bar: 7일 금액 뒤의 날짜별 막대. 집계 중이거나 날짜별 값이 없으면 넣지 않는다.
   const bar = u?.loading == null && u?.days7?.length ? [{ t: ' ', bg: B }, ...weekBar(u.days7, view.costMode).map((x) => ({ ...x, bg: B }))] : null;
   const week = (tok, withBar = false) => period(t('hdr.week'), u.week, tok, [], withBar && bar ? bar : []);
@@ -147,16 +152,28 @@ export function header(view, W) {
   // 오른쪽 한 줄의 구성. 위에서부터 차례로 시도한다.
   // api: 'long' | 'short' | null, tok: 토큰 수, week: 7일 칸, bar: 7일 막대, budget: 'full'(/$50 와 예상) | 'proj'(예상만) | 'only'(오늘 금액 없이 예상만).
   // clock: false 면 시각을 뺀다 (캐시 제외 기준에서 오늘 비용을 지킬 때만 쓴다).
-  const right = ({ api: a = null, rate: withRate = false, tok = false, week: withWeek = false, bar: withBar = false, budget = 'full', clock = true }) => {
+  // spark: 지출 속도 괄호 안에 스파크라인을 넣는다 (rate 와 같이 쓴다).
+  const right = ({ api: a = null, rate: withRate = false, spark: withSpark = false, tok = false, week: withWeek = false, bar: withBar = false, budget = 'full', clock = true }) => {
     const label = a === 'long' ? [api] : a === 'short' ? [apiShort] : [];
-    const today = budget === 'only' ? [projApi] : [...period(t('hdr.today'), u.today, tok, withRate ? rate : [], budget === 'full' && !net ? ofBudget : []), ...budgetPart(budget)];
+    const today = budget === 'only' ? [projApi] : [...period(t('hdr.today'), u.today, tok, withRate ? (withSpark ? spark : rate) : [], budget === 'full' && !net ? ofBudget : []), ...budgetPart(budget)];
     return [...label, ...today, ...(withWeek ? [dot, ...week(tok, withBar)] : []), ...(clock ? [dot, clockSeg] : [])];
   };
-  // 7일 막대는 지출 속도 다음으로 먼저 뺀다 (토큰 수보다 먼저).
+  // 토큰 수보다 지출 속도를 남긴다 (#390 D1). 폭을 넓혔을 때 한 번 보인 속도·스파크라인이 사라지지 않게,
+  // 스파크라인이 있는 모양을 모두 먼저, 그다음 속도만 있는 모양, 마지막에 속도 없는 모양을 대 본다.
+  // 같은 무리 안에서는 7일 막대 → 토큰 수 → API 표시(긴 이름 → 짧은 이름) 순으로 뺀다. 그래서 줄일 때 빠지는 순서는
+  // 7일 막대 → 토큰 수 → API 표시 → 스파크라인 → 지출 속도다. 스파크라인을 막대보다 먼저 빼면 폭을 한 칸 넓혔을 때
+  // 막대 있는 모양이 들어가며 스파크라인이 사라지므로(폭 단조가 깨짐) 이 순서로 둔다.
+  const withRate = (extra) => [
+    ...(bar ? [{ api: 'long', tok: true, week: true, bar: true, ...extra }] : []),
+    { api: 'long', tok: true, week: true, ...extra },
+    { api: 'long', week: true, ...extra },
+    { api: 'short', week: true, ...extra },
+    { week: true, ...extra },
+  ];
   const shapes = [
-    ...(rate && bar ? [{ api: 'long', rate: true, tok: true, week: true, bar: true }] : []),
+    ...(spark ? withRate({ rate: true, spark: true }) : []),
+    ...(rate ? withRate({ rate: true }) : []),
     ...(bar ? [{ api: 'long', tok: true, week: true, bar: true }] : []),
-    ...(rate && !bar ? [{ api: 'long', rate: true, tok: true, week: true }] : []),
     { api: 'long', tok: true, week: true },
     { tok: true, week: true },
     { api: 'long', week: true },
