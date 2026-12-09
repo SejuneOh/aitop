@@ -125,6 +125,26 @@ export function addSlot(slots, at, cost, costNoCache, unknown) {
 // 최근 1시간 합계. 시작 시각이 now 로부터 60분 안인 칸만 센다 (5분 단위 근사라 55~60분 구간).
 export const lastHourOf = (books, now = Date.now()) => slotsSince(books, now - 3600_000);
 
+// 헤더 지출 스파크라인용: 최근 1시간을 10분 칸 6개로 (오래된 칸 → 지금 칸). lastHourOf 와 같은 5분 칸을 세므로
+// 6칸 합이 늘 lastHourOf 와 같다. 지금 시각이 든 5분 칸과 그 앞 칸이 마지막 10분 칸이고, 거꾸로 둘씩 묶는다.
+// now 가 5분 경계에 딱 걸리면 lastHourOf 가 13칸을 세므로 가장 오래된 한 칸은 첫 칸에, 시계가 앞선 미래 칸은 마지막 칸에 넣는다.
+export const RATE_BINS = 6;
+export function lastHourBinsOf(books, now = Date.now()) {
+  const out = Array.from({ length: RATE_BINS }, () => ({ cost: 0, costNoCache: 0, unknown: false }));
+  const from = now - 3600_000;
+  const cur = Math.floor(now / SLOT_MS) * SLOT_MS;
+  for (const slots of books)
+    for (const [k, s] of Object.entries(slots ?? {})) {
+      if (Number(k) < from) continue;
+      const back = Math.floor((cur - Number(k)) / (2 * SLOT_MS));
+      const b = out[Math.min(RATE_BINS - 1, Math.max(0, RATE_BINS - 1 - back))];
+      b.cost += s.cost;
+      b.costNoCache += s.costNoCache;
+      b.unknown ||= s.unknown;
+    }
+  return out;
+}
+
 // 시작 시각이 from 이후인 칸의 합계.
 function slotsSince(books, from) {
   const out = { cost: 0, costNoCache: 0, unknown: false };
