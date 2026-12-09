@@ -259,11 +259,12 @@ const inApp = (p) => apps.has(dirname(p));
 // - 7일 밖이라 장부에 없는 기록은 지난번 목록에서 본 수정 시각을 쓰고, 갱신 시간 한도 안에서 가장 오래 보지 않은 것부터
 //   돌아가며 다시 stat 한다 (적어도 MIN_APP_CHECKS 개). 다시 쓰이기 시작하면 대개 -wal 이 생겨 바로 잡힌다.
 // 한도가 없으면(--once·--json·리포트처럼 days 가 긴 때) 예전처럼 모두 stat 해 정확히 판정한다. CLI 폴더는 늘 모두 stat 한다.
-function recentFiles(days = DAYS, roots = agyRoots(), budget) {
+// now: days 일 범위를 재는 기준 시각. 목록 재사용(LIST_TTL_MS)과 stat 시간 한도는 벽시계로 본다 (#394).
+function recentFiles(days = DAYS, roots = agyRoots(), budget, now = Date.now()) {
   if (listed.days === days && Date.now() - listed.at < LIST_TTL_MS) return listed.files;
   apps = new Set(roots.filter((r) => r.source === 'app').map((r) => join(r.dir, 'conversations')));
   loadAppList();
-  const cutoff = Date.now() - days * 86400_000;
+  const cutoff = now - days * 86400_000;
   const exact = (budget?.deadline ?? Infinity) === Infinity;
   // 목록 차례대로 [경로, 수정 시각]. 수정 시각이 null 이면 아래에서 지난 값 또는 다시 stat 한 값으로 정한다.
   const order = [];
@@ -547,10 +548,11 @@ let tries = 0;
 // 대화마다 날짜별 합계(days)와 5분 칸(slots), 처음 읽기가 덜 끝난 기록의 크기(pending)·전체 크기(size),
 // 기록마다 마지막 갱신이 실패했으면 빠졌을 수 있는 첫날(stale, 아니면 null).
 // node:sqlite 를 못 쓰는 Node 에서는 비어 있다 (agy 는 프로세스만 보인다).
-export function collectAgyLedger({ budget, days = DAYS } = {}) {
+// now: days 일 범위의 기준 시각 (장부를 부른 쪽의 now). 아래 walSeenAt 같은 내부 기록 시각은 벽시계다.
+export function collectAgyLedger({ budget, days = DAYS, now: at = Date.now() } = {}) {
   const out = { days: [], slots: [], paths: [], stale: [], pending: 0, size: 0 };
   if (!loadSqlite() || !agyRoots().some((r) => existsSync(join(r.dir, 'conversations')))) return out;
-  const files = recentFiles(days, agyRoots(), budget);
+  const files = recentFiles(days, agyRoots(), budget, at);
   const keep = new Set(files);
   for (const p of books.keys()) if (!keep.has(p)) books.delete(p);
   for (const p of files) if (!books.has(p)) books.set(p, new AgyBook(p));

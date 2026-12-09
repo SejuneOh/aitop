@@ -11,6 +11,7 @@ import { resumeCmd } from '../resume.mjs';
 import { artifactLink, audienceKind } from '../sources/artifacts.mjs';
 import { sectionOf } from './layout.mjs';
 import { bodyScreen } from './body-view.mjs';
+import { MAIN_AGENT } from '../sources/files.mjs';
 
 // 탭 이름: 이번 지시·전체 탭은 turns.mjs 가 ko 이름을 붙이므로 지금 언어로 바꾼다. 지시 탭(T5)은 그대로.
 const tabLabel = (tab, short = false) => (tab.key === 'now' ? tr('detail.tabNow', null, { short }) : tab.key === 'all' ? tr('detail.tabAll') : tab.label);
@@ -70,8 +71,8 @@ export function diffBody(f, w) {
   const out = [];
   for (const h of f.hunks) {
     const head = h.unnumbered ? `@@ ${h.context ?? ''}`.trimEnd() : `@@ -${h.oldStart},${h.oldLines} +${h.newStart},${h.newLines} @@`;
-    // 소스가 붙인 '메인' 은 지금 언어로 바꾸고, 팀원 이름은 그대로 둔다.
-    const who = h.agent == null || h.agent === STRINGS.ko['detail.main'] ? tr('detail.main') : h.agent;
+    // 소스가 붙인 메인 키(MAIN_AGENT, 예전 데이터의 '메인' 도)는 지금 언어로 바꾸고, 팀원 이름은 그대로 둔다.
+    const who = h.agent == null || h.agent === MAIN_AGENT || h.agent === STRINGS.ko['detail.main'] ? tr('detail.main') : h.agent;
     out.push([{ t: `${clock(h.at)} · ${who} · ${head}`, fg: PALETTE.code, dim: true }]);
     let n = h.newStart;
     for (const l of h.lines) {
