@@ -113,6 +113,8 @@ const SCREENS = {
 const TOASTS = ['foot.copied', 'foot.notifyOn', 'foot.copyNone', 'foot.tooSmall', 'foot.notifyNone', 'foot.notifyHint', 'foot.notifyOff', 'foot.firstRun'];
 
 const out = {};
-for (const [name, [v, W, H]] of Object.entries(SCREENS)) out[name] = render(v, W, H).map(runs);
+// Windows 는 경로를 \ 로 이어 붙이고 보인다 (english-screen.test.mjs 의 px 와 같은 방식). 스냅숏은 / 로 적었으므로 / 로 바꾼다.
+const px = (l) => (process.platform === 'win32' ? l.replace(/\\/g, '/') : l);
+for (const [name, [v, W, H]] of Object.entries(SCREENS)) out[name] = render(v, W, H).map(runs).map(px);
 out.toast = Object.fromEntries(TOASTS.map((k) => [k, runs(render(toast(k), 140, 12).at(-1))]));
 console.log(JSON.stringify(out));
