@@ -11,7 +11,7 @@ import { artifactScreen } from './ui/artifact-view.mjs';
 import { footer, help } from './ui/chrome.mjs';
 import { DETAIL_ROWS, detailOpen, layoutOf, tableWindow } from './ui/layout.mjs';
 import { arrange } from './order.mjs';
-import { callsYou, isStopped } from './attention.mjs';
+import { callsYou, isStopped, markUnseen } from './attention.mjs';
 import { t } from './i18n.mjs';
 
 export { PALETTE, style } from './ui/theme.mjs';
@@ -23,7 +23,7 @@ export { detailOpen, layoutOf } from './ui/layout.mjs';
 // 표에서 가려진 세션까지 셈에 넣으므로, 실제보다 조금 더 자주 그릴 수는 있어도 덜 그리지는 않는다.
 export function animating(view) {
   if (!view.data || view.help) return false;
-  return filterSessions(view.data.sessions, view.filter).some((s) => glyphMoves(s) || (s.members ?? []).some((m) => m.status !== 'done'));
+  return filterSessions(markUnseen(view.data.sessions, view.unseen), view.filter).some((s) => glyphMoves(s) || (s.members ?? []).some((m) => m.status !== 'done'));
 }
 
 // 터미널이 아닌 곳(파이프·파일)으로 내는 --once 용 (#292). render 결과에서 맨 아래 키 안내 줄과,
@@ -67,8 +67,35 @@ function bodyFor(view, W, H) {
   return f ? diffScreen(s, files, f, W, H, view) : null;
 }
 
-export function render(view, W, H) {
-  setNow(settling(view) && view.data.at ? view.data.at : Date.now());
+// 화면용 데이터: 수집 결과(view.data)에 화면 상태를 덧씌운다 (#394). 확인 전 표시(view.unseen)와 도구 점검 결과(view.tools).
+// 덧씌울 것이 없으면 수집 결과 그대로다. 수집 결과에 이미 들어 있는 값(시험 픽스처의 unseen·tools)도 그대로 그린다.
+let screen = { data: null, sessions: null, tools: null, out: null };
+function screenData(view) {
+  const data = view.data;
+  const sessions = markUnseen(data.sessions, view.unseen);
+  const tools = view.tools ?? data.tools;
+  if (sessions === data.sessions && tools === data.tools) return data;
+  if (screen.data === data && screen.sessions === sessions && screen.tools === tools) return screen.out;
+  screen = { data, sessions, tools, out: { ...data, sessions, tools } };
+  return screen.out;
+}
+
+// now: 그리는 시각(ms). 경과 시간·남은 시간을 이 시각에 맞춰 센다. 주지 않으면 지금 (#394).
+// 그리는 동안만 view.data 를 화면용 데이터로 바꿔 끼운다. 그리기가 view 의 다른 칸(tablePage·helpScroll 등)을 적으므로
+// view 를 복사하지 않고 그 자리에서 바꿨다가 돌려놓는다. 수집 결과는 바뀌지 않는다.
+export function render(view, W, H, now = Date.now()) {
+  const data = view.data;
+  if (!data) return drawScreen(view, W, H, now);
+  view.data = screenData(view);
+  try {
+    return drawScreen(view, W, H, now);
+  } finally {
+    view.data = data;
+  }
+}
+
+function drawScreen(view, W, H, now) {
+  setNow(settling(view) && view.data.at ? view.data.at : now);
   const lines = [];
   if (!view.data) {
     // 첫 수집은 동기로 돌아 이 화면이 다시 그려지지 않으므로 움직이지 않는 로고를 둔다.

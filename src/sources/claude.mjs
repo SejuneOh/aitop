@@ -9,7 +9,7 @@ import { join, basename, dirname } from 'node:path';
 import { isSessionAlive, parentPid } from '../procs.mjs';
 import { ClaudeTracker, headEntrypoint, tailCustomTitle, tailStopReason } from './claude-tracker.mjs';
 import { emptyTokens, isLongTool, mergeActivity, MEMBER_FADE_MS, sessionName } from './common.mjs';
-import { mergeFiles } from './files.mjs';
+import { MAIN_AGENT, mergeFiles } from './files.mjs';
 import { mergeArtifacts } from './artifacts.mjs';
 import { debug, debugIo } from '../log.mjs';
 import { claudeDirs, claudeProjectRoots, dedupeBy } from './dirs.mjs';
@@ -114,7 +114,7 @@ export function sessionTotals(t, sub) {
     // 메인이나 서브에이전트 기록을 아직 다 읽지 못해 숫자가 덜 찬 상태. 표는 이 동안 숫자 대신 … 를 보인다.
     loading: Boolean(t?.loading != null || sub.loading),
     context: { used, window: contextWindow(t?.model, used) },
-    files: t ? mergeFiles([{ agent: '메인', files: t.files }, ...sub.files]) : [],
+    files: t ? mergeFiles([{ agent: MAIN_AGENT, files: t.files }, ...sub.files]) : [],
     turns: t?.turns ?? [],
     // 시간별 토큰: 메인과 서브에이전트를 칸별로 더한다.
     activity: mergeActivity([t?.activity, ...sub.activity]),
@@ -128,7 +128,7 @@ export function sessionTotals(t, sub) {
 // track: 서브에이전트 기록 tracker 를 얻는 함수 (Cowork 는 자기 tracker 목록을 쓴다, cowork.mjs).
 // meta: false 면 agent-<id>.meta.json 을 열지 않고 agent-<id>.jsonl 만 본다 (Cowork 앱 폴더의 허용 목록, #304).
 // 그때는 팀원 이름이 'agent' 이고 작업 설명이 비며, 끝남 표시가 없어 기록이 MEMBER_STALE_MS 넘게 그대로면 끝난 것으로 본다.
-export function readMembers(transcript, parent, budget, { track = (p, b) => tracker(subTrackers, p, b), meta: withMeta = true } = {}) {
+export function readMembers(transcript, parent, budget, { track = (p, b) => tracker(subTrackers, p, b), meta: withMeta = true, now = Date.now() } = {}) {
   const dir = join(transcript.replace(/\.jsonl$/, ''), 'subagents');
   const sub = emptySub();
   if (!existsSync(dir)) return { members: [], sub };
@@ -150,7 +150,7 @@ export function readMembers(transcript, parent, budget, { track = (p, b) => trac
     sub.artifacts.push(t.artifacts ?? []);
     sub.logs.push(join(dir, `agent-${id}.jsonl`));
     if (t.files.length) sub.files.push({ agent: meta.agentType ?? 'agent', files: t.files, startedAt: t.firstAt ?? undefined });
-    const age = Date.now() - t.mtimeMs;
+    const age = now - t.mtimeMs;
     const awaited = Boolean(meta.toolUseId && parent?.pending.has(meta.toolUseId));
     const running = !meta.finished && !meta.stoppedByUser && (awaited || age < MEMBER_STALE_MS);
     const finished = !running;
@@ -182,11 +182,11 @@ export function readMembers(transcript, parent, budget, { track = (p, b) => trac
   return { members, sub };
 }
 
-function statusOf(entry, alive, mtime) {
+function statusOf(entry, alive, mtime, now = Date.now()) {
   if (!alive) return 'ended';
   if (entry.waitingFor) return 'waiting';
   if (['busy', 'shell', 'idle'].includes(entry.status)) return entry.status;
-  return Date.now() - mtime < 5000 ? 'busy' : 'idle';
+  return now - mtime < 5000 ? 'busy' : 'idle';
 }
 
 // 응답 대기는 Claude Code 가 세션 파일에 적은 값이다. 그동안 서브에이전트가 돌고 있으면 수를 args.agents 로 함께 보내 구분되게 한다.
@@ -228,10 +228,11 @@ export function cacheOf(alive, status, t) {
 // 도구가 돌기 시작한 시각(ms). 작업 중(busy)이고 진행 단계가 열린 도구 실행일 때만 둔다 (claude-tracker.mjs toolStartedAt).
 // 허락 대기 중에는 두지 않고, 그동안 본 시각을 적어 두어 허락한 뒤에는 그때부터 잰다 (markWaiting).
 // 쉘 명령(! 입력, status 'shell')은 기록에 tool_use 가 없어 빼고, 기록을 다 읽기 전에도 뺀다.
-export function toolStartOf(status, phase, t) {
+// now: 허락 대기를 본 시각으로 적을 수집 시각 (#394).
+export function toolStartOf(status, phase, t, now = Date.now()) {
   if (!t) return null;
   if (status === 'waiting') {
-    t.markWaiting();
+    t.markWaiting(now);
     return null;
   }
   if (status !== 'busy' || phase?.kind !== 'tool' || t.loading != null) return null;
@@ -250,7 +251,8 @@ export const _resetDiscover = () => {
 };
 const heads = new Map();
 
-function recentTranscripts() {
+// now: 끝난 세션 범위(ENDED_WINDOW_MS)의 기준 시각. 목록 재사용(DISCOVER_TTL_MS)은 벽시계로 본다.
+function recentTranscripts(now = Date.now()) {
   if (Date.now() - discovered.at < DISCOVER_TTL_MS) return discovered.list;
   const list = [];
   for (const root of claudeProjectRoots()) {
@@ -274,7 +276,7 @@ function recentTranscripts() {
         try {
           const mtime = statSync(path).mtimeMs;
           const sessionId = n.slice(0, -'.jsonl'.length);
-          if (Date.now() - mtime < ENDED_WINDOW_MS) list.push({ key: sessionId, sessionId, path, mtime });
+          if (now - mtime < ENDED_WINDOW_MS) list.push({ key: sessionId, sessionId, path, mtime });
         } catch {}
       }
     }
@@ -333,10 +335,10 @@ function hasCache(path, mtime) {
 
 // 끝난 세션의 기록 본문은 선택했을 때, 이미 캐시가 있을 때, 또는 --once 처럼 한도 없이 읽을 때만 읽는다.
 // 한 번 읽기 시작한 세션은 선택을 옮겨도 계속 읽어서, 서브에이전트까지 포함한 합계가 흔들리지 않게 한다.
-function endedFromTranscripts(known, selectedId, budget) {
+function endedFromTranscripts(known, selectedId, budget, now = Date.now()) {
   const out = [];
   const eager = budget.left === Infinity;
-  const recent = recentTranscripts();
+  const recent = recentTranscripts(now);
   const recentPaths = new Set(recent.map((f) => f.path));
   for (const map of [heads, cacheChecked]) for (const p of map.keys()) if (!recentPaths.has(p)) map.delete(p);
   for (const f of recent) {
@@ -542,7 +544,8 @@ export function claudeLineCounts({ deadline = Infinity } = {}) {
   return { waiting, stopped };
 }
 
-export function collectClaude({ showEnded, budget, selectedId }) {
+// now: 수집 시각 (collect.mjs). 상태 추측·끝난 세션 범위·팀원 지우기의 기준이 된다.
+export function collectClaude({ showEnded, budget, selectedId, now = Date.now() }) {
   const latest = sessionEntries();
   if (!latest) return [];
   seen = new Set();
@@ -552,13 +555,13 @@ export function collectClaude({ showEnded, budget, selectedId }) {
   const out = [];
   for (const e of entries) {
     const touched = e.updatedAt ?? e.startedAt ?? 0;
-    if (!e.alive && !(showEnded && Date.now() - touched < ENDED_WINDOW_MS)) continue;
+    if (!e.alive && !(showEnded && now - touched < ENDED_WINDOW_MS)) continue;
 
     const transcript = findTranscript(e.sessionId);
     const t = transcript ? tracker(trackers, transcript, budget) : null;
-    const { members, sub } = transcript ? readMembers(transcript, t, budget) : { members: [], sub: emptySub() };
+    const { members, sub } = transcript ? readMembers(transcript, t, budget, { now }) : { members: [], sub: emptySub() };
     const mtime = Math.max(t?.mtimeMs ?? 0, touched);
-    const status = statusOf(e, e.alive, mtime);
+    const status = statusOf(e, e.alive, mtime, now);
     const phase = withRunningMembers(phaseOf(status, e, t), status, members);
 
     out.push({
@@ -581,7 +584,7 @@ export function collectClaude({ showEnded, budget, selectedId }) {
       statusGuessed: e.alive && !e.waitingFor && !['busy', 'shell', 'idle'].includes(e.status),
       phase,
       // 지금 도는 도구가 시작된 시각(ms) 또는 null. 화면은 1분이 지나야 STATUS 글 뒤에 경과 시간을 붙인다 (draw.mjs toolElapsed).
-      toolStartedAt: toolStartOf(status, phase, t),
+      toolStartedAt: toolStartOf(status, phase, t, now),
       // 멈춘 이유 (phase 가 stopped 일 때만). 끝남(done) 알림과 확인 전(●)을 이 동안 막는다 (attention.mjs).
       stopReason: status === 'idle' && stoppedPhase(t) ? t.stopReason : null,
       // 프롬프트 캐시 만료 시각(ms)과 TTL(초). 응답 대기·다음 지시 대기인 살아 있는 세션에만 둔다 (claude-tracker.mjs applyCacheUsage).
@@ -598,9 +601,9 @@ export function collectClaude({ showEnded, budget, selectedId }) {
     });
   }
   // 끝난 claude -p 하위 실행은 --all 이 아니어도 읽어 부모 합계에 넣는다 (endedRuns). 부모 비용이 보기 방식과 상관없이 같게 한다.
-  const extra = showEnded ? [] : endedRuns(out, budget);
-  if (showEnded) out.push(...endedFromTranscripts(new Set(out.map((s) => s.id)), selectedId, budget));
-  const shown = attachRuns([...out, ...extra], budget);
+  const extra = showEnded ? [] : endedRuns(out, budget, now);
+  if (showEnded) out.push(...endedFromTranscripts(new Set(out.map((s) => s.id)), selectedId, budget, now));
+  const shown = attachRuns([...out, ...extra], budget, now);
   prune();
   // 부모에 붙지 못한 끝난 하위 실행은 기본 보기에 내지 않는다 (예전처럼 --all 에서만 보인다).
   const hidden = new Set(extra);
@@ -700,7 +703,7 @@ export function _forgetParents() {
 // 부모가 24시간 넘게 살아 있으면 그보다 오래 전에 끝난 하위 실행은 합계에서 빠진다 (README).
 let runFiles = { at: 0, key: '', list: [] };
 
-function runCandidates(list) {
+function runCandidates(list, now = Date.now()) {
   const key = list.map((s) => s.id).sort().join(',');
   if (runFiles.key === key && Date.now() - runFiles.at < DISCOVER_TTL_MS) return runFiles.list;
   const ids = new Set(list.map((s) => s.id));
@@ -710,7 +713,7 @@ function runCandidates(list) {
     if (ids.has(sessionId)) return;
     try {
       const mtime = statSync(path).mtimeMs;
-      if (Date.now() - mtime < ENDED_WINDOW_MS) found.push({ key: sessionId, sessionId, path, mtime });
+      if (now - mtime < ENDED_WINDOW_MS) found.push({ key: sessionId, sessionId, path, mtime });
     } catch {}
   };
   const listing = projectDirs();
@@ -736,10 +739,10 @@ function runCandidates(list) {
   return runFiles.list;
 }
 
-function endedRuns(list, budget) {
+function endedRuns(list, budget, now = Date.now()) {
   if (!list.some((s) => s.live)) return [];
   const out = [];
-  for (const f of runCandidates(list)) {
+  for (const f of runCandidates(list, now)) {
     const head = readHead(f.path, f.mtime);
     if (head.entrypoint !== SDK_ENTRY) continue;
     out.push(endedSession(f, head, tracker(trackers, f.path, budget), budget));
@@ -815,7 +818,7 @@ function runMember(c, parentId) {
   };
 }
 
-function attachRuns(list, budget) {
+function attachRuns(list, budget, now = Date.now()) {
   if (!list.some((s) => s.entrypoint === SDK_ENTRY)) return list;
   const byPid = new Map(list.filter((s) => s.live && Number.isInteger(s.pid)).map((s) => [s.pid, s]));
   const parent = new Map();
@@ -835,7 +838,6 @@ function attachRuns(list, budget) {
     return r && !path.has(r) ? r : null;
   };
   const gone = new Set();
-  const now = Date.now();
   for (const s of list) {
     if (!parent.has(s)) continue;
     const root = rootOf(s);

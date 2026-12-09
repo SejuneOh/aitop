@@ -88,12 +88,14 @@ test('서브에이전트가 고친 파일도 합치고, 누가 고쳤는지 붙�
   const s = collectClaude({ showEnded: false, budget: createBudget() }).find((x) => x.id === 'ffffffff-2');
   const a = s.files.find((f) => f.path === '/work/demo/src/a.mjs');
   assert.equal(a.edits, 2);
-  assert.deepEqual(a.hunks.map((h) => h.agent), ['general-purpose', '메인'], '최신 변경이 먼저');
-  assert.deepEqual(a.agents.sort(), ['general-purpose', '메인']);
+  // 데이터에는 메인 키 'main' 을 두고, 화면과 --json 이 '메인' 으로 바꾼다 (#394).
+  assert.deepEqual(a.hunks.map((h) => h.agent), ['general-purpose', 'main'], '최신 변경이 먼저');
+  assert.deepEqual(a.agents.sort(), ['general-purpose', 'main']);
   assert.equal(s.files[0].path, '/work/demo/new.mjs');
 
   const j = toJson({ sessions: [s], usage: null, at: now }).sessions[0].files;
   assert.deepEqual(Object.keys(j[0]).sort(), ['agents', 'created', 'deletedLines', 'edits', 'path', 'updatedAt', 'writtenLines']);
+  assert.deepEqual(j.find((f) => f.path === '/work/demo/src/a.mjs').agents.sort(), ['general-purpose', '메인'], '--json 은 예전처럼 메인');
 });
 
 test('캐시에 저장했다 다시 읽어도 같다', () => {

@@ -838,7 +838,7 @@ export function toolStartOf(phase, g) {
   return Number.isFinite(resumed) ? Math.max(s.at, resumed) : s.at;
 }
 
-function placeholder(p, msg) {
+function placeholder(p, msg, now = Date.now()) {
   return {
     tool: 'gemini',
     id: `agy-${p.pid}`,
@@ -854,7 +854,7 @@ function placeholder(p, msg) {
     phase: { kind: 'idle', msg },
     cost: null,
     now: '',
-    updatedAt: Date.now(),
+    updatedAt: now,
     tokens: emptyTokens(),
     context: { used: 0, window: 0 },
     events: [],
@@ -952,7 +952,8 @@ function readAllSummaries(roots) {
   return out;
 }
 
-export function collectAgy({ showEnded, budget, roots = agyRoots() }) {
+// now: 수집 시각 (collect.mjs). 실행 중·최근 판정과 팀원 지우기, 허락 뒤 경과 시간의 기준이 된다.
+export function collectAgy({ showEnded, budget, roots = agyRoots(), now = Date.now() }) {
   // 기록 폴더가 없으면 그 쪽은 실행한 적이 없는 것이다 (테스트에서 AITOP_AGY_HOME 으로 실제 기록과 떼어 놓을 때도 쓴다).
   // CLI 폴더가 없으면 agy 프로세스도 보지 않는다 (예전과 같다).
   const have = roots.filter((r) => (r.source === 'app' ? appSnapshot(r.dir).exists : existsSync(r.dir)));
@@ -961,12 +962,12 @@ export function collectAgy({ showEnded, budget, roots = agyRoots() }) {
   const procs = cli.length ? findProcesses(isAgy) : [];
   // 앱 대화는 프로세스 없이 수정 시각으로 판정하므로, agy 프로세스가 없어도 앱 폴더가 있으면 읽는다.
   if (!have.length || (!procs.length && !apps.length && !showEnded)) return [];
-  if (!loadSqlite()) return procs.map((p) => placeholder(p, 'agyOldNode'));
+  if (!loadSqlite()) return procs.map((p) => placeholder(p, 'agyOldNode', now));
 
   const rows = readAllSummaries(have);
   const { live, loose } = matchLive(procs, rows, openFiles, cli.map((r) => r.dir));
   for (const a of apps) {
-    for (const id of appLive(a.dir, rows.filter((r) => r.root === a.dir), Date.now(), appSnapshot(a.dir).wal)) if (!live.has(id)) live.set(id, null);
+    for (const id of appLive(a.dir, rows.filter((r) => r.root === a.dir), now, appSnapshot(a.dir).wal)) if (!live.has(id)) live.set(id, null);
   }
   const byId = new Map(rows.map((r) => [r.id, r]));
   const children = new Map();
@@ -981,7 +982,7 @@ export function collectAgy({ showEnded, budget, roots = agyRoots() }) {
   // 최근에 바뀌었는지는 묶음 전체(대표와 그 아래 서브에이전트·워커) 가운데 가장 늦은 시각으로 본다 (#353).
   // 오래된 조정자 아래 워커가 방금 바뀌었으면 묶음째 보인다 (조정자 시각만 보면 묶음 전체가 숨는다).
   const latestOf = (r) => Math.max(r.updatedAt ?? 0, ...(children.get(r.id) ?? []).map((c) => c.updatedAt ?? 0));
-  const tops = rows.filter((r) => rootOf(r.id, byId) === r.id && (live.has(r.id) || (showEnded && Date.now() - latestOf(r) < RECENT_MS)));
+  const tops = rows.filter((r) => rootOf(r.id, byId) === r.id && (live.has(r.id) || (showEnded && now - latestOf(r) < RECENT_MS)));
   tops.sort((a, b) => Number(live.has(b.id)) - Number(live.has(a.id)));
   for (const r of tops) {
     const isLive = live.has(r.id);
@@ -996,7 +997,7 @@ export function collectAgy({ showEnded, budget, roots = agyRoots() }) {
     // 끝난 서브에이전트는 Claude 팀원처럼 잠시 "완료"로 보였다가 행에서 빠진다. 합계에는 그대로 남는다.
     const members = kids
       .map((c, i) => member(c, kidUsage[i], kidWaits[i]))
-      .filter((m) => m.status !== 'done' || (m.updatedAt != null && Date.now() - m.updatedAt <= MEMBER_FADE_MS))
+      .filter((m) => m.status !== 'done' || (m.updatedAt != null && now - m.updatedAt <= MEMBER_FADE_MS))
       .sort((a, b) => (a.updatedAt ?? 0) - (b.updatedAt ?? 0));
     // 메인과 서브에이전트를 항목별로 더한다 (Claude 세션과 같은 방식).
     const tokens = { ...g.tokens, main: g.tokens.total, sub: 0, subCount: kids.length };
@@ -1020,7 +1021,7 @@ export function collectAgy({ showEnded, budget, roots = agyRoots() }) {
     // 대기 정렬·--notify·--line·summary.json 은 세션의 status·waitingFor·waitSince 를 쓰므로 이것으로 함께 바뀐다.
     const own = isLive ? waitingFor(g) : null;
     // 허락 대기를 본 도구 단계와 그 시각. 허락한 뒤의 실행 경과 시간은 여기서부터 잰다 (toolStartOf).
-    if (own) g.resume = { idx: g.wait.idx, at: Date.now() };
+    if (own) g.resume = { idx: g.wait.idx, at: now };
     let kidIdx = -1;
     if (!own) {
       for (let i = 0; i < kids.length; i++) {
@@ -1055,7 +1056,7 @@ export function collectAgy({ showEnded, budget, roots = agyRoots() }) {
       waitDetail,
       now: g.lastTool ?? g.events.at(-1)?.text ?? '',
       startedAt: null,
-      updatedAt: r.updatedAt ?? Date.now(),
+      updatedAt: r.updatedAt ?? now,
       // 대기 시작 시각 (--line 요약용). 기록에 시각이 없으면 지금 시각으로 메우지 않고 null.
       waitSince: own ? (r.updatedAt ?? null) : kidWait ? (kids[kidIdx].updatedAt ?? null) : null,
       tokens,
@@ -1067,7 +1068,7 @@ export function collectAgy({ showEnded, budget, roots = agyRoots() }) {
       members: isLive ? members : [],
     });
   }
-  for (const p of loose) out.push(placeholder(p, 'firstInput'));
+  for (const p of loose) out.push(placeholder(p, 'firstInput', now));
 
   const keep = new Set(rows.map((r) => join(r.root, 'conversations', `${r.id}.db`)));
   for (const path of convs.keys()) if (!keep.has(path)) convs.delete(path);
