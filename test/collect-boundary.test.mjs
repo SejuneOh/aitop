@@ -47,6 +47,8 @@ const SCREENS = [
 test('collect 결과는 평범한 데이터라 structuredClone 이 된다', () => {
   const data = collect({ showEnded: true, now: AT });
   assert.ok(data.sessions.length >= 1, '가짜 홈의 세션이 보인다');
+  // 기간 보기(#392)용 usage.books 도 이 검사에 든다.
+  assert.ok(data.usage.books.length >= 1, 'usage.books 가 있다');
   assert.deepEqual(oddValues(data), []);
   assert.deepEqual(structuredClone(data), data);
 });
