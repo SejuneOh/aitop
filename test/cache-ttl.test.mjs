@@ -106,10 +106,10 @@ test('표시: m:ss, 1분 미만은 경고색, 만료는 흐린 글. 기다리지
   const now = T0;
   let c = cacheState(sess({ cacheExpiresAt: now + 192 * S }), now);
   assert.equal(c.text, '캐시 3:12');
-  assert.equal(c.fg, PALETTE.info);
+  assert.equal(c.fg, PALETTE.subtle);
   c = cacheState(sess({ cacheExpiresAt: now + 59 * S }), now);
   assert.equal(c.text, '캐시 0:59');
-  assert.equal(c.fg, PALETTE.alert);
+  assert.equal(c.fg, PALETTE.warn);
   c = cacheState(sess({ cacheExpiresAt: now - S }), now);
   assert.equal(c.text, '캐시 만료');
   assert.equal(c.fg, PALETTE.faint);
