@@ -310,6 +310,12 @@ function tableKey(view, key, act) {
   } else if (key === 'e') {
     view.showEnded = !view.showEnded;
     act.refresh();
+  } else if (key === 'r') {
+    // 기간 보기(#392): 도움말과 같은 모달로 연다. 포커스(깊이)는 건드리지 않아 닫으면 있던 자리로 돌아간다.
+    // 새로 읽지 않는다 (act.refresh 를 부르지 않는다). 최소 배치는 상자를 그릴 자리가 없어 토스트로 알린다.
+    if (viewLayout(view) === 'min') return act.notice?.('foot.periodTooSmall');
+    view.period = true;
+    view.periodScroll = 0;
   }
 }
 
@@ -335,6 +341,16 @@ function helpKey(view, key, act) {
   }
 }
 
+// 기간 보기도 모달이다 (#392): 닫기(r Esc)와 스크롤만 듣는다. ? q t 는 dispatch 가 먼저 본다 (? 로 연 도움말을 닫으면 기간 보기로 돌아온다).
+// 스크롤 끝과 한 쪽 줄 수는 마지막으로 그린 기간 보기가 정한다 (view.periodMax, view.periodPage).
+function periodKey(view, key) {
+  if (key === 'r' || key === KEY.esc) view.period = false;
+  else {
+    const step = stepOf(key, view.periodPage ?? 10);
+    if (step) view.periodScroll = Math.min(view.periodMax ?? 0, Math.max(0, (view.periodScroll ?? 0) + step));
+  }
+}
+
 function dispatch(view, key, act) {
   if (key === KEY.ctrlC) return act.quit();
   if (view.help) return helpKey(view, key, act);
@@ -347,6 +363,7 @@ function dispatch(view, key, act) {
   if (key === 'q') return act.quit();
   // t: 테마를 돌린다 (#389). 표·상세·목록·본문(diff·원본) 어디서나 듣는다. 이번 실행에만, 설정 파일은 바꾸지 않는다.
   if (key === 't') return act.cycleTheme?.();
+  if (view.period) return periodKey(view, key);
   const d = depthOf(view);
   if (d === 3) return bodyKey(view, key, act);
   if (d === 2 && listKey(view, key, act)) return;

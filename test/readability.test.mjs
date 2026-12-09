@@ -111,15 +111,16 @@ test('c 키로 비용 기준을 바꾸면 표·헤더·상세가 같이 바뀐�
   assert.match(lines[0], /캐시 제외 +오늘 \$5\.20/);
   assert.match(lines.find((l) => l.includes(' a ')), /▲\$195/);
   assert.match(lines.join("\n"), /캐시제외 +\$195[\s\S]*API 환산 \$2,120/);
-  assert.match(lines.at(-1), /c +비용 기준/, '키 안내는 바뀔 상태가 아니라 고정된 이름이다');
+  // 기간 보기 r(prio 6, #392)가 들어와 160칸에서는 c(prio 9) 칩이 빠진다. 200칸에서 본다.
+  assert.match(draw(v, 200, 40).at(-1), /c +비용 기준/, '키 안내는 바뀔 상태가 아니라 고정된 이름이다');
   for (const W of [60, 70, 80, 90, 100, 110, 120]) {
     const head = draw(v, W, 40)[0];
     if (/\$/.test(head)) assert.match(head, /캐시 ?제외/, `W=${W} 금액이 보이면 기준도 보인다: ${head}`);
   }
   onKey(v, 'c', act);
   assert.equal(v.costMode, 'api');
-  assert.match(draw(v, 160, 40).at(-1), /c +비용 기준/);
-  assert.doesNotMatch(draw(v, 160, 40).at(-1), /비용 캐시 제외|비용 API 환산/);
+  assert.match(draw(v, 200, 40).at(-1), /c +비용 기준/);
+  assert.doesNotMatch(draw(v, 200, 40).at(-1), /비용 캐시 제외|비용 API 환산/);
 });
 
 test('응답 대기를 앞에 둘 때 로고 뒤 공백은 두 칸', () => {
