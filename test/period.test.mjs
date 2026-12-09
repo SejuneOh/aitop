@@ -19,7 +19,8 @@ const { render } = await import('../src/ui.mjs');
 const { periodReport } = await import('../src/ui/period.mjs');
 const { onKey, KEY } = await import('../src/keys.mjs');
 const { footer } = await import('../src/ui/chrome.mjs');
-const { helpContext, keysText } = await import('../src/help.mjs');
+const { BAR, helpContext, keysText } = await import('../src/help.mjs');
+const { periodLines } = await import('../src/ui/period.mjs');
 const { setLang } = await import('../src/i18n.mjs');
 const { AT, fakeBooks, fakeUsage, periodView } = await import('./period.fixture.mjs');
 
@@ -195,10 +196,12 @@ test('넘치면 ↑↓ 로 스크롤하고 끝에서 멈춘다', () => {
   assert.equal(view.periodScroll, 0);
 });
 
-test('키 줄: 140칸 표에 r 기간 칩, 80칸에는 없음, 기간 보기 안에서는 닫기 안내', () => {
+test('키 줄: 176칸 표부터 r 기간 칩, 그보다 좁으면 없음, 기간 보기 안에서는 닫기 안내', () => {
   const sel = periodView().data.sessions[0];
   const bar = (v, W) => strip(footer({ ...periodView({ period: false }), ...v }, W, 1, sel));
-  assert.match(bar({}, 140), / r {2}기간 /);
+  // r 은 c 보다 먼저 빠지는 prio 10 이라 ko 는 176칸부터 보인다 (0.47 의 p·e·c 칩 자리는 그대로).
+  assert.match(bar({}, 176), / r {2}기간 /);
+  assert.doesNotMatch(bar({}, 175), / r {2}기간 /);
   assert.doesNotMatch(bar({}, 80), / r {2}기간 /);
   assert.doesNotMatch(bar({ detailToggle: false }, 200), / r {2}기간 /, '최소 배치는 안내하지 않는다');
   assert.match(bar({ period: true }, 80), /Esc {2}닫기 +r {2}닫기/);
@@ -226,4 +229,59 @@ test('넓음 배치(230·260칸): 기간 보기 상자가 전체 폭이고 숫�
   }
   // 넓음 배치의 표 키 줄에도 r 기간 칩이 있다.
   assert.match(screen(periodView({ period: false }), 230, 40).at(-1), / r {2}기간 /);
+});
+
+// 리뷰 반영: 날짜 창은 장부를 센 시각(usage.now)으로 잡는다. 수집 중 자정을 넘겨 data.at 이 다음 날이어도 헤더 7일과 같다.
+test('수집 중 자정을 넘겨도 기간 보기 합계가 헤더 7일과 같다 (usage.now 기준)', () => {
+  const now = Date.parse('2026-10-30T23:59:59.900Z');
+  const at = now + 300;
+  // 하루 $1 장부 8일치 (오늘 포함, 7일 창 밖 하루 포함).
+  const days = {};
+  for (let i = 0; i < 8; i++) days[new Date(now - i * 86400_000).toISOString().slice(0, 10)] = { tokens: 1000, cost: 1, costNoCache: 0.5, unknown: false, models: {} };
+  const books = [{ tool: 'claude', days }];
+  const usage = fakeUsage(books, now);
+  assert.equal(usage.week.cost, 7, '헤더 7일 $7');
+  const view = { ...periodView({}, usage), data: { sessions: [], usage, errors: [], at } };
+  const lines = render(view, 80, 24, at).map(strip);
+  const total = lines.find((l) => /^│\s+합계/.test(l));
+  assert.match(total, /\$7\.00/, total);
+  assert.match(lines.find((l) => l.includes('~')), /2026-10-24 ~ 2026-10-30/);
+  // data.at 으로 잡으면 하루 밀려 $6 이 된다 (예전 동작).
+  assert.equal(periodLines(usage, at, 76, 20).report.total.cost, 6);
+});
+
+// 리뷰 반영: r 칩이 들어와도 0.47 의 키 줄(p·e·c 칩과 ⊘ 읽기전용)은 60~240칸 어디서나 그대로이고, 넓힐수록 칩이 줄지 않는다.
+test('키 줄: r 칩이 들어와도 p·e·c 와 ⊘ 는 0.47 과 같고(60~240칸 ko·en), 넓힐수록 칩이 줄지 않는다', () => {
+  const sel = periodView().data.sessions[0];
+  const STATES = [{}, { preview: true }, { sort: 'cost', group: 'project' }, { showDetail: true }, { detailToggle: false }, { theme: 'dark', notify: true }];
+  const keysOf = (line) => BAR.map((c) => c.key).filter((k) => new RegExp(`(^|\\s)${k.replace(/[?/]/g, '\\$&')}\\s{2}\\S`).test(line));
+  const bar = (v, W) => strip(footer({ ...periodView({ period: false }), showDetail: false, ...v }, W, 1, sel));
+  const RO = { ko: '⊘ 읽기전용', en: '⊘ read-only' };
+  const at = BAR.findIndex((c) => c.id === 'period');
+  for (const lang of ['ko', 'en']) {
+    setLang(lang);
+    for (const v of STATES) {
+      let prev = 0;
+      for (let W = 60; W <= 240; W++) {
+        const now = bar(v, W);
+        // 0.47 키 줄: BAR 에서 r 을 잠깐 빼고 그린다.
+        const [r] = BAR.splice(at, 1);
+        let old;
+        try {
+          old = bar(v, W);
+        } finally {
+          BAR.splice(at, 0, r);
+        }
+        const tag = `${lang} ${W} ${JSON.stringify(v)}\n${now}\n${old}`;
+        // r 보다 덜 쓰는 y a t 는 r 에 자리를 내줄 수 있다. 나머지 칩은 0.47 과 같아야 한다.
+        const keep = (l) => keysOf(l).filter((k) => !['r', 'y', 'a', 't'].includes(k));
+        assert.deepEqual(keep(now), keep(old), tag);
+        assert.equal(now.endsWith(RO[lang]), old.endsWith(RO[lang]), tag);
+        const n = keysOf(now).length;
+        assert.ok(n >= prev, `넓혔는데 칩이 줄었다: ${tag}`);
+        prev = n;
+      }
+    }
+  }
+  setLang('ko');
 });

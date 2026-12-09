@@ -33,6 +33,7 @@ export function fakeUsage(books = fakeBooks(), at = AT, extra = {}) {
     days7,
     loading: null,
     books,
+    now: at,
     ...extra,
   };
 }

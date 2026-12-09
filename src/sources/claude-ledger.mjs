@@ -285,6 +285,8 @@ export function collectLedger({ budget, now = Date.now(), fold = true } = {}) {
     // 새로 읽지 않고 이번에 모은 books 에서 최근 7일 날짜만 남긴다 (buildReport 는 그 밖의 날을 보지 않는다). 그 7일에 값이 없는 기록은 뺀다.
     // 하루 값은 장부 내부 객체를 그대로 가리키므로 다음 수집이 바꿀 수 있다 (collect 결과의 다른 배열과 같다).
     books: weekBooks(g.books, now),
+    // 장부를 센 기준 시각. 기간 보기가 같은 날짜 창(오늘·7일)을 잡게 한다 (수집 중 자정을 넘겨도 헤더와 하루 어긋나지 않게).
+    now,
   };
 }
 

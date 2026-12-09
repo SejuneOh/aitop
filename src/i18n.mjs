@@ -385,7 +385,7 @@ export const STRINGS = {
     'period.basis': 'API 정가 환산',
     'period.today': '오늘',
     'period.share': '도구별 몫 (비용)',
-    'period.note': '헤더 7일과 같은 장부 · Gemini CLI 는 장부 없음 · aitop --report --days 7',
+    'period.note': 'API 환산 고정(c 무관) · Gemini CLI 는 장부 없음 · aitop --report --days 7',
     // 세션 리포트 (--report sessions).
     'sessions.title': '세션 리포트 · {from} ~ {to} ({days}일)',
     'sessions.cardTotal': '합계 {cost} (API 정가 환산) · 토큰 {tokens} · 세션 {n}개',
@@ -1028,7 +1028,7 @@ export const STRINGS = {
     'period.basis': 'API list price',
     'period.today': 'today',
     'period.share': 'Share by tool (cost)',
-    'period.note': 'header 7d ledger · Gemini CLI has no ledger · aitop --report --days 7',
+    'period.note': 'API price, c ignored · Gemini CLI has no ledger · aitop --report --days 7',
     'sessions.title': 'Sessions, {from} to {to} ({days} days)',
     'sessions.cardTotal': 'Total {cost} (API list price) · {tokens} tokens · {n} sessions',
     'sessions.cardTools': 'Cost share by tool: {tools}',

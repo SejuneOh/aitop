@@ -302,7 +302,6 @@ export function footer(view, W, matched, sel) {
   const search = view.filter ? [{ segs: [{ t: ` /${view.filter} `, fg: PALETTE.onChip, bg: PALETTE.focus, bold: true }, { t: ` ${t('foot.count', { n: matched })} `, fg: PALETTE.muted }, keyChip('Esc'), keyLabel(t('foot.clearSearch'))], keep: true, keepDrop: 1 }] : [];
   // 첫 실행 토스트가 떠 있는 동안은 그 글이 말하는 ⏎ 칩을 뺀다 (80칸에 ? q 가 온전히 남게).
   const chips = tableChips(view, sel).filter((c) => !(firstRunOn(view) && c.id === 'enter'));
-  // ⊘ 읽기전용은 덜 쓰는 칩(p e c y a)보다 먼저 남긴다. 140칸에서도 보이게.
-  // 기간 보기 r(prio 6, #392)가 들어오며 140칸에서 p 가 ⊘ 에 자리를 내준다.
-  return hintBar([...toast, ...search, ...chips], W, RO, 6);
+  // ⊘ 읽기전용은 덜 쓰는 칩(r e c y a)보다 먼저 남긴다. 140칸에서도 보이게.
+  return hintBar([...toast, ...search, ...chips], W, RO, 7);
 }

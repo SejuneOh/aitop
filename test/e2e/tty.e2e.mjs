@@ -170,8 +170,7 @@ test('p 로 세션을 맨 위에 고정·해제하고, s 로 정렬을 바꿔도
   const other = spawn('sleep', ['60'], { stdio: 'ignore' });
   fx.session({ sessionId: 'e2epin00-1', pid: other.pid, name: '둘째 세션', status: 'idle', cwd: '/work/top' });
   fx.transcript('e2epin00-1', [user('위'), assistant('p1', [{ type: 'text', text: '네' }], usage(50_000, 10))]);
-  // 140칸에서는 기간 보기 r 칩(#392)이 p 칩 자리를 가져가 키 안내를 160칸에서 본다.
-  const cmd = 'stty cols 160 rows 30; exec "$AITOP_NODE" "$AITOP_BIN"';
+  const cmd = 'stty cols 140 rows 30; exec "$AITOP_NODE" "$AITOP_BIN"';
   const child = spawn('script', ['-qfec', cmd, '/dev/null'], { env: { ...process.env, NO_COLOR: '1', AITOP_NODE: process.execPath, AITOP_BIN: BIN } });
   let out = '';
   child.stdout.setEncoding('utf8');

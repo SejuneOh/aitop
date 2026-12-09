@@ -111,7 +111,9 @@ function windowOf(lines, n, scroll) {
 // 기간 보기 상자 (H 줄). 스크롤 끝과 한 쪽 줄 수를 view.periodMax·view.periodPage 에 남긴다 (keys.mjs 가 쓴다).
 export function periodScreen(view, W, H) {
   const rows = H - 2;
-  const { lines } = periodLines(view.data?.usage, view.data?.at ?? Date.now(), W - 4, rows);
+  // 날짜 창은 장부를 센 시각(usage.now)으로 잡는다. data.at 은 수집을 마친 시각이라 그 사이 자정을 넘기면 헤더 7일과 하루 어긋난다.
+  const u = view.data?.usage;
+  const { lines } = periodLines(u, u?.now ?? view.data?.at ?? Date.now(), W - 4, rows);
   const max = Math.max(0, lines.length - rows);
   const scroll = Math.min(max, Math.max(0, view.periodScroll ?? 0));
   view.periodMax = max;

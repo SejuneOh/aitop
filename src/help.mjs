@@ -157,13 +157,15 @@ export const BAR = [
   { id: 'sort', key: 's', label: 'foot.sort', word: 'key.sort', prio: 1 },
   { id: 'group', key: 'g', label: 'foot.group', word: 'key.group', prio: 1 },
   { id: 'panel', key: 'd', label: 'foot.showDetail', word: 'key.panel', prio: 1 },
-  { id: 'period', key: 'r', label: 'foot.period', word: 'key.period', prio: 6 },
+  // 기간 보기 r (#392): 자리는 d 다음이지만 c 보다 먼저 빠진다 (prio 10). 그래서 0.47 의 p·e·c 칩과 ⊘ 가 보이는 폭은 그대로다.
+  // 같은 prio 는 오른쪽부터 빠져 e(8)·c(9) 와 같은 값이면 r 이 그 칩을 밀어낸다. 그보다 덜 쓰는 y a t 는 한 칸씩 뒤로 민다.
+  { id: 'period', key: 'r', label: 'foot.period', word: 'key.period', prio: 10 },
   { id: 'pin', key: 'p', label: 'key.pin', word: 'key.pin', prio: 7 },
   { id: 'ended', key: 'e', label: 'foot.showEnded', word: 'key.ended', prio: 8 },
   { id: 'cost', key: 'c', label: 'foot.costMode', word: 'key.costMode', prio: 9 },
-  { id: 'copy', key: 'y', label: 'key.copy', word: 'key.copy', prio: 10 },
-  { id: 'notify', key: 'a', label: 'foot.notify', word: 'key.notify', prio: 11 },
-  { id: 'theme', key: 't', label: 'foot.theme', word: 'key.theme', prio: 12 },
+  { id: 'copy', key: 'y', label: 'key.copy', word: 'key.copy', prio: 11 },
+  { id: 'notify', key: 'a', label: 'foot.notify', word: 'key.notify', prio: 12 },
+  { id: 'theme', key: 't', label: 'foot.theme', word: 'key.theme', prio: 13 },
   { id: 'help', key: '?', label: 'foot.help', word: 'key.help', prio: 0 },
   { id: 'quit', key: 'q', label: 'key.quit', word: 'key.quit', prio: 0 },
 ];
