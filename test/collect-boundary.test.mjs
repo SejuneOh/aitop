@@ -6,9 +6,8 @@ import assert from 'node:assert/strict';
 import { makeClaudeHome, assistant, user, usage } from './fixture.mjs';
 
 const fx = makeClaudeHome();
-// 그릴 때 시계를 다시 읽으므로 지금 시각을 고정한다.
+// 수집과 그리기에 같은 시각을 넘긴다 (Date.now 를 바꿔치기하지 않는다).
 const AT = Date.now();
-Date.now = () => AT;
 
 const { collect } = await import('../src/collect.mjs');
 const { render } = await import('../src/ui.mjs');
@@ -46,18 +45,18 @@ const SCREENS = [
 ];
 
 test('collect 결과는 평범한 데이터라 structuredClone 이 된다', () => {
-  const data = collect({ showEnded: true });
+  const data = collect({ showEnded: true, now: AT });
   assert.ok(data.sessions.length >= 1, '가짜 홈의 세션이 보인다');
   assert.deepEqual(oddValues(data), []);
   assert.deepEqual(structuredClone(data), data);
 });
 
 test('collect 결과를 복사해 그려도 같은 화면이 나오고, 그리기는 수집 결과를 바꾸지 않는다', () => {
-  const data = collect({ showEnded: true });
+  const data = collect({ showEnded: true, now: AT });
   const before = JSON.stringify(data);
   for (const [name, extra, W, H] of SCREENS) {
-    const a = render(viewOf(data, extra), W, H);
-    const b = render(viewOf(structuredClone(data), extra), W, H);
+    const a = render(viewOf(data, extra), W, H, AT);
+    const b = render(viewOf(structuredClone(data), extra), W, H, AT);
     assert.deepEqual(b, a, name);
     assert.ok(a.join('\n').includes('demo'), `${name}: 세션이 화면에 보인다`);
   }
@@ -67,16 +66,16 @@ test('collect 결과를 복사해 그려도 같은 화면이 나오고, 그리�
 // 화면 상태(확인 전 표시 view.unseen, 도구 점검 view.tools)는 수집 결과 밖에 두고 그릴 때 덧씌운다.
 // 예전처럼 수집 결과에 직접 섞은 화면과 같아야 한다.
 test('화면 상태는 view 에 따로 두고 그릴 때 덧씌운다 (수집 결과는 그대로)', () => {
-  const data = collect({ showEnded: true });
+  const data = collect({ showEnded: true, now: AT });
   const id = data.sessions[0].id;
   const tools = { tools: { claude: { tool: 'claude', state: 'ok', path: '~/.claude', records: 1, lastAt: AT, running: 1 } } };
   const before = JSON.stringify(data);
   const mixed = { ...data, tools, sessions: data.sessions.map((s) => (s.id === id ? { ...s, unseen: true, phase: { kind: 'unseen' } } : s)) };
   for (const [name, extra, W, H] of SCREENS) {
-    const apart = render(viewOf(structuredClone(data), { ...extra, selectedId: null, unseen: new Set([id]), tools }), W, H);
-    assert.deepEqual(apart, render(viewOf(mixed, { ...extra, selectedId: null }), W, H), name);
+    const apart = render(viewOf(structuredClone(data), { ...extra, selectedId: null, unseen: new Set([id]), tools }), W, H, AT);
+    assert.deepEqual(apart, render(viewOf(mixed, { ...extra, selectedId: null }), W, H, AT), name);
   }
-  assert.ok(render(viewOf(data, { selectedId: null, unseen: new Set([id]), tools }), 140, 30).join('\n').includes('●'), '확인 전 표시가 보인다');
+  assert.ok(render(viewOf(data, { selectedId: null, unseen: new Set([id]), tools }), 140, 30, AT).join('\n').includes('●'), '확인 전 표시가 보인다');
   assert.equal(JSON.stringify(data), before, '수집 결과에 unseen·tools 가 섞이지 않는다');
   assert.deepEqual(toJson(data, null, { tools }).tools, toJson({ ...data, tools }).tools, '--json 은 도구 점검을 인자로 받는다');
 });

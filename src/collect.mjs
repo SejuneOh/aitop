@@ -58,7 +58,7 @@ export function collect({ budgetBytes = Infinity, budgetMs = Infinity, prof = fa
   if (prof) endedAt.usage = Date.now();
   sessions.sort(bySession);
   // --statusline 이 저장한 Claude 한도 (#332). 작은 파일 하나라 갱신마다 읽는다. 만료 검사는 보이는 쪽(freshLimits)이 한다.
-  const limits = timed('limits', loadLimits);
+  const limits = timed('limits', () => loadLimits({ now }));
   // sessionsMore: 세션 기록(장부 빼고)만 덜 읽었는지. 시작할 때의 준비 완료는 이 값으로 정한다 (7일 장부는 헤더 진행 줄로만 보인다).
   const data = { sessions, usage, limits, errors, at: now, more: Object.values(budgets).some((b) => b.exhausted), sessionsMore: Object.entries(budgets).some(([name, b]) => name !== 'usage' && b.exhausted) };
   if (prof) {
