@@ -1,5 +1,8 @@
 // 색: 팔레트, 색 코드, 테두리 글자. NO_COLOR 이면 색 코드를 넣지 않는다.
-// 팔레트는 불러올 때 한 번 고른다: AITOP_THEME(bin 의 --theme) → COLORFGBG 의 배경색 → 어두운 테마.
+// 팔레트는 불러올 때 고른다: AITOP_THEME(bin 의 --theme) → COLORFGBG 의 배경색 → 어두운 테마.
+// 실행 중에는 setTheme 이 PALETTE 와 파생 상수(BUDGET_COLOR, PHASE_COLOR)를 새 객체로 다시 묶는다 (#389).
+// ESM 은 import 한 이름이 살아 있는 바인딩이라 다른 모듈의 PALETTE.x 는 다음 그리기부터 새 값을 본다.
+// 그래서 다른 모듈은 모듈 맨 위에서 PALETTE 값을 상수에 복사해 두지 않는다 (함수 안에서 읽는다). theme.test.mjs 가 지킨다.
 // 테마는 dark(기본), light, contrast(검은 배경용 고대비) 세 가지다. auto(또는 값 없음)는 COLORFGBG 로 dark/light 를 고른다.
 
 export const NO_COLOR = Boolean(process.env.NO_COLOR);
@@ -153,7 +156,7 @@ const CONTRAST = {
 export const pickColorBlind = (env = process.env) => env.AITOP_COLOR_BLIND === '1';
 export const paletteName = (theme, colorBlind) => (colorBlind && theme !== 'contrast' ? `${theme}-cb` : theme);
 
-export const THEME = pickTheme();
+export let THEME = pickTheme();
 export const COLOR_BLIND = pickColorBlind();
 // 별칭: 값은 다른 이름과 같지만 뜻이 달라 이름을 따로 둔다. 나중에 한쪽 값만 바꿀 수 있게 쓰는 곳은 별칭으로 적는다.
 const withAliases = (p) => ({
@@ -177,7 +180,7 @@ const withAliases = (p) => ({
   tools: { ...p.tools, cowork: p.tools.claude },
 });
 export const PALETTES = Object.fromEntries(Object.entries({ dark: DARK, light: LIGHT, contrast: CONTRAST, 'dark-cb': DARK_CB, 'light-cb': LIGHT_CB }).map(([k, p]) => [k, withAliases(p)]));
-export const PALETTE = PALETTES[paletteName(THEME, COLOR_BLIND)];
+export let PALETTE = PALETTES[paletteName(THEME, COLOR_BLIND)];
 
 export const hex = (h) => [1, 3, 5].map((i) => parseInt(h.slice(i, i + 2), 16)).join(';');
 
@@ -222,9 +225,22 @@ export const osc8 = (url, t) => `\x1b]8;;${url}\x1b\\${t}\x1b]8;;\x1b\\`;
 
 // 하루 예산 경고. 주의(예상이 예산의 80% 이상)는 주의 신호색을, 초과 예상은 경고 신호색을 쓴다.
 export const BUDGET_TOKEN = { caution: 'caution', warn: 'warn' };
-export const BUDGET_COLOR = { caution: PALETTE[BUDGET_TOKEN.caution], warn: PALETTE[BUDGET_TOKEN.warn] };
+const budgetColor = (P) => ({ caution: P[BUDGET_TOKEN.caution], warn: P[BUDGET_TOKEN.warn] });
+export let BUDGET_COLOR = budgetColor(PALETTE);
 
-export const PHASE_COLOR = { tool: PALETTE.workTool, team: PALETTE.work, think: PALETTE.work, write: PALETTE.work, waiting: PALETTE.wait, idle: PALETTE.idle, ended: PALETTE.ended, done: PALETTE.done, unseen: PALETTE.unseen, stopped: PALETTE.stop };
+const phaseColor = (P) => ({ tool: P.workTool, team: P.work, think: P.work, write: P.work, waiting: P.wait, idle: P.idle, ended: P.ended, done: P.done, unseen: P.unseen, stopped: P.stop });
+export let PHASE_COLOR = phaseColor(PALETTE);
+
+// 실행 중 테마 바꾸기 (#389). theme 은 THEMES 중 하나, colorBlind 는 시작 때 정한 색약 여부가 기본이다.
+// 팔레트와 파생 상수를 함께 다시 묶는다. 설정 파일이나 환경 변수는 건드리지 않는다.
+export function setTheme(theme, colorBlind = COLOR_BLIND) {
+  if (!THEMES.includes(theme)) throw new Error(`unknown theme: ${theme}`);
+  THEME = theme;
+  PALETTE = PALETTES[paletteName(theme, colorBlind)];
+  BUDGET_COLOR = budgetColor(PALETTE);
+  PHASE_COLOR = phaseColor(PALETTE);
+  return paletteName(theme, colorBlind);
+}
 
 // 상자 테두리. 포커스가 있으면 강조색으로, 색이 없으면 굵은 선으로 구분한다.
 export const EDGE = {

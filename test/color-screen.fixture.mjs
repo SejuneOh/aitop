@@ -5,11 +5,16 @@ process.env.TZ = 'UTC';
 const { setLang } = await import('../src/i18n.mjs');
 const { render } = await import('../src/ui.mjs');
 const { setNow } = await import('../src/ui/draw.mjs');
-const { _setLinks } = await import('../src/ui/theme.mjs');
+const { _setLinks, setTheme } = await import('../src/ui/theme.mjs');
 const { session, ROOT } = await import('./detail-fixture.mjs');
 
 setLang('ko');
 _setLinks(false);
+// AITOP_SET_THEME=<팔레트 이름>(예: light-cb) 이면 시작 팔레트로 모듈을 다 불러온 뒤 실행 중에 그 팔레트로 바꿔서 그린다 (#389).
+if (process.env.AITOP_SET_THEME) {
+  const [theme, cb] = process.env.AITOP_SET_THEME.split('-');
+  setTheme(theme, cb === 'cb');
+}
 const at = Date.parse('2026-10-30T05:00:00Z');
 // 그릴 때 시계를 다시 읽으므로 지금 시각을 고정한다.
 Date.now = () => at;
