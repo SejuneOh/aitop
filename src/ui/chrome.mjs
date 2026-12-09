@@ -84,10 +84,10 @@ function helpLines(list, w = Infinity) {
       const next = list.slice(i + 1);
       const block = next.slice(0, Math.max(0, next.findIndex((e) => e[1] == null)) || next.length);
       kw = Math.min(cap, Math.max(12, ...block.filter((e) => e[1]).map((e) => width(e[0]) + gap)));
-      out.push([{ t: k, fg: PALETTE.brand, bold: true }]);
+      out.push([{ t: k, fg: PALETTE.focus, bold: true }]);
       return;
     }
-    const look = { fg: dim ? PALETTE.info : PALETTE.muted };
+    const look = { fg: dim ? PALETTE.subtle : PALETTE.muted };
     const room = w - kw;
     const parts = v && room >= HELP_WRAP_MIN && width(v) > room ? wrapWords(v, room) : [v];
     out.push([{ t: pad(k, kw), fg: PALETTE.text, bold: !dim }, { t: parts[0], ...look }]);
@@ -98,7 +98,7 @@ function helpLines(list, w = Infinity) {
 
 // 줄이 넘치면 scroll 만큼 내려 보이고, 아래에 남은 줄이 있으면 마지막 줄에 알린다.
 function windowOf(lines, n, scroll) {
-  const more = (k) => [{ t: t('help.more', { n: k }), fg: PALETTE.info, italic: true }];
+  const more = (k) => [{ t: t('help.more', { n: k }), fg: PALETTE.subtle, italic: true }];
   const part = lines.slice(scroll, scroll + n);
   const left = lines.length - scroll - n;
   return left > 0 ? [...part.slice(0, n - 1), more(left + 1)] : part;
@@ -120,12 +120,12 @@ export function help(W, H, view = {}, open = false) {
   // PgUp·PgDn 한 번에 넘길 줄 수: 보이는 줄에서 한 줄을 겹쳐 남긴다.
   view.helpPage = Math.max(1, rows - 1);
   view.helpScroll = scroll;
-  if (wide) return box(title, W, H, windowOf(cols[0], rows, scroll), windowOf(cols[1], rows, scroll), leftW, PALETTE.brand);
-  return box(title, W, H, null, windowOf(cols[0], rows, scroll), 0, PALETTE.brand);
+  if (wide) return box(title, W, H, windowOf(cols[0], rows, scroll), windowOf(cols[1], rows, scroll), leftW, PALETTE.focus);
+  return box(title, W, H, null, windowOf(cols[0], rows, scroll), 0, PALETTE.focus);
 }
 
 // 키 칩. 색이 없으면 [f] 처럼 괄호로 보인다.
-export const keyChip = (k) => (NO_COLOR ? { t: `[${k}]` } : { t: ` ${k} `, fg: PALETTE.chipText, bg: PALETTE.muted, bold: true });
+export const keyChip = (k) => (NO_COLOR ? { t: `[${k}]` } : { t: ` ${k} `, fg: PALETTE.onChip, bg: PALETTE.chipBg, bold: true });
 
 export const keyLabel = (v) => ({ t: ` ${v}   `, fg: PALETTE.muted });
 
@@ -187,7 +187,7 @@ export function hintBar(items, W, right = '', rightPrio = null) {
   }
   const segs = segsOf(list);
   const used = wOf(list);
-  if (rightFits(list)) segs.push({ t: ' '.repeat(W - used - width(right)) }, { t: right, fg: PALETTE.info });
+  if (rightFits(list)) segs.push({ t: ' '.repeat(W - used - width(right)) }, { t: right, fg: PALETTE.subtle });
   return line(segs, W);
 }
 
@@ -201,7 +201,7 @@ function toastItem(view, now = Date.now()) {
   if (!x || now >= x.until) return [];
   const vars = x.key === 'foot.firstRun' ? { keys: firstRunKeys(getLang(), { enter: view.detailToggle !== false }) } : x.vars;
   // keep 만으로 넘치면 ⏎ 칩 다음으로 줄이거나 뺀다 (? q 는 남긴다).
-  return [{ segs: [{ t: t(x.key, vars), fg: TOAST_OK.includes(x.key) ? PALETTE.busy : PALETTE.waiting, bold: true }, { t: '   ' }], keep: true, keepDrop: 2, squeeze: true }];
+  return [{ segs: [{ t: t(x.key, vars), fg: TOAST_OK.includes(x.key) ? PALETTE.ok : PALETTE.wait, bold: true }, { t: '   ' }], keep: true, keepDrop: 2, squeeze: true }];
 }
 
 // 표(깊이 0) 키 줄의 칩 (#375). 자리와 빠지는 순서는 help.mjs 의 BAR 표를 따른다. 여기서는 언제 보일지와 지금 라벨만 정한다.
@@ -274,8 +274,8 @@ export function footer(view, W, matched, sel) {
   // 도움말이 열려 있으면 ↑↓ 는 도움말을 스크롤하고 ? · Esc 는 닫는다.
   if (view.help) return hintBar([{ k: '↑↓', t: t('key.scroll') }, { k: 'Home End', t: t('key.ends') }, { k: '?', t: t('foot.closeHelp'), keep: true }, { k: 'Esc', t: t('key.close') }, { k: 'q', t: t('key.quit'), keep: true }], W, RO);
   if (view.searching) {
-    const input = NO_COLOR ? [{ t: '[/]' }] : [{ t: ' / ', fg: PALETTE.chipText, bg: PALETTE.brand, bold: true }];
-    return hintBar([{ segs: [...input, { t: ` ${view.filter ?? ''}`, fg: PALETTE.text, bold: true }, { t: glyphs().cursor, fg: PALETTE.brand }, { t: `  ${t('foot.count', { n: matched })}   `, fg: PALETTE.muted }], keep: true }, { k: '⏎', t: t('key.apply'), keep: true }, { k: 'Esc', t: t('foot.clear'), keep: true }], W);
+    const input = NO_COLOR ? [{ t: '[/]' }] : [{ t: ' / ', fg: PALETTE.onChip, bg: PALETTE.focus, bold: true }];
+    return hintBar([{ segs: [...input, { t: ` ${view.filter ?? ''}`, fg: PALETTE.text, bold: true }, { t: glyphs().cursor, fg: PALETTE.focus }, { t: `  ${t('foot.count', { n: matched })}   `, fg: PALETTE.muted }], keep: true }, { k: '⏎', t: t('key.apply'), keep: true }, { k: 'Esc', t: t('foot.clear'), keep: true }], W);
   }
   // 깊이별 키 줄 (#374). 본문(diff·원본)은 같은 모양이고 이전·다음과 돌아갈 곳 이름만 다르다. 폭이 모자라면 Home End 가 먼저 빠진다.
   const DEPTH_KEYS = {
@@ -289,7 +289,7 @@ export function footer(view, W, matched, sel) {
   // 세션이 하나도 없으면 쓸 수 있는 키만 남긴다.
   if (!view.filter && !view.data?.sessions?.length) return hintBar([ended, ...tail], W, RO);
   // 검색어가 걸려 있으면 / 칩 자리에 검색어와 지우기 묶음을 둔다 (늘 남김).
-  const search = view.filter ? [{ segs: [{ t: ` /${view.filter} `, fg: PALETTE.chipText, bg: PALETTE.brand, bold: true }, { t: ` ${t('foot.count', { n: matched })} `, fg: PALETTE.muted }, keyChip('Esc'), keyLabel(t('foot.clearSearch'))], keep: true, keepDrop: 1 }] : [];
+  const search = view.filter ? [{ segs: [{ t: ` /${view.filter} `, fg: PALETTE.onChip, bg: PALETTE.focus, bold: true }, { t: ` ${t('foot.count', { n: matched })} `, fg: PALETTE.muted }, keyChip('Esc'), keyLabel(t('foot.clearSearch'))], keep: true, keepDrop: 1 }] : [];
   // 첫 실행 토스트가 떠 있는 동안은 그 글이 말하는 ⏎ 칩을 뺀다 (80칸에 ? q 가 온전히 남게).
   const chips = tableChips(view, sel).filter((c) => !(firstRunOn(view) && c.id === 'enter'));
   // ⊘ 읽기전용은 덜 쓰는 칩(e c y a)보다 먼저 남긴다. 140칸에서도 보이게.

@@ -39,7 +39,7 @@ export const ROOMY = 16;
 // ▸ src/ui.mjs   편집 ×3   새 파일   14:02. 파일 이름은 진하게, 폴더는 흐리게.
 // 줄 수는 편집마다 더한 값이라 git diff 처럼 읽히지 않게 목록에는 넣지 않는다. 좁으면 시각, 새 파일 표시 순으로 뺀다.
 export function fileRow(f, cwd, w, selected) {
-  const tail = [{ t: `${GAP}${tr('detail.edits', { n: f.edits })}`, fg: PALETTE.muted }, ...(f.created ? [{ t: `${GAP}${tr('detail.newFile')}`, fg: PALETTE.brand }] : []), { t: `${GAP}${hhmm(f.at)}`, fg: PALETTE.info }];
+  const tail = [{ t: `${GAP}${tr('detail.edits', { n: f.edits })}`, fg: PALETTE.muted }, ...(f.created ? [{ t: `${GAP}${tr('detail.newFile')}`, fg: PALETTE.focus }] : []), { t: `${GAP}${hhmm(f.at)}`, fg: PALETTE.subtle }];
   const tailW = () => tail.reduce((a, x) => a + width(x.t), 0);
   while (tail.length > 1 && w - 2 * BAND_PAD - tailW() < 12) tail.pop();
   const pathW = Math.max(1, w - 2 * BAND_PAD - tailW());
@@ -48,23 +48,23 @@ export function fileRow(f, cwd, w, selected) {
   const quiet = f.hidden || f.noise;
   return fill(
     [
-      { t: pad(selected ? '▸' : '', BAND_PAD), fg: PALETTE.brand, bold: true },
+      { t: pad(selected ? '▸' : '', BAND_PAD), fg: PALETTE.focus, bold: true },
       { t: path.slice(0, cut), fg: PALETTE.muted },
       { t: pad(path.slice(cut), pathW - width(path.slice(0, cut))), fg: quiet ? PALETTE.muted : PALETTE.text, bold: !quiet },
       ...tail,
     ],
     w,
-    selected ? PALETTE.rowFocus : PALETTE.bar,
+    selected ? PALETTE.bgSelect : PALETTE.bgBand,
   );
 }
 
 // 변경 조각을 고친 순서의 역순(최신 먼저)으로, 조각마다 시각 · 누가 · 위치 머리를 달아 보인다.
 // 같은 파일을 여러 번 고치면 줄 번호 기준이 매번 달라져 하나의 diff 로 합칠 수 없다.
 export function diffBody(f, w) {
-  if (f.hidden) return [[INDENT, { t: tr('detail.hidden'), fg: PALETTE.info, italic: true }]];
+  if (f.hidden) return [[INDENT, { t: tr('detail.hidden'), fg: PALETTE.subtle, italic: true }]];
   // 원격 세션(#308)은 파일 통계만 받고 변경 내용은 가져오지 않는다.
-  if (f.remote) return [[INDENT, { t: tr('detail.remoteDiff'), fg: PALETTE.info, italic: true }]];
-  if (!f.hunks.length) return [[INDENT, { t: tr(f.deleted ? 'detail.deleted' : 'detail.noHunks'), fg: PALETTE.info, italic: true }]];
+  if (f.remote) return [[INDENT, { t: tr('detail.remoteDiff'), fg: PALETTE.subtle, italic: true }]];
+  if (!f.hunks.length) return [[INDENT, { t: tr(f.deleted ? 'detail.deleted' : 'detail.noHunks'), fg: PALETTE.subtle, italic: true }]];
   const nums = w >= 50;
   const textW = w - 1 - (nums ? 5 : 0);
   const out = [];
@@ -72,19 +72,19 @@ export function diffBody(f, w) {
     const head = h.unnumbered ? `@@ ${h.context ?? ''}`.trimEnd() : `@@ -${h.oldStart},${h.oldLines} +${h.newStart},${h.newLines} @@`;
     // 소스가 붙인 '메인' 은 지금 언어로 바꾸고, 팀원 이름은 그대로 둔다.
     const who = h.agent == null || h.agent === STRINGS.ko['detail.main'] ? tr('detail.main') : h.agent;
-    out.push([{ t: `${clock(h.at)} · ${who} · ${head}`, fg: PALETTE.tool, dim: true }]);
+    out.push([{ t: `${clock(h.at)} · ${who} · ${head}`, fg: PALETTE.code, dim: true }]);
     let n = h.newStart;
     for (const l of h.lines) {
       const k = l[0];
       // 줄 번호를 모르는 변경(Codex)은 번호 칸을 비운다.
-      const no = { t: pad(k === '-' || h.unnumbered ? '' : String(n), 4, 'right') + ' ', fg: PALETTE.info };
+      const no = { t: pad(k === '-' || h.unnumbered ? '' : String(n), 4, 'right') + ' ', fg: PALETTE.subtle };
       if (k !== '-') n++;
-      const seg = k === '+' ? { fg: PALETTE.busy, bg: PALETTE.addBg } : k === '-' ? { fg: PALETTE.alert, bg: PALETTE.delBg } : { fg: PALETTE.muted };
+      const seg = k === '+' ? { fg: PALETTE.diffAdd, bg: PALETTE.diffAddBg } : k === '-' ? { fg: PALETTE.diffDel, bg: PALETTE.diffDelBg } : { fg: PALETTE.muted };
       out.push([...(nums ? [no] : []), { ...seg, t: pad(l, textW) }]);
     }
-    if (h.cut) out.push([{ t: tr('detail.cut', { n: h.cut }), fg: PALETTE.info, italic: true }]);
+    if (h.cut) out.push([{ t: tr('detail.cut', { n: h.cut }), fg: PALETTE.subtle, italic: true }]);
   }
-  if (f.dropped) out.push([{ t: tr('detail.dropped', { n: f.dropped }), fg: PALETTE.info, italic: true }]);
+  if (f.dropped) out.push([{ t: tr('detail.dropped', { n: f.dropped }), fg: PALETTE.subtle, italic: true }]);
   return out.map((r) => [INDENT, ...r]);
 }
 
@@ -98,22 +98,22 @@ export function diffScreen(s, files, f, W, H, view) {
     const room = w - 10 - width(meta);
     const stats = [tr('detail.diffStats', { e: f.edits, a: f.add, d: f.del }), ` · ×${f.edits}`, ''].find((x) => room - width(x) >= 12) ?? '';
     const name = truncateLeft(relPath(s.cwd, f.path), Math.max(8, room - width(stats)));
-    const label = [{ t: '‹ ', fg: PALETTE.brand, bold: true }, { t: name, fg: PALETTE.text, bold: true }, { t: stats, fg: PALETTE.info }];
-    return [rule(label, meta, w, PALETTE.brand), ...(rows >= ROOMY ? [[]] : [])];
+    const label = [{ t: '‹ ', fg: PALETTE.focus, bold: true }, { t: name, fg: PALETTE.text, bold: true }, { t: stats, fg: PALETTE.subtle }];
+    return [rule(label, meta, w, PALETTE.focus), ...(rows >= ROOMY ? [[]] : [])];
   };
-  const title = [{ t: `${tr('view.diff')} · `, fg: PALETTE.brand, bold: true }, { t: s.name ?? s.tool ?? '', fg: PALETTE.text, bold: true }];
+  const title = [{ t: `${tr('view.diff')} · `, fg: PALETTE.focus, bold: true }, { t: s.name ?? s.tool ?? '', fg: PALETTE.text, bold: true }];
   return bodyScreen({ title, head, body: diffBody(f, inner), W, H, view, scrollKey: 'diffScroll', pageKey: 'diffPage' });
 }
 
 // 사용자 입력(❯)만 진하게 두고 나머지 본문은 흐리게. 파일 목록에 들어가 있으면(dim) 전부 흐리게.
 export function activity(s, n, dim = false) {
   const tc = PALETTE.tools[s.tool];
-  const icon = { prompt: { t: '❯ ', fg: tc, bold: true }, tool: { t: `${glyphs().event} `, fg: PALETTE.tool }, reply: { t: '↳ ', fg: PALETTE.muted } };
+  const icon = { prompt: { t: '❯ ', fg: tc, bold: true }, tool: { t: `${glyphs().event} `, fg: PALETTE.code }, reply: { t: '↳ ', fg: PALETTE.muted } };
   // 기록 줄 순서와 시각이 어긋날 때가 있어(병렬 도구 호출 등) 시각 순으로 다시 정렬한다. 같은 시각이면 기록 순서를 지킨다.
   const events = [...(s.events ?? [])].sort((a, b) => a.at - b.at).slice(-n);
-  if (!events.length) return [[INDENT, { t: tr('detail.noActivity'), fg: PALETTE.info, italic: true }]];
-  const rows = events.map((e) => [INDENT, { t: clock(e.at) + '  ', fg: PALETTE.info }, icon[e.kind], { t: e.text, fg: e.kind === 'prompt' ? PALETTE.text : PALETTE.muted, bold: e.kind === 'prompt' }]);
-  return dim ? rows.map((r) => r.map((x) => ({ ...x, fg: PALETTE.info, bold: false }))) : rows;
+  if (!events.length) return [[INDENT, { t: tr('detail.noActivity'), fg: PALETTE.subtle, italic: true }]];
+  const rows = events.map((e) => [INDENT, { t: clock(e.at) + '  ', fg: PALETTE.subtle }, icon[e.kind], { t: e.text, fg: e.kind === 'prompt' ? PALETTE.text : PALETTE.muted, bold: e.kind === 'prompt' }]);
+  return dim ? rows.map((r) => r.map((x) => ({ ...x, fg: PALETTE.subtle, bold: false }))) : rows;
 }
 
 // 최근 활동 가로줄 뒤에 붙는 시간별 토큰 막대: '── 최근 활동  ▁▁▃█▂ 24시간 ──'. 한 칸이 1시간이고 오른쪽 끝이 지금이다.
@@ -123,7 +123,7 @@ export function activitySpark(s, room, dim = false) {
   const all = activitySeries(s.activity, NOW);
   if (!all.some((x) => x > 0)) return [];
   for (const n of [24, 12]) {
-    const tail = { t: tr('detail.hours', { n }), fg: PALETTE.info };
+    const tail = { t: tr('detail.hours', { n }), fg: PALETTE.subtle };
     const bar = levelBar(all.slice(-n)).map((x) => (dim ? { ...x, fg: PALETTE.faint } : x));
     const segs = [{ t: '  ' }, ...bar, dim ? { ...tail, fg: PALETTE.faint } : tail];
     if (segsWidth(segs) <= room) return segs;
@@ -138,7 +138,7 @@ export const TAB_WINDOW = 3;
 // 숨긴 탭 수는 숨긴 쪽에 따로 붙인다: 이번 지시  … +2  T4  T3  ‹T2›  … +1  전체.
 // 폭이 모자라면 가운데 탭 → … +N → '이번 지시' 이름 → 고르지 않은 양끝 탭 순으로 줄여, 고른 탭은 늘 남긴다.
 export function tabsLine(tabs, tab, w) {
-  const seg = (x, short) => (x.key === tab.key ? { t: `‹${tabLabel(x)}›`, fg: PALETTE.text, bg: PALETTE.rowSel, bold: true } : { t: tabLabel(x, short), fg: PALETTE.muted });
+  const seg = (x, short) => (x.key === tab.key ? { t: `‹${tabLabel(x)}›`, fg: PALETTE.text, bg: PALETTE.bgTab, bold: true } : { t: tabLabel(x, short), fg: PALETTE.muted });
   const turns = tabs.slice(1, -1);
   const at = turns.findIndex((t) => t.key === tab.key);
   const start = at >= TAB_WINDOW ? at - TAB_WINDOW + 1 : 0;
@@ -152,9 +152,9 @@ export function tabsLine(tabs, tab, w) {
     const after = turns.length - before - shown.length;
     const parts = [];
     if (ends.includes(tabs[0])) parts.push(seg(tabs[0], short));
-    if (marks && before) parts.push({ t: `… +${before}`, fg: PALETTE.info });
+    if (marks && before) parts.push({ t: `… +${before}`, fg: PALETTE.subtle });
     parts.push(...shown.map((t) => seg(t, short)));
-    if (marks && after) parts.push({ t: `… +${after}`, fg: PALETTE.info });
+    if (marks && after) parts.push({ t: `… +${after}`, fg: PALETTE.subtle });
     if (ends.includes(tabs.at(-1))) parts.push(seg(tabs.at(-1), short));
     return parts.flatMap((x) => [x, { t: '  ' }]);
   };
@@ -168,10 +168,10 @@ export function tabsLine(tabs, tab, w) {
 
 // 탭 아래 설명: 지시면 시각과 첫 줄, 전체면 편집 수.
 export function tabNote(tab, files) {
-  if (tab.key === 'all') return [{ t: tr('detail.allNote', { n: files.reduce((a, f) => a + f.edits, 0) }), fg: PALETTE.info, italic: true }];
+  if (tab.key === 'all') return [{ t: tr('detail.allNote', { n: files.reduce((a, f) => a + f.edits, 0) }), fg: PALETTE.subtle, italic: true }];
   const p = tab.turn;
   const edits = files.reduce((a, f) => a + f.edits, 0);
-  return [{ t: p ? `${hhmm(p.at)} "${p.text}"` : tr('detail.noTurn'), fg: PALETTE.info, italic: true }, ...(edits ? [{ t: tr('detail.editCount', { n: edits }), fg: PALETTE.muted }] : [])];
+  return [{ t: p ? `${hhmm(p.at)} "${p.text}"` : tr('detail.noTurn'), fg: PALETTE.subtle, italic: true }, ...(edits ? [{ t: tr('detail.editCount', { n: edits }), fg: PALETTE.muted }] : [])];
 }
 
 // 허락을 기다리는 요청을 폭에 맞춰 여러 줄로 나눈다. 명령은 띄어쓰기와 상관없이 글자 단위로 끊어 빠짐없이 보인다.
@@ -238,7 +238,7 @@ export function requestBlock(s, w, max = REQUEST_LINES) {
     while (last.length && width(last.join('')) + width(mark) > textW) last.pop();
     lines[max - 1] = last.join('') + mark;
   }
-  return [rule([{ t: tr('detail.request'), fg: PALETTE.waiting, bold: true }], '', w), ...lines.map((l) => [INDENT, { t: l, fg: PALETTE.text }])];
+  return [rule([{ t: tr('detail.request'), fg: PALETTE.wait, bold: true }], '', w), ...lines.map((l) => [INDENT, { t: l, fg: PALETTE.text }])];
 }
 
 // ── 아티팩트 N ── 구획 (#305): Artifact 도구로 게시한 것이 있을 때만. 한 줄에 제목 · v1→v3 · 시각 · 링크 · 바로 수정 · 공개(조직 공유).
@@ -258,14 +258,14 @@ function linkLabel(url, full) {
 // selected: 목록에 들어가(v) 고른 줄. 들여 쓰기 자리에 ▸ 를 두고 배경을 칠해 폭은 그대로다.
 export function artifactRow(a, w, selected = false) {
   const textW = Math.max(1, w - width(INDENT.t));
-  const sep = { t: ' · ', fg: PALETTE.info };
+  const sep = { t: ' · ', fg: PALETTE.subtle };
   const url = artifactLink(a.url);
   const ver = a.to == null ? null : a.from != null && a.from !== a.to ? `v${a.from}→v${a.to}` : `v${a.to}`;
-  const tags = [a.edits && { t: tr('detail.artEdits'), fg: PALETTE.muted }, audienceKind(a.audience) && { t: tr(audienceKind(a.audience) === 'org' ? 'detail.artOrg' : 'detail.artPublic'), fg: PALETTE.waiting, bold: true }].filter(Boolean);
-  const link = (full) => (url ? [sep, { t: linkLabel(url, full), fg: PALETTE.info, link: url }] : []);
+  const tags = [a.edits && { t: tr('detail.artEdits'), fg: PALETTE.muted }, audienceKind(a.audience) && { t: tr(audienceKind(a.audience) === 'org' ? 'detail.artOrg' : 'detail.artPublic'), fg: PALETTE.wait, bold: true }].filter(Boolean);
+  const link = (full) => (url ? [sep, { t: linkLabel(url, full), fg: PALETTE.subtle, link: url }] : []);
   const title = a.title || (url ? linkLabel(url, false) : '-');
   const head = [...(ver ? [sep, { t: ver, fg: PALETTE.muted }] : [])];
-  const time = Number.isFinite(a.at) ? [sep, { t: hhmm(a.at), fg: PALETTE.info }] : [];
+  const time = Number.isFinite(a.at) ? [sep, { t: hhmm(a.at), fg: PALETTE.subtle }] : [];
   const tagSegs = tags.flatMap((x) => [sep, x]);
   // 자리가 모자라면 주소 전체 → 표시(바로 수정·공개) → 시각 → 버전 순으로 줄이고, 짧은 링크는 끝까지 남긴다.
   const options = [
@@ -280,8 +280,8 @@ export function artifactRow(a, w, selected = false) {
   const want = (k) => (k === 0 ? width(title) : Math.min(width(title), TITLE_MIN));
   const rest = options.find((o, k) => textW - segsWidth(o) >= want(k)) ?? [];
   const titleW = Math.max(1, textW - segsWidth(rest));
-  const row = [selected ? { t: '▸', fg: PALETTE.brand, bold: true } : INDENT, { t: truncate(title, titleW), fg: PALETTE.text, bold: true }, ...rest];
-  return selected ? fill(row, w, PALETTE.rowFocus) : row;
+  const row = [selected ? { t: '▸', fg: PALETTE.focus, bold: true } : INDENT, { t: truncate(title, titleW), fg: PALETTE.text, bold: true }, ...rest];
+  return selected ? fill(row, w, PALETTE.bgSelect) : row;
 }
 
 // view.focus 가 'artifacts' 면 고른 줄(view.artifactId)이 보이게 창을 옮기고, 구획 왼쪽에 ▌ 막대를 세운다 (변경 파일 목록과 같은 모양).
@@ -290,7 +290,7 @@ export function artifactBlock(s, w, max = ARTIFACT_LINES + 1, view = null, lit =
   const list = s.artifacts ?? [];
   if (!list.length || max < 2) return [];
   const focused = view?.focus === 'artifacts';
-  const gutter = focused ? [{ t: glyphs().select, fg: PALETTE.brand }] : [];
+  const gutter = focused ? [{ t: glyphs().select, fg: PALETTE.focus }] : [];
   const inner = w - segsWidth(gutter);
   const slots = max - 1;
   // PgUp·PgDn 한 번에 옮길 줄 수 (keys.mjs 가 쓴다).
@@ -301,7 +301,7 @@ export function artifactBlock(s, w, max = ARTIFACT_LINES + 1, view = null, lit =
   const more = list.length - shown.length;
   const meta = [more ? `+${more}` : '', focused ? '' : 'v'].filter(Boolean).join(' · ');
   const hot = focused || lit;
-  const head = rule([{ t: tr('detail.artifacts', { n: list.length }), fg: hot ? PALETTE.brand : PALETTE.text, bold: true }], meta, inner, hot ? PALETTE.brand : PALETTE.line);
+  const head = rule([{ t: tr('detail.artifacts', { n: list.length }), fg: hot ? PALETTE.focus : PALETTE.text, bold: true }], meta, inner, hot ? PALETTE.focus : PALETTE.border);
   return [head, ...shown.map((a, k) => artifactRow(a, inner, start + k === sel))].map((r) => [...gutter, ...r]);
 }
 
@@ -325,19 +325,19 @@ export function rightColumn(s, w, rows, view, lit = view?.focus === 'detail' ? s
   const files = filesForTab(s, tab);
   // 이번 지시에 고친 파일이 없으면 한 줄로 접고 남는 줄을 최근 활동에 준다. 목록에 들어가면(f) 다시 펼친다.
   if (!files.length && !focused) {
-    const folded = rule([{ t: tr('detail.files'), fg: PALETTE.text, bold: true }, { t: tr('detail.tabNone', { tab: tabLabel(tab) }), fg: PALETTE.muted }], tr('detail.allFiles', { n: all.length }), w, lit === 'files' ? PALETTE.brand : PALETTE.line);
+    const folded = rule([{ t: tr('detail.files'), fg: PALETTE.text, bold: true }, { t: tr('detail.tabNone', { tab: tabLabel(tab) }), fg: PALETTE.muted }], tr('detail.allFiles', { n: all.length }), w, lit === 'files' ? PALETTE.focus : PALETTE.border);
     return [folded, activityRule(), ...activity(s, rows - 2)];
   }
 
   // 목록에 들어가 있으면 구획 왼쪽에 ▌ 막대를 세우고 가로줄을 강조색으로 바꾼다.
-  const gutter = focused ? [{ t: glyphs().select, fg: PALETTE.brand }] : [];
+  const gutter = focused ? [{ t: glyphs().select, fg: PALETTE.focus }] : [];
   const inner = w - segsWidth(gutter);
   const tier = rows >= ROOMY ? 3 : rows >= 11 ? 2 : 1;
   const hot = focused || lit === 'files';
-  const label = [{ t: tr('detail.files'), fg: hot ? PALETTE.brand : PALETTE.text, bold: true }, ...(tier === 1 ? [{ t: ` · ${tabLabel(tab)}`, fg: PALETTE.muted }] : [])];
+  const label = [{ t: tr('detail.files'), fg: hot ? PALETTE.focus : PALETTE.text, bold: true }, ...(tier === 1 ? [{ t: ` · ${tabLabel(tab)}`, fg: PALETTE.muted }] : [])];
   // git diff 가 아니라 Edit/Write 기록이고 Bash 로 바꾼 파일은 빠진다는 것을 화면에서 바로 알 수 있게 한다.
   const meta = `${tr('detail.filesMeta', { n: files.length })}${focused ? '' : ' · f'}`;
-  const head = [rule(label, meta, inner, hot ? PALETTE.brand : PALETTE.line)];
+  const head = [rule(label, meta, inner, hot ? PALETTE.focus : PALETTE.border)];
   // 11~15 줄에서는 지시 문장이 탭에 밀려 사라지지 않게 그 자리를 먼저 남긴다.
   const note = tabNote(tab, files);
   const noteW = tier === 2 ? Math.min(note.reduce((a, x) => a + width(x.t), 0), Math.floor(inner / 2)) + 1 : 0;
@@ -355,9 +355,9 @@ export function rightColumn(s, w, rows, view, lit = view?.focus === 'detail' ? s
   const start = selIdx >= slots ? selIdx - slots + 1 : 0;
   const shown = files.slice(start, start + slots);
   const list = [];
-  if (!files.length) list.push(fill([BAND_LEFT, { t: tr('detail.noFiles'), fg: PALETTE.info, italic: true }, { t: `${GAP}${focused ? '←/→' : `${tr('detail.fThen')} ←/→`} ${tr('detail.otherPrompts')}`, fg: PALETTE.info }], inner, PALETTE.bar));
+  if (!files.length) list.push(fill([BAND_LEFT, { t: tr('detail.noFiles'), fg: PALETTE.subtle, italic: true }, { t: `${GAP}${focused ? '←/→' : `${tr('detail.fThen')} ←/→`} ${tr('detail.otherPrompts')}`, fg: PALETTE.subtle }], inner, PALETTE.bgBand));
   shown.forEach((f, k) => list.push(fileRow(f, s.cwd, inner, start + k === selIdx)));
-  if (overflow) list.push(fill([BAND_LEFT, { t: tr('detail.moreFiles', { n: files.length - shown.length }), fg: PALETTE.muted }], inner, PALETTE.bar));
+  if (overflow) list.push(fill([BAND_LEFT, { t: tr('detail.moreFiles', { n: files.length - shown.length }), fg: PALETTE.muted }], inner, PALETTE.bgBand));
   const block = [...head, ...(gap ? [[]] : []), ...list, ...(gap ? [[]] : [])];
   const R = block.map((segs) => [...gutter, ...segs]);
   R.push(activityRule(), ...activity(s, rows - R.length - 1, focused));
@@ -403,13 +403,13 @@ function kindText(s) {
 export function summaryLines(s, w, frame, view) {
   const g = glyph(s, frame);
   const phase = [{ ...g, t: g.t + ' ' }, { t: phaseText(s.phase) || s.status, fg: PHASE_COLOR[s.phase?.kind] ?? PALETTE.text, bold: true }];
-  const sep = { t: ' · ', fg: PALETTE.info };
+  const sep = { t: ' · ', fg: PALETTE.subtle };
   const cache = cacheState(s);
   const optional = [
-    s.branch && [sep, { t: s.branch, fg: PALETTE.info }],
+    s.branch && [sep, { t: s.branch, fg: PALETTE.subtle }],
     // Cowork(#304)는 실행 방식(local-agent), Codex(#306)는 열린 곳을 붙인다 (kindText).
-    s.kind && [sep, { t: kindText(s), fg: PALETTE.info }],
-    s.startedAt && [sep, { t: tr('detail.startedAgo', { at: hhmm(s.startedAt), ago: fmtAgo(NOW - s.startedAt) }), fg: PALETTE.info }],
+    s.kind && [sep, { t: kindText(s), fg: PALETTE.subtle }],
+    s.startedAt && [sep, { t: tr('detail.startedAgo', { at: hhmm(s.startedAt), ago: fmtAgo(NOW - s.startedAt) }), fg: PALETTE.subtle }],
     // 캐시 남은 시간은 표의 STATUS 칸과 같은 짧은 글로, 가장 먼저 뺀다.
     cache && [sep, { t: cache.text, fg: cache.fg, bold: cache.bold }],
   ].filter(Boolean);
@@ -428,16 +428,16 @@ export function summaryLines(s, w, frame, view) {
   // 프롬프트 캐시 적중률 (#334). 토큰 내역을 모르는 도구(분모 0)는 붙이지 않는다.
   const rate = hitText(cacheHitRate(t));
   const hit = rate ? `·${tr('detail.cacheHitShort', { r: rate })}` : '';
-  const parts = { segs: [{ t: ' (', fg: PALETTE.info }, { t: tr('detail.tokenParts', { i: fmtTokens(t.input), o: fmtTokens(t.output), c: fmtTokens((t.cacheRead ?? 0) + (t.cacheWrite ?? 0)) }) + hit, fg: PALETTE.info }, { t: ')', fg: PALETTE.info }], drop: 3 };
+  const parts = { segs: [{ t: ' (', fg: PALETTE.subtle }, { t: tr('detail.tokenParts', { i: fmtTokens(t.input), o: fmtTokens(t.output), c: fmtTokens((t.cacheRead ?? 0) + (t.cacheWrite ?? 0)) }) + hit, fg: PALETTE.subtle }, { t: ')', fg: PALETTE.subtle }], drop: 3 };
   const sub = t.subCount ? { segs: [{ t: tr('detail.sub', { n: t.subCount }), fg: PALETTE.muted }], drop: 2 } : null;
   const cost = s.cost != null ? { segs: [sep, ...(net ? [{ t: tr('detail.netTag'), fg: PALETTE.muted }] : []), { t: money(net ? s.costNoCache : s.cost, s.costUnknown), fg: PALETTE.money, bold: true }] } : null;
   let ctx = null;
   if (s.context?.window) {
     const r = Math.min(1, Math.max(0, s.context.used / s.context.window || 0));
     const hot = r >= 0.85;
-    ctx = { segs: [sep, { t: 'ctx ', fg: PALETTE.info }, { t: `${Math.round(r * 100)}%`, fg: hot ? PALETTE.alert : PALETTE.muted }], drop: 1 };
+    ctx = { segs: [sep, { t: 'ctx ', fg: PALETTE.subtle }, { t: `${Math.round(r * 100)}%`, fg: hot ? PALETTE.warn : PALETTE.muted }], drop: 1 };
   }
-  const pid = s.pid ? { segs: [sep, { t: `pid ${s.pid}`, fg: PALETTE.info }], drop: 4 } : null;
+  const pid = s.pid ? { segs: [sep, { t: `pid ${s.pid}`, fg: PALETTE.subtle }], drop: 4 } : null;
   // 둘째 줄은 상태 글자 아래에 맞춰 2칸 들여 쓴다.
   const second = fitGroups([total, sub, parts, cost, ctx, pid], w - 2);
   return [first, [{ t: '  ' }, ...second]];
@@ -448,7 +448,7 @@ export function summaryLines(s, w, frame, view) {
 // 2줄: 상태 · 캐시 · 비용 · ctx · 파일 N · 아티팩트 N. 아티팩트 → 파일 → 캐시 → ctx 순으로 뺀다.
 // 응답 대기면 --show-requests 를 켰을 때만 남는 폭에 요청 첫 줄을 붙인다 (요청 본문은 그 옵션 없이 내보내지 않는다).
 export function previewLines(s, w, frame, view) {
-  const sep = { t: ' · ', fg: PALETTE.info };
+  const sep = { t: ' · ', fg: PALETTE.subtle };
   const meta = tr('preview.open');
   // rule 의 머리(── ) 3칸, 라벨 뒤 ' ─' 2칸, 메타 꼬리(' d 상세 ─') 를 뺀 폭이 라벨 자리다.
   const labelW = Math.max(1, w - 5 - (width(meta) + 3));
@@ -456,7 +456,7 @@ export function previewLines(s, w, frame, view) {
   const path = tilde(s.cwd ?? '');
   const room = labelW - segsWidth(name.segs) - 3;
   const folder = path && room >= 8 ? { segs: [sep, { t: truncateLeft(path, Math.min(width(path), room)), fg: PALETTE.muted }], drop: 1 } : null;
-  const branch = s.branch ? { segs: [sep, { t: s.branch, fg: PALETTE.info }], drop: 2 } : null;
+  const branch = s.branch ? { segs: [sep, { t: s.branch, fg: PALETTE.subtle }], drop: 2 } : null;
   const first = rule(fitGroups([name, folder, branch], labelW), meta, w);
 
   const g = glyph(s, frame);
@@ -469,12 +469,12 @@ export function previewLines(s, w, frame, view) {
   if (s.context?.window) {
     const r = Math.min(1, Math.max(0, s.context.used / s.context.window || 0));
     const hot = r >= 0.85;
-    ctx = { segs: [sep, { t: 'ctx ', fg: PALETTE.info }, { t: `${hot ? '!' : ''}${Math.round(r * 100)}%`, fg: hot ? PALETTE.alert : PALETTE.muted, bold: hot }], drop: 1 };
+    ctx = { segs: [sep, { t: 'ctx ', fg: PALETTE.subtle }, { t: `${hot ? '!' : ''}${Math.round(r * 100)}%`, fg: hot ? PALETTE.warn : PALETTE.muted, bold: hot }], drop: 1 };
   }
   const nFiles = s.files?.length ?? 0;
   const nArts = s.artifacts?.length ?? 0;
-  const files = nFiles ? { segs: [sep, { t: tr('preview.files', { n: nFiles }), fg: PALETTE.info }], drop: 3 } : null;
-  const arts = nArts ? { segs: [sep, { t: tr('preview.artifacts', { n: nArts }), fg: PALETTE.info }], drop: 4 } : null;
+  const files = nFiles ? { segs: [sep, { t: tr('preview.files', { n: nFiles }), fg: PALETTE.subtle }], drop: 3 } : null;
+  const arts = nArts ? { segs: [sep, { t: tr('preview.artifacts', { n: nArts }), fg: PALETTE.subtle }], drop: 4 } : null;
   const waiting = s.status === 'waiting';
   // 대기 중에는 파일·아티팩트 수 대신 요청 글에 자리를 준다.
   const second = fitGroups(waiting ? [phase, cacheG, cost, ctx] : [phase, cacheG, cost, ctx, files, arts], w - 1);
@@ -587,7 +587,7 @@ export function resumeLines(cmd, w, max) {
 export function resumeSummary(s, w) {
   const cmd = resumeCmd(s);
   if (!cmd) return null;
-  const head = [{ t: '  ' }, { t: tr('detail.resume'), fg: PALETTE.muted }, { t: ' y  ', fg: PALETTE.info }];
+  const head = [{ t: '  ' }, { t: tr('detail.resume'), fg: PALETTE.muted }, { t: ' y  ', fg: PALETTE.subtle }];
   const room = w - segsWidth(head);
   if (room < 8) return null;
   return [...head, { t: truncateLeft(cmd, room), fg: PALETTE.text }];
@@ -616,7 +616,7 @@ export function detail(s, W, H, frame, view) {
   const g = glyph(s, frame);
   L.push([{ ...g, t: g.t + ' ' }, { t: phaseText(s.phase) || s.status, fg: PHASE_COLOR[s.phase?.kind] ?? PALETTE.text, bold: true }]);
   const cache = cacheState(s);
-  if (cache) L.push([{ t: '  ' }, { t: cache.expired ? tr('detail.cacheExpired', { ttl: cache.ttl }) : tr('detail.cacheLeft', { t: cache.left, ttl: cache.ttl }), fg: cache.expired ? PALETTE.info : cache.fg, bold: cache.bold }]);
+  if (cache) L.push([{ t: '  ' }, { t: cache.expired ? tr('detail.cacheExpired', { ttl: cache.ttl }) : tr('detail.cacheLeft', { t: cache.left, ttl: cache.ttl }), fg: cache.expired ? PALETTE.subtle : cache.fg, bold: cache.bold }]);
   section(tr('detail.session'));
   if (s.host) kv(tr('detail.host'), s.host);
   kv(tr('detail.folder'), tilde(s.cwd));
@@ -632,17 +632,17 @@ export function detail(s, W, H, frame, view) {
   // 프롬프트 캐시 적중률 (#334): 메인과 서브에이전트를 더한 토큰에서. 숫자만 보이고 높낮이는 따지지 않는다.
   // 줄을 늘리면 낮은 화면에서 비용 줄이 밀려나므로 합계 줄 끝에 붙인다 (왼쪽 칸은 100칸 화면에서도 36칸이라 들어간다).
   const rate = hitText(cacheHitRate(t));
-  if (rate) L.push([INDENT, { t: pad(tr('detail.total'), 9), fg: PALETTE.muted }, { t: fmtTokens(t.total), fg: PALETTE.text }, { t: ` · ${tr('detail.cacheHit', { r: rate })}`, fg: PALETTE.info }]);
+  if (rate) L.push([INDENT, { t: pad(tr('detail.total'), 9), fg: PALETTE.muted }, { t: fmtTokens(t.total), fg: PALETTE.text }, { t: ` · ${tr('detail.cacheHit', { r: rate })}`, fg: PALETTE.subtle }]);
   else kv(tr('detail.total'), fmtTokens(t.total));
-  if (t.subCount) more([{ t: tr('detail.mainSub', { m: fmtTokens(t.main), n: t.subCount, s: fmtTokens(t.sub) }), fg: PALETTE.info }]);
-  more([{ t: tr('detail.inOut', { i: fmtTokens(t.input), o: fmtTokens(t.output) }), fg: PALETTE.info }]);
-  more([{ t: tr('detail.cache', { r: fmtTokens(t.cacheRead), w: fmtTokens(t.cacheWrite) }), fg: PALETTE.info }]);
+  if (t.subCount) more([{ t: tr('detail.mainSub', { m: fmtTokens(t.main), n: t.subCount, s: fmtTokens(t.sub) }), fg: PALETTE.subtle }]);
+  more([{ t: tr('detail.inOut', { i: fmtTokens(t.input), o: fmtTokens(t.output) }), fg: PALETTE.subtle }]);
+  more([{ t: tr('detail.cache', { r: fmtTokens(t.cacheRead), w: fmtTokens(t.cacheWrite) }), fg: PALETTE.subtle }]);
   if (s.cost != null) section(tr('detail.cost'));
   else if (s.context?.window) section(tr('detail.context'));
   if (s.cost != null) {
     const net = view?.costMode === 'net';
     L.push([INDENT, { t: pad(tr(net ? 'detail.netLabel' : 'detail.apiLabel'), 9), fg: PALETTE.muted }, { t: money(net ? s.costNoCache : s.cost, s.costUnknown), fg: PALETTE.money, bold: true }]);
-    more([{ t: net ? tr('detail.apiValue', { v: money(s.cost, s.costUnknown) }) : tr('detail.netValue', { v: money(s.costNoCache, s.costUnknown) }), fg: PALETTE.info }, ...(s.costUnknown ? [{ t: tr('detail.unpriced'), fg: PALETTE.info }] : [])]);
+    more([{ t: net ? tr('detail.apiValue', { v: money(s.cost, s.costUnknown) }) : tr('detail.netValue', { v: money(s.costNoCache, s.costUnknown) }), fg: PALETTE.subtle }, ...(s.costUnknown ? [{ t: tr('detail.unpriced'), fg: PALETTE.subtle }] : [])]);
   }
   if (s.context?.window) {
     L.push([INDENT, { t: pad(tr('detail.context'), 9), fg: PALETTE.muted }, { t: pad(`${fmtTokens(s.context.used)}/${fmtTokens(s.context.window)}`, 11) + ' ', fg: PALETTE.text }, ...gauge(s.context.used, s.context.window, Math.max(4, leftW - width(INDENT.t) - 26))]);

@@ -71,7 +71,7 @@ export function header(view, W) {
   // 오류로 멈춘 세션은 status 가 idle 이라도 대기에서 빼고 따로 센다 (#262).
   const stopped = count(isStopped);
   const idle = count((s) => (s.status === 'idle' || s.status === 'live') && !s.unseen && !isStopped(s));
-  const B = PALETTE.bar;
+  const B = PALETTE.bgBand;
   const G = glyphs();
   // 0 인 상태는 빼서 오른쪽 사용량 자리를 남긴다. 좁으면 이름을 줄인다.
   const stat = (glyph, n, key, color, bold, narrow) =>
@@ -85,17 +85,17 @@ export function header(view, W) {
   // 빼고 나서 남는 상태 수가 없으면 live 수는 남긴다.
   const leftOf = (narrow, drop = 0) => {
     const others = [
-      ...stat(G.working, working, 'hdr.working', PALETTE.busy, false, narrow),
-      ...stat(G.unseen, unseen, 'hdr.unseen', PALETTE.busy, true, narrow),
+      ...stat(G.working, working, 'hdr.working', PALETTE.work, false, narrow),
+      ...stat(G.unseen, unseen, 'hdr.unseen', PALETTE.unseen, true, narrow),
       ...(drop < 2 ? stat(G.idle, idle, 'hdr.idle', PALETTE.idle, false, narrow) : []),
     ];
-    const urgent = [...stat(G.waiting, waiting, 'hdr.waiting', PALETTE.waiting, true, narrow), ...stat(G.stopped, stopped, 'hdr.stopped', PALETTE.alert, true, narrow)].map((x, i) => (i === 0 ? { ...x, t: x.t.trimStart() } : x));
+    const urgent = [...stat(G.waiting, waiting, 'hdr.waiting', PALETTE.wait, true, narrow), ...stat(G.stopped, stopped, 'hdr.stopped', PALETTE.stop, true, narrow)].map((x, i) => (i === 0 ? { ...x, t: x.t.trimStart() } : x));
     const counts = [
       ...(drop < 1 || !others.length ? [{ t: t('hdr.live', { n: live.length }), fg: PALETTE.text, bg: B, bold: true }] : []),
       ...others,
     ].map((x, i) => (i === 0 ? { ...x, t: x.t.trimStart() } : x));
     return [
-      { t: ` ${BRAND.logo} `, fg: PALETTE.chipText, bg: PALETTE.brand, bold: true },
+      { t: ` ${BRAND.logo} `, fg: PALETTE.onChip, bg: PALETTE.focus, bold: true },
       { t: '  ', bg: B },
       // 응답 대기·멈춤은 사람이 할 일이므로 맨 앞에 둔다. 멈춤은 기호(!)와 글자를 함께 써 색이 없어도 갈린다.
       ...(urgent.length ? [...urgent, ...(counts.length ? [{ t: '  ', bg: B }] : [])] : []),
@@ -129,7 +129,7 @@ export function header(view, W) {
     { t: money(net ? p.costNoCache ?? null : p.cost, p.unknown), fg: PALETTE.money, bg: B, bold: true },
     ...extra,
     ...rate,
-    ...(tok ? [{ t: ` ${fmtTokens(p.tokens)}`, fg: PALETTE.info, bg: B }] : []),
+    ...(tok ? [{ t: ` ${fmtTokens(p.tokens)}`, fg: PALETTE.subtle, bg: B }] : []),
   ];
   // 지출 속도: 최근 1시간 비용(5분 칸 근사)을 시간당으로. 0 이거나 아직 집계 중이면 숨기고, 폭이 모자라면 가장 먼저 뺀다.
   const hour = u?.lastHour && u.loading == null ? (net ? u.lastHour.costNoCache : u.lastHour.cost) : null;
@@ -142,8 +142,8 @@ export function header(view, W) {
   const fallback = [{ t: `${glyphs().sum} ${fmtTokens(sessions.reduce((a, s) => a + (s.host ? 0 : (s.tokens?.total ?? 0)), 0))} tok`, fg: PALETTE.muted, bg: B }];
   const clockSeg = { t: clock(view.data.at), fg: PALETTE.muted, bg: B };
   // 비용은 API 정가 환산이다 (구독 요금제의 실제 청구액이 아님). 폭이 되면 그렇다고 적는다.
-  const api = { t: `${t(net ? 'hdr.netLong' : 'hdr.apiLong')}  `, fg: net ? PALETTE.brand : PALETTE.info, bg: B };
-  const apiShort = { t: `${t(net ? 'hdr.netShort' : 'hdr.apiShort')} `, fg: net ? PALETTE.brand : PALETTE.info, bg: B };
+  const api = { t: `${t(net ? 'hdr.netLong' : 'hdr.apiLong')}  `, fg: net ? PALETTE.focus : PALETTE.subtle, bg: B };
+  const apiShort = { t: `${t(net ? 'hdr.netShort' : 'hdr.apiShort')} `, fg: net ? PALETTE.focus : PALETTE.subtle, bg: B };
   // 오른쪽 한 줄의 구성. 위에서부터 차례로 시도한다.
   // api: 'long' | 'short' | null, tok: 토큰 수, week: 7일 칸, bar: 7일 막대, budget: 'full'(/$50 와 예상) | 'proj'(예상만) | 'only'(오늘 금액 없이 예상만).
   // clock: false 면 시각을 뺀다 (캐시 제외 기준에서 오늘 비용을 지킬 때만 쓴다).
@@ -203,10 +203,10 @@ export function progressSegs(r, bg) {
   const pct = progressStep(r);
   const P = glyphs().progress;
   const filled = pct / 10;
-  const label = { t: `${t('hdr.loading')} `, fg: PALETTE.info, bg };
+  const label = { t: `${t('hdr.loading')} `, fg: PALETTE.subtle, bg };
   const num = { t: `${pct}%`, fg: PALETTE.muted, bg };
   return {
-    full: [label, { t: P.l, fg: PALETTE.faint, bg }, { t: P.fill.repeat(filled), fg: PALETTE.brand, bg }, { t: P.empty.repeat(10 - filled), fg: PALETTE.faint, bg }, { t: P.r + ' ', fg: PALETTE.faint, bg }, num],
+    full: [label, { t: P.l, fg: PALETTE.faint, bg }, { t: P.fill.repeat(filled), fg: PALETTE.focus, bg }, { t: P.empty.repeat(10 - filled), fg: PALETTE.faint, bg }, { t: P.r + ' ', fg: PALETTE.faint, bg }, num],
     short: [label, num],
   };
 }
@@ -230,9 +230,9 @@ function toolPart(p, level, showEnded) {
   // 세션이 없는 도구는 이름만 흐리게 둔다.
   if (!p.live) {
     // 종료 세션을 함께 볼 때는 그 도구의 누적 토큰을 흐리게 남긴다. 기록 폴더가 없으면 미설치로 보인다.
-    const more = !extra ? [] : p.missing ? [{ t: ` ${t('tools.missing')}`, fg: PALETTE.info, italic: true }] : showEnded && p.count && tok ? [{ t: ` · ${fmtTokens(p.tok)}`, fg: PALETTE.info }] : [];
+    const more = !extra ? [] : p.missing ? [{ t: ` ${t('tools.missing')}`, fg: PALETTE.subtle, italic: true }] : showEnded && p.count && tok ? [{ t: ` · ${fmtTokens(p.tok)}`, fg: PALETTE.subtle }] : [];
     // 실행 중 표시(▍) 자리를 비우지 않아 조각 사이가 고르게 2칸이다.
-    return [{ t: name, fg: PALETTE.info }, ...more, ...lim];
+    return [{ t: name, fg: PALETTE.subtle }, ...more, ...lim];
   }
   const tc = PALETTE.tools[p.tool];
   return [{ t: glyphs().tool, fg: tc }, { t: name, fg: tc, bold: true }, { t: ` ${p.live}`, fg: PALETTE.text }, ...(tok ? [{ t: ` · ${fmtTokens(p.tok)}`, fg: PALETTE.muted }] : []), ...lim];
@@ -284,9 +284,9 @@ export function toolStrip(view, W) {
   const hidden = all.filter((p) => !parts.includes(p));
   // 숨김 표시: 미설치와 미사용을 나눠 도구 이름을 적고, 자리가 모자라면 개수만 적는다.
   const groups = [['tools.hiddenMissing', hidden.filter((p) => p.missing)], ['tools.hiddenIdle', hidden.filter((p) => !p.missing)]].filter(([, g]) => g.length);
-  const note = (named) => groups.map(([key, g]) => ({ t: t(key, { list: named ? g.map((p) => p.tool).join(' ') : g.length }), fg: PALETTE.info }));
+  const note = (named) => groups.map(([key, g]) => ({ t: t(key, { list: named ? g.map((p) => p.tool).join(' ') : g.length }), fg: PALETTE.subtle }));
   const notes = hidden.length ? [note(true), note(false)] : [[]];
-  const plus = (n) => (n ? [{ t: `+${n}`, fg: PALETTE.info }] : []);
+  const plus = (n) => (n ? [{ t: `+${n}`, fg: PALETTE.subtle }] : []);
   const build = (shown, level, tail = []) => {
     const gap = { t: '  ' };
     const end = tail.flatMap((x, i) => [...(i ? [{ t: '  ' }] : []), x]);
@@ -325,13 +325,13 @@ export function toolStrip(view, W) {
     segs = fits(noted.segs) && liveOf(noted) >= liveOf(bare) ? noted.segs : bare.segs;
   }
   // 종료 세션 표시는 다 들어갈 때만 붙인다 (잘린 조각이 남지 않게).
-  const ended = [{ t: '  ' }, { t: t('tools.ended'), fg: PALETTE.info, italic: true }];
+  const ended = [{ t: '  ' }, { t: t('tools.ended'), fg: PALETTE.subtle, italic: true }];
   if (view.showEnded && segsWidth(segs) + segsWidth(ended) <= W) segs.push(...ended);
   return line(segs, W);
 }
 
 export function tableHeader(c, W) {
-  const h = (t, n, align) => ({ t: pad(t, n, align) + ' ', fg: PALETTE.info });
+  const h = (t, n, align) => ({ t: pad(t, n, align) + ' ', fg: PALETTE.subtle });
   const segs = [{ t: ' '.repeat(c.mark + c.glyph) }, h('TOOL', c.tool)];
   if (c.showModel) segs.push(h('MODEL', c.model));
   segs.push(h('SESSION', c.name));
@@ -347,7 +347,7 @@ export function tableHeader(c, W) {
 // pinned: p 로 고정한 세션. SESSION 칸 앞에 고정 기호(glyphs().pin)를 붙여 색이 없어도 보이게 한다.
 export function sessionRow(s, c, W, selected, frame, hot, costMode = 'api', pinned = false) {
   const waiting = s.status === 'waiting';
-  const bg = selected ? PALETTE.rowFocus : waiting ? PALETTE.rowWaiting : undefined;
+  const bg = selected ? PALETTE.bgSelect : waiting ? PALETTE.bgWait : undefined;
   // IDLE: 마지막 활동 후 지난 시간. 지금 일하고 있는 세션은 'now'.
   const working = s.status === 'busy' || s.status === 'shell';
   const idle = working ? 'now' : fmtAgo(NOW - (s.updatedAt ?? 0));
@@ -355,32 +355,32 @@ export function sessionRow(s, c, W, selected, frame, hot, costMode = 'api', pinn
   const tc = PALETTE.tools[s.tool];
   const g = glyph(s, frame);
   // 다음 지시를 기다리는 세션은 상태 글자만 흐리게 한다.
-  const pc = s.phase?.kind === 'idle' ? PALETTE.info : PHASE_COLOR[s.phase?.kind] ?? PALETTE.muted;
+  const pc = s.phase?.kind === 'idle' ? PALETTE.subtle : PHASE_COLOR[s.phase?.kind] ?? PALETTE.muted;
   // 아직 토큰을 하나도 쓰지 않은 세션은 숫자 칸을 비운다. 기다리는 중이면 '아직 지시 없음'.
   const blank = s.lazy || !(s.tokens?.total > 0);
   // 기록을 아직 다 읽지 못한 세션은 덜 찬 숫자 대신 … 를 둔다 (다 읽은 뒤의 0 은 그대로 0).
   const partial = Boolean(s.loading);
   const status = blank && !partial && s.tool !== 'gemini' && (s.status === 'idle' || s.status === 'live') ? t('phase.noPrompt') : statusText(s.phase);
   const segs = [
-    { t: selected ? glyphs().select : ' ', fg: PALETTE.brand, bold: true },
+    { t: selected ? glyphs().select : ' ', fg: PALETTE.focus, bold: true },
     { ...g, t: g.t + ' ' },
     { t: pad(s.tool, c.tool) + ' ', fg: ended ? PALETTE.ended : tc },
   ];
   if (c.showModel) segs.push({ t: pad(shortModel(s.model), c.model) + ' ', fg: ended ? PALETTE.ended : PALETTE.muted });
   // 좁아도 고정 표시는 남기고 이름 칸을 먼저 줄인다 (이름 칸이 2칸 이하면 기호만).
   const mark = glyphs().pin;
-  const pin = pinned ? [{ t: c.name >= width(mark) + 2 ? `${mark} ` : mark, fg: ended ? PALETTE.ended : PALETTE.brand, bold: true }] : [];
+  const pin = pinned ? [{ t: c.name >= width(mark) + 2 ? `${mark} ` : mark, fg: ended ? PALETTE.ended : PALETTE.focus, bold: true }] : [];
   // 부모 세션을 못 찾은 claude -p 실행(cron 등)은 이름 앞에 '자동'(auto) 글자를 흐리게 붙인다. 색이 없어도 글자로 구분된다 (#286).
   const autoMark = t('session.auto');
-  const auto = s.auto && c.name - segsWidth(pin) >= width(autoMark) + 4 ? [{ t: `${autoMark} `, fg: PALETTE.info, italic: true }] : [];
+  const auto = s.auto && c.name - segsWidth(pin) >= width(autoMark) + 4 ? [{ t: `${autoMark} `, fg: PALETTE.subtle, italic: true }] : [];
   segs.push(...pin, ...auto, { t: pad(s.name ?? '', c.name - segsWidth(pin) - segsWidth(auto)) + ' ', fg: ended ? PALETTE.ended : PALETTE.text, bold: selected });
   if (c.showProject) segs.push({ t: pad(s.project ?? '', c.project) + ' ', fg: ended ? PALETTE.ended : PALETTE.muted });
   segs.push(
     ...statusCell(status, cacheState(s) ?? toolElapsed(s), c.status, { fg: pc, bold: s.status === 'waiting' }, briefStatus(s), status === statusText(s.phase) ? toolTarget(s.phase) : null),
-    { t: pad(partial ? '…' : blank ? '' : fmtTokens(s.tokens.total), c.tokens, 'right') + ' ', fg: ended ? PALETTE.ended : partial ? PALETTE.info : PALETTE.muted },
+    { t: pad(partial ? '…' : blank ? '' : fmtTokens(s.tokens.total), c.tokens, 'right') + ' ', fg: ended ? PALETTE.ended : partial ? PALETTE.subtle : PALETTE.muted },
   );
-  if (c.showCost) segs.push(partial ? { t: pad('…', c.cost, 'right') + ' ', fg: PALETTE.info } : { t: pad(blank ? '' : (hot?.has(s.id) ? glyphs().hot : '') + money(costOf(s, costMode), s.costUnknown), c.cost, 'right') + ' ', fg: s.cost == null || ended ? PALETTE.info : hot?.has(s.id) ? PALETTE.money : PALETTE.muted, bold: Boolean(hot?.has(s.id)) });
-  segs.push(...(partial ? pendingGauge(c.cells) : gauge(s.context?.used ?? 0, s.context?.window ?? 0, c.cells)), { t: ' ' }, { t: pad(idle, c.age, 'right'), fg: waiting ? PALETTE.waiting : PALETTE.info });
+  if (c.showCost) segs.push(partial ? { t: pad('…', c.cost, 'right') + ' ', fg: PALETTE.subtle } : { t: pad(blank ? '' : (hot?.has(s.id) ? glyphs().hot : '') + money(costOf(s, costMode), s.costUnknown), c.cost, 'right') + ' ', fg: s.cost == null || ended ? PALETTE.subtle : hot?.has(s.id) ? PALETTE.money : PALETTE.muted, bold: Boolean(hot?.has(s.id)) });
+  segs.push(...(partial ? pendingGauge(c.cells) : gauge(s.context?.used ?? 0, s.context?.window ?? 0, c.cells)), { t: ' ' }, { t: pad(idle, c.age, 'right'), fg: waiting ? PALETTE.wait : PALETTE.subtle });
   // 종료 행은 밝기 말고도 기울임꼴로 구분한다 (색이 없으면 · 글리프와 '종료' 글자로 구분된다).
   return line(ended ? segs.map((x) => ({ ...x, italic: true })) : segs, W, bg);
 }
@@ -403,7 +403,7 @@ export function statusCell(status, tag, w, look, brief = null, target = null) {
   const withHead = (text, sep = ' · ') => {
     const room = w - width(sep) - width(tag.text);
     const head = truncate(text, room);
-    return [{ t: head, ...look }, { t: sep, fg: PALETTE.info }, tagSeg, { t: ' '.repeat(Math.max(0, room - width(head))) + ' ' }];
+    return [{ t: head, ...look }, { t: sep, fg: PALETTE.subtle }, tagSeg, { t: ' '.repeat(Math.max(0, room - width(head))) + ' ' }];
   };
   const room = w - width(' · ') - width(tag.text);
   if (room >= width(status)) return withHead(status);
@@ -435,7 +435,7 @@ export function toolTarget(phase) {
 const briefStatus = (s) => (s.phase?.kind === 'idle' && s.status === 'idle' ? t('status.idleBrief') : null);
 
 // 기록을 읽는 중인 세션의 CONTEXT 칸: 빈 막대와 … (gauge 와 같은 폭).
-const pendingGauge = (cells) => [{ t: glyphs().bar.empty.repeat(cells), fg: PALETTE.faint }, { t: pad('…', 5, 'right'), fg: PALETTE.info }];
+const pendingGauge = (cells) => [{ t: glyphs().bar.empty.repeat(cells), fg: PALETTE.faint }, { t: pad('…', 5, 'right'), fg: PALETTE.subtle }];
 
 // 표의 STATUS 칸 글. 응답 대기는 ◆ 와 행 색으로 이미 보이므로 무엇을 허락해 달라는지만 적고, 요청 내용이 없으면 '응답 대기' 를 남긴다.
 // 상세 창은 phaseText 의 긴 문구 전체를 보인다.
@@ -447,11 +447,11 @@ export const statusText = (phase) => phaseText(phase, { short: true });
 // 스피너 틱(120ms)마다 다시 그리고 있고, 그 틱에 실려 바뀐다. 끝난 팀원(done)은 경과 시간을 그리지 않아 틱을 붙잡지 않는다.
 export function memberRow(m, last, c, W, frame, parentModel, costMode = 'api', parentStatus = null) {
   const done = m.status === 'done';
-  const g = done ? { t: glyphs().done, fg: PALETTE.info } : { t: SPIN[(frame + 3) % SPIN.length], fg: PALETTE.team, bold: true };
+  const g = done ? { t: glyphs().done, fg: PALETTE.subtle } : { t: SPIN[(frame + 3) % SPIN.length], fg: PALETTE.subagent, bold: true };
   const branch = last ? glyphs().memberLast : glyphs().member;
   const segs = [
     { t: ' '.repeat(c.mark + c.glyph) },
-    { t: pad('  ' + branch, c.tool) + ' ', fg: PALETTE.line },
+    { t: pad('  ' + branch, c.tool) + ' ', fg: PALETTE.border },
   ];
   // 같은 타입의 팀원이 여럿이어도 구분되도록, 하는 일(description)을 앞에 두고 타입은 흐리게 붙인다.
   // 팀원 행은 PROJECT 칸이 비므로 그 자리까지 하는 일 글을 이어 쓴다. general-purpose 타입은 정보가 없어 붙이지 않는다.
@@ -462,11 +462,11 @@ export function memberRow(m, last, c, W, frame, parentModel, costMode = 'api', p
   const showSuffix = suffix && nameW - width(label) >= width(suffix);
   const started = m.started !== false;
   const sameModel = parentModel && shortModel(m.model) === shortModel(parentModel);
-  if (c.showModel) segs.push({ t: pad(started && !sameModel ? shortModel(m.model) : '', c.model) + ' ', fg: PALETTE.info });
+  if (c.showModel) segs.push({ t: pad(started && !sameModel ? shortModel(m.model) : '', c.model) + ' ', fg: PALETTE.subtle });
   segs.push(
     { ...g, t: g.t + ' ' },
-    { t: label, fg: done ? PALETTE.info : PALETTE.team },
-    { t: pad(showSuffix ? suffix : '', nameW - width(label)) + ' ', fg: PALETTE.info },
+    { t: label, fg: done ? PALETTE.subtle : PALETTE.subagent },
+    { t: pad(showSuffix ? suffix : '', nameW - width(label)) + ' ', fg: PALETTE.subtle },
   );
   // 팀원 행은 CONTEXT·IDLE 칸이 비므로 그 자리(둘 사이 공백 포함)에 작업 중 경과 시간과 '멈춘 듯' 을 오른쪽 맞춤으로 둔다.
   // 두 칸은 폭과 상관없이 늘 있는 열이라, 좁아지면 이름·STATUS 가 먼저 줄고 경과 시간은 남는다 (세션 행의 IDLE 과 같은 규칙).
@@ -479,29 +479,29 @@ export function memberRow(m, last, c, W, frame, parentModel, costMode = 'api', p
   const both = stalled && elapsed ? width(stalled) + 1 + width(elapsed) <= tailW : Boolean(stalled);
   const before = stalled && !both && c.status >= width(stalled) + 1;
   const quest = stalled && !both && !before;
-  const inStatus = before ? [{ t: `${stalled} `, fg: PALETTE.info, italic: true }] : [];
+  const inStatus = before ? [{ t: `${stalled} `, fg: PALETTE.subtle, italic: true }] : [];
   segs.push(
     ...inStatus,
-    { t: pad(statusText(m.phase), Math.max(0, c.status - segsWidth(inStatus))) + ' ', fg: done ? PALETTE.info : PHASE_COLOR[m.phase?.kind] ?? PALETTE.muted },
-    { t: pad(m.loading ? '…' : started ? fmtTokens(m.tokens ?? 0) : '', c.tokens, 'right') + ' ', fg: done || m.loading ? PALETTE.info : PALETTE.muted },
+    { t: pad(statusText(m.phase), Math.max(0, c.status - segsWidth(inStatus))) + ' ', fg: done ? PALETTE.subtle : PHASE_COLOR[m.phase?.kind] ?? PALETTE.muted },
+    { t: pad(m.loading ? '…' : started ? fmtTokens(m.tokens ?? 0) : '', c.tokens, 'right') + ' ', fg: done || m.loading ? PALETTE.subtle : PALETTE.muted },
   );
-  if (c.showCost) segs.push({ t: pad(m.loading ? '…' : started ? money(costOf(m, costMode), m.costUnknown) : '', c.cost, 'right') + ' ', fg: done || m.loading ? PALETTE.info : PALETTE.muted });
-  const mark = stalled && both ? [{ t: stalled, fg: PALETTE.info, italic: true }, ...(elapsed ? [{ t: ' ' }] : [])] : [];
-  const time = elapsed ? [{ t: elapsed, fg: PALETTE.info }, ...(quest ? [{ t: '?', fg: PALETTE.info, italic: true }] : [])] : [];
+  if (c.showCost) segs.push({ t: pad(m.loading ? '…' : started ? money(costOf(m, costMode), m.costUnknown) : '', c.cost, 'right') + ' ', fg: done || m.loading ? PALETTE.subtle : PALETTE.muted });
+  const mark = stalled && both ? [{ t: stalled, fg: PALETTE.subtle, italic: true }, ...(elapsed ? [{ t: ' ' }] : [])] : [];
+  const time = elapsed ? [{ t: elapsed, fg: PALETTE.subtle }, ...(quest ? [{ t: '?', fg: PALETTE.subtle, italic: true }] : [])] : [];
   if (mark.length || time.length) segs.push({ t: ' '.repeat(Math.max(0, tailW - segsWidth([...mark, ...time]))) }, ...mark, ...time);
   // 끝난 팀원은 종료 행처럼 기울임꼴로 둔다.
   return line(done ? segs.map((x) => ({ ...x, italic: true })) : segs, W);
 }
 
 // 세션이 없을 때: aitop --doctor 와 같은 도구별 점검 줄과 종료 세션 보기 안내.
-export const MARK_COLOR = { ok: PALETTE.busy, missing: PALETTE.alert, limited: PALETTE.muted };
+export const MARK_COLOR = { ok: PALETTE.ok, missing: PALETTE.warn, limited: PALETTE.muted };
 
 export function emptyLines(view, W) {
   const tools = Object.values(view.data.tools?.tools ?? {});
   // 프로세스는 실행 중인데 읽을 기록이 없으면 그 사실과 다음 할 일을 첫 줄에 적는다 (실행 1 과 '세션 없음' 이 엇갈리지 않게).
   const running = tools.filter((r) => r.running > 0 && !r.records).map((r) => r.tool);
   const head = running.length
-    ? [line([{ t: `   ${t('empty.procs', { list: running.join(' ') })}`, fg: PALETTE.muted, italic: true }], W), line([{ t: `   → ${t('empty.procsHint')}`, fg: PALETTE.info }], W)]
+    ? [line([{ t: `   ${t('empty.procs', { list: running.join(' ') })}`, fg: PALETTE.muted, italic: true }], W), line([{ t: `   → ${t('empty.procsHint')}`, fg: PALETTE.subtle }], W)]
     : [line([{ t: `   ${t(view.showEnded ? 'empty.none24' : 'empty.none')}`, fg: PALETTE.muted, italic: true }], W)];
   const out = [...head, line([], W)];
   const pathW = Math.max(0, ...tools.map((r) => width(r.path)));
@@ -509,10 +509,10 @@ export function emptyLines(view, W) {
     const d = describe(r, NOW);
     // 일부 지원(○)은 폭이 모호한 글자라 기호 세트를 따른다.
     const mark = r.state === 'limited' ? glyphs().idle : d.mark;
-    out.push(line([{ t: `   ${mark} `, fg: MARK_COLOR[r.state], bold: true }, { t: pad(r.tool, 7), fg: PALETTE.tools[r.tool], bold: true }, { t: pad(d.state, 10), fg: PALETTE.text }, { t: pad(d.path, pathW + 2), fg: PALETTE.muted }, { t: d.detail, fg: PALETTE.info }], W));
-    if (d.hint) out.push(line([{ t: `            → ${d.hint}`, fg: PALETTE.info }], W));
+    out.push(line([{ t: `   ${mark} `, fg: MARK_COLOR[r.state], bold: true }, { t: pad(r.tool, 7), fg: PALETTE.tools[r.tool], bold: true }, { t: pad(d.state, 10), fg: PALETTE.text }, { t: pad(d.path, pathW + 2), fg: PALETTE.muted }, { t: d.detail, fg: PALETTE.subtle }], W));
+    if (d.hint) out.push(line([{ t: `            → ${d.hint}`, fg: PALETTE.subtle }], W));
   }
-  if (!view.showEnded) out.push(line([], W), line([{ t: `   ${t('empty.show')}`, fg: PALETTE.info }, { t: 'e', fg: PALETTE.text, bold: true }, { t: t('empty.or'), fg: PALETTE.info }, { t: 'aitop --all', fg: PALETTE.text }], W));
+  if (!view.showEnded) out.push(line([], W), line([{ t: `   ${t('empty.show')}`, fg: PALETTE.subtle }, { t: 'e', fg: PALETTE.text, bold: true }, { t: t('empty.or'), fg: PALETTE.subtle }, { t: 'aitop --all', fg: PALETTE.text }], W));
   return out;
 }
 
@@ -526,10 +526,10 @@ export function topCost(sessions, costMode = 'api') {
 // 표를 둥근 상자로 감싼다. 안쪽 줄은 이미 폭 W-4 로 그려져 있다.
 export function tableBox(inner, W, count) {
   const e = glyphs().edge.normal;
-  const ln = (t) => style({ fg: PALETTE.line }) + t + RESET;
+  const ln = (t) => style({ fg: PALETTE.border }) + t + RESET;
   const title = ` ${t('table.title', { n: count })} `;
-  const top = line([{ t: e.tl + e.h, fg: PALETTE.line }, { t: title, fg: PALETTE.muted }, { t: e.h.repeat(Math.max(0, W - 3 - width(title))) + e.tr, fg: PALETTE.line }], W);
-  return [top, ...inner.map((l) => ln(`${e.v} `) + l + ln(` ${e.v}`)), line([{ t: e.bl + e.h.repeat(W - 2) + e.br, fg: PALETTE.line }], W)];
+  const top = line([{ t: e.tl + e.h, fg: PALETTE.border }, { t: title, fg: PALETTE.muted }, { t: e.h.repeat(Math.max(0, W - 3 - width(title))) + e.tr, fg: PALETTE.border }], W);
+  return [top, ...inner.map((l) => ln(`${e.v} `) + l + ln(` ${e.v}`)), line([{ t: e.bl + e.h.repeat(W - 2) + e.br, fg: PALETTE.border }], W)];
 }
 
 // 이 높이 이상이면 세션 표를 상자로 감싼다 (상자 테두리에 두 줄이 든다).
@@ -541,10 +541,10 @@ const groupName = (g) => (g.waiting ? t('group.waiting') : g.pinned ? t('group.p
 // 묶기(g) 화면의 묶음 머리 한 줄: 이름 · 세션 수 · 묶음 비용. 세션 행보다 한 단계 흐리게 둔다.
 export function groupRow(g, W) {
   return line([
-    { t: `  ${glyphs().group} `, fg: PALETTE.info },
+    { t: `  ${glyphs().group} `, fg: PALETTE.subtle },
     { t: groupName(g), fg: PALETTE.muted, bold: true },
-    { t: `  ${t('group.count', { n: g.count })}`, fg: PALETTE.info },
-    ...(g.cost > 0 || g.unknown ? [{ t: ' · ', fg: PALETTE.info }, { t: money(g.cost, g.unknown), fg: PALETTE.muted }] : []),
+    { t: `  ${t('group.count', { n: g.count })}`, fg: PALETTE.subtle },
+    ...(g.cost > 0 || g.unknown ? [{ t: ' · ', fg: PALETTE.subtle }, { t: money(g.cost, g.unknown), fg: PALETTE.muted }] : []),
   ], W);
 }
 
@@ -567,9 +567,9 @@ export function remoteRow(r, n, W) {
   const room = Math.max(1, W - 3 - width(tail) - 2);
   const name = truncate(r.name, room);
   return line([
-    { t: `${h}${h} `, fg: PALETTE.line },
+    { t: `${h}${h} `, fg: PALETTE.border },
     { t: name, fg: PALETTE.muted, bold: true },
-    { t: tail, fg: down ? PALETTE.alert : PALETTE.info },
-    { t: h.repeat(Math.max(0, W - 3 - width(name) - width(tail))), fg: PALETTE.line },
+    { t: tail, fg: down ? PALETTE.warn : PALETTE.subtle },
+    { t: h.repeat(Math.max(0, W - 3 - width(name) - width(tail))), fg: PALETTE.border },
   ], W);
 }

@@ -112,7 +112,7 @@ test('상세 패널: 24시간 안에 토큰이 없으면 막대를 그리지 않
 test('상세 패널: 파일 목록에 들어가 있으면 막대도 제목처럼 흐리게', () => {
   setNow(at);
   const s = { activity: { [hour]: 5, [hour - H]: 9 } };
-  assert.ok(activitySpark(s, 80).some((x) => x.fg === PALETTE.info));
+  assert.ok(activitySpark(s, 80).some((x) => x.fg === PALETTE.subtle));
   const dim = activitySpark(s, 80, true);
   assert.ok(dim.length && dim.filter((x) => x.t.trim()).every((x) => x.fg === PALETTE.faint));
 });
