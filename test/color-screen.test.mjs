@@ -41,7 +41,8 @@ test('색 스냅숏: 5개 팔레트의 표·상세·diff·아티팩트·도움�
     // 팔레트마다 색이 실제로 들어갔는지 (NO_COLOR 가 새어 들면 모두 같아진다).
     assert.notDeepEqual(got.dark, got.light);
     assert.match(got.dark.table[0], /\{#[0-9a-f]{6} /);
-    if (UPDATE || !existsSync(SNAP)) writeFileSync(SNAP, JSON.stringify(got, null, 1) + '\n');
+    if (UPDATE) writeFileSync(SNAP, JSON.stringify(got, null, 1) + '\n');
+    assert.ok(existsSync(SNAP), '스냅숏 파일이 없다 (UPDATE_COLOR_SNAPSHOT=1 로 만든다)');
     const snap = JSON.parse(readFileSync(SNAP, 'utf8'));
     // 화면 하나씩 견줘 실패 메시지에 바뀐 줄만 보이게 한다.
     for (const name of Object.keys(PALETTES)) {

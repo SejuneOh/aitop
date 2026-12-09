@@ -192,6 +192,25 @@ for (const name of ['dark-cb', 'light-cb', 'contrast']) {
   });
 }
 
+// 기준 15 아래인 예외 쌍 (#388, 결정 D5, 12-09 사용자가 받아들임). 둘은 같은 자리에 번갈아 나올 뿐 동시에 서지 않고 글로 갈린다.
+// - caution ↔ ok: 토스트 실패 vs 성공, 아티팩트 출처 `기록 본문` vs `로컬 파일`
+// - focus ↔ caution: 토스트 안내 vs 실패
+// 값은 12-09 의 ΔE 를 소수 첫째 자리에서 내린 하한이다. 색을 바꿔 이보다 더 가까워지면 실패한다. 15 이상이 되면 예외에서 뺀다.
+const ACCEPTED_CLOSE = [
+  { a: 'caution', b: 'ok', kind: 'deutan', floor: { 'dark-cb': 13.3, 'light-cb': 12.4, contrast: 11.6 } },
+  { a: 'focus', b: 'caution', kind: 'protan', floor: { contrast: 11.0 } },
+];
+test('색약 예외 쌍(동시에 서지 않는 caution↔ok, focus↔caution)은 지금보다 더 가까워지지 않는다 (#388)', () => {
+  for (const { a, b, kind, floor } of ACCEPTED_CLOSE) {
+    for (const [name, min] of Object.entries(floor)) {
+      const P = PALETTES[name];
+      const gap = seenGap(P[a], P[b], kind);
+      assert.ok(gap >= min, `${name} ${kind} ${a} vs ${b}: ΔE ${gap.toFixed(2)} < ${min}`);
+      assert.ok(gap < 15, `${name} ${kind} ${a} vs ${b}: ΔE ${gap.toFixed(2)} 는 이제 기준 이상이므로 예외에서 뺀다`);
+    }
+  }
+});
+
 test('▲ 가 붙어도 큰 금액이 잘리지 않는다', () => {
   const at = Date.now();
   const s = { tool: 'claude', id: 'big', name: 'big', cwd: '/w', status: 'idle', live: true, phase: { kind: 'idle' }, updatedAt: at, tokens: { total: 1000 }, cost: 12345, costUnknown: true, context: {}, members: [], events: [] };
