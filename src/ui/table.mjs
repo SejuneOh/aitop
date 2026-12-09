@@ -131,7 +131,8 @@ export function header(view, W) {
     ...rate,
     ...(tok ? [{ t: ` ${fmtTokens(p.tokens)}`, fg: PALETTE.info, bg: B }] : []),
   ];
-  // 지출 속도: 최근 1시간 비용(5분 칸 근사)을 시간당으로. 0 이거나 아직 집계 중이면 숨기고, 폭이 모자라면 가장 먼저 뺀다.
+  // 지출 속도: 최근 1시간 비용(5분 칸 근사)을 시간당으로. 0 이거나 아직 집계 중이면 숨긴다.
+  // 폭이 모자라면 7일 막대 → 토큰 수 → API 표시 → 스파크라인 → 지출 속도 순으로 뺀다 (폭을 넓혀도 속도가 사라지지 않게, 아래 shapes).
   const hour = u?.lastHour && u.loading == null ? (net ? u.lastHour.costNoCache : u.lastHour.cost) : null;
   const rateText = hour >= 0.005 ? usd(hour) : null;
   const rate = rateText ? [{ t: ` (${rateText}/h)`, fg: PALETTE.muted, bg: B }] : null;
@@ -159,8 +160,9 @@ export function header(view, W) {
   };
   // 토큰 수보다 지출 속도를 남긴다 (#390 D1). 폭을 넓혔을 때 한 번 보인 속도·스파크라인이 사라지지 않게,
   // 스파크라인이 있는 모양을 모두 먼저, 그다음 속도만 있는 모양, 마지막에 속도 없는 모양을 대 본다.
-  // 같은 무리 안에서는 7일 막대 → 토큰 수 → API 표시(긴 이름 → 짧은 이름) 순으로 뺀다. 그래서 줄일 때는
-  // 막대·토큰 수가 먼저 빠지고, 그다음 스파크라인, 그다음 속도가 빠진다.
+  // 같은 무리 안에서는 7일 막대 → 토큰 수 → API 표시(긴 이름 → 짧은 이름) 순으로 뺀다. 그래서 줄일 때 빠지는 순서는
+  // 7일 막대 → 토큰 수 → API 표시 → 스파크라인 → 지출 속도다. 스파크라인을 막대보다 먼저 빼면 폭을 한 칸 넓혔을 때
+  // 막대 있는 모양이 들어가며 스파크라인이 사라지므로(폭 단조가 깨짐) 이 순서로 둔다.
   const withRate = (extra) => [
     ...(bar ? [{ api: 'long', tok: true, week: true, bar: true, ...extra }] : []),
     { api: 'long', tok: true, week: true, ...extra },

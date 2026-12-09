@@ -35,7 +35,7 @@ const U = { today: { cost: 12.3, costNoCache: 3, tokens: 5.8e7 }, week: { cost: 
 const head = (W, { budgetDay, costMode = 'api', u = U } = {}) => strip(header({ data: { sessions: [sess, { ...sess, id: 'b', status: 'idle' }, { ...sess, id: 'c', status: 'waiting' }], usage: u, at: AT }, costMode, budgetDay }, W));
 const BAR = '▅▁▃█▄▂▃';
 
-test('헤더: 7일 금액 뒤에 막대, 폭이 모자라면 지출 속도 다음, 토큰 수보다 먼저 뺀다', () => {
+test('헤더: 7일 금액 뒤에 막대, 폭이 모자라면 토큰 수·지출 속도보다 먼저 뺀다 (#390 폭 단조)', () => {
   assert.match(head(160), /오늘 \$12\.30 \(\$5\.00\/h\) 58\.0M · 7일 \$174 ▅▁▃█▄▂▃ 2\.20B · 18:00:00/);
   assert.match(head(120), /7일 \$174 ▅▁▃█▄▂▃ 2\.20B/);
   for (const W of [60, 80, 100]) assert.ok(!head(W).includes(BAR), `W=${W}`);
