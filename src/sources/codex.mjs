@@ -26,12 +26,12 @@ export const NO_PROC_LIVE_MS = 10 * 60_000;
 
 const states = new Map();
 
-export function dayDirs(days = 7) {
+export function dayDirs(days = 7, now = Date.now()) {
   const dirs = [];
   // 며칠 동안 켜 둔 세션도 시작한 날짜 폴더에 기록하므로 일주일치 폴더를 본다.
   const roots = codexSessionRoots();
   for (let back = 0; back < days; back++) {
-    const d = new Date(Date.now() - back * 86400_000);
+    const d = new Date(now - back * 86400_000);
     const ymd = [String(d.getFullYear()), String(d.getMonth() + 1).padStart(2, '0'), String(d.getDate()).padStart(2, '0')];
     for (const root of roots) {
       const p = join(root, ...ymd);
@@ -59,10 +59,11 @@ export function allDayDirs() {
 const LIST_TTL_MS = 5000;
 let listed = { at: 0, paths: [] };
 
-function recentFiles() {
+// now: 최근 범위(RECENT_MS)와 날짜 폴더를 정하는 수집 시각. 목록 재사용(LIST_TTL_MS)은 벽시계로 본다.
+function recentFiles(now = Date.now()) {
   if (Date.now() - listed.at >= LIST_TTL_MS) {
     const paths = [];
-    for (const dir of dayDirs()) {
+    for (const dir of dayDirs(7, now)) {
       try {
         // 같은 이름의 .jsonl 과 .jsonl.zst 가 함께 있으면 .jsonl 만 (rolloutNames).
         for (const n of rolloutNames(readdirSync(dir))) paths.push(join(dir, n));
@@ -80,7 +81,7 @@ function recentFiles() {
     } catch {
       continue;
     }
-    if (Date.now() - m < RECENT_MS) out.push({ key: plainName(basename(p)), path: p, mtime: m });
+    if (now - m < RECENT_MS) out.push({ key: plainName(basename(p)), path: p, mtime: m });
   }
   // 같은 rollout 이 두 홈에 있으면 더 최근 쪽 하나만.
   return dedupeBy(out).sort((a, b) => b.mtime - a.mtime);
@@ -460,15 +461,15 @@ export function pairByStart(pids, files, sessionStartOf, startOf) {
   return out;
 }
 
-export function collectCodex({ showEnded, budget, filesOf = openFiles, startOf = processStart, canList = canListProcesses, procsOf = () => findProcesses(isCodex) }) {
+export function collectCodex({ showEnded, budget, now = Date.now(), filesOf = openFiles, startOf = processStart, canList = canListProcesses, procsOf = () => findProcesses(isCodex) }) {
   // 프로세스를 못 세면 숨기지 않고 최근에 바뀐 기록으로 판정한다 (pid 는 null).
   const blind = !canList();
   const procs = blind ? [] : procsOf();
   if (!procs.length && !showEnded && !blind) return [];
 
   // 압축 기록은 끝난 기록이라 실행 중으로 보지 않는다 (zstd.mjs).
-  const fresh = (f) => !isZst(f.path) && Date.now() - f.mtime <= NO_PROC_LIVE_MS;
-  const files = blind && !showEnded ? recentFiles().filter(fresh) : recentFiles();
+  const fresh = (f) => !isZst(f.path) && now - f.mtime <= NO_PROC_LIVE_MS;
+  const files = blind && !showEnded ? recentFiles(now).filter(fresh) : recentFiles(now);
   const read = (path) => {
     let st = states.get(path);
     if (!st) states.set(path, (st = newState(path)));
@@ -622,7 +623,7 @@ export function collectCodex({ showEnded, budget, filesOf = openFiles, startOf =
   // 아직 세션 파일을 만들지 않은(첫 입력 전) codex 프로세스도 보여 준다.
   for (const [cwd, pids] of slots) {
     for (const pid of pids) {
-      out.push({ tool: 'codex', id: `pid-${pid}`, pid, kind: 'interactive', origin: 'cli', originator: null, name: lastName(cwd) || 'codex', cwd, project: lastName(cwd), live: true, status: 'idle', phase: { kind: 'idle', msg: 'firstInput' }, cost: null, now: '', updatedAt: Date.now(), tokens: emptyTokens(), context: { used: 0, window: 0 }, events: [], members: [] });
+      out.push({ tool: 'codex', id: `pid-${pid}`, pid, kind: 'interactive', origin: 'cli', originator: null, name: lastName(cwd) || 'codex', cwd, project: lastName(cwd), live: true, status: 'idle', phase: { kind: 'idle', msg: 'firstInput' }, cost: null, now: '', updatedAt: now, tokens: emptyTokens(), context: { used: 0, window: 0 }, events: [], members: [] });
     }
   }
   return out;

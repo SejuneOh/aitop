@@ -3,7 +3,8 @@ import { basename } from 'node:path';
 import { findProcesses, isGemini } from '../procs.mjs';
 import { emptyTokens } from './common.mjs';
 
-export function collectGemini() {
+// now: 수집 시각 (collect.mjs). 프로세스만 보므로 갱신 시각은 늘 지금이다.
+export function collectGemini({ now = Date.now() } = {}) {
   return findProcesses(isGemini).map((p) => ({
     tool: 'gemini',
     id: `pid-${p.pid}`,
@@ -17,7 +18,7 @@ export function collectGemini() {
     phase: { kind: 'idle', msg: 'geminiLimited' },
     cost: null,
     now: '',
-    updatedAt: Date.now(),
+    updatedAt: now,
     tokens: emptyTokens(),
     context: { used: 0, window: 0 },
     events: [],
