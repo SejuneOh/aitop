@@ -13,6 +13,7 @@ const { collect } = await import('../src/collect.mjs');
 const { render } = await import('../src/ui.mjs');
 const { _setLinks } = await import('../src/ui/theme.mjs');
 _setLinks(false);
+const { createWinScanner, _setWinScanner } = await import('../src/procs.mjs');
 
 const SNAP = new URL('./collect-screen.snapshot.json', import.meta.url);
 const UPDATE = process.env.UPDATE_COLLECT_SNAPSHOT === '1';
@@ -21,6 +22,11 @@ const ago = (s) => AT - s * 1000;
 // 기록 줄과 파일 수정 시각을 고정 시각 기준으로 둔다.
 const when = (row, ms) => ({ ...row, timestamp: new Date(ms).toISOString() });
 const touch = (p, ms) => utimesSync(p, new Date(ms), new Date(ms));
+// 프로세스 목록은 실제 OS 대신 가짜 목록기(win-procs.test.mjs 와 같은 _setWinScanner)로 준다. 어느 OS 에서나 같은 길을 탄다.
+// 이 프로세스(살아 있는 세션의 주인)만 있고, 시작 시각은 고정 시각보다 앞이다. 실제 시작 시각을 쓰면 Windows 는 고정 시각보다
+// 늦게 뜬 프로세스를 pid 재사용으로 보아 세션을 끝난 것으로 친다. Codex·Gemini 프로세스도 이 목록에 없으니 보이지 않는다.
+const b64 = (v) => Buffer.from(JSON.stringify(v), 'utf8').toString('base64');
+_setWinScanner(createWinScanner({ runSync: () => b64([{ p: process.pid, q: 1, n: 'node.exe', c: 'node test.mjs', s: AT - 3600_000 }]), runAsync: async () => b64([{ p: process.pid, q: 1, n: 'node.exe', c: 'node test.mjs', s: AT - 3600_000 }]) }));
 
 // 살아 있는 세션(이 테스트 프로세스 pid): 지시 → Agent 로 팀원 하나 → 파일 편집. 팀원은 Grep 을 돌리는 중.
 fx.session({ sessionId: 'aaaaaaaa-1', name: 'demo', updatedAt: ago(5) });
