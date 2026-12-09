@@ -157,11 +157,14 @@ export function rule(label, meta, w, color = PALETTE.border) {
 // 값 목록을 ▁▂…█ 막대로. 가장 큰 값을 █ 로 맞추고, 0 은 장식 색(faint) ▁, 0 보다 크면 ▂ 이상이라 색이 없어도 갈린다.
 // 헤더 7일 막대(table.mjs weekBar)와 상세 패널의 시간별 활동 막대가 같이 쓴다.
 // AITOP_AMBIGUOUS=wide 이면 ▁…█ 대신 1칸 ASCII 막대(glyphs().week)를 쓴다.
+// 숫자가 아니거나 NaN·Infinity·음수인 값은 0 으로 본다. NaN 하나가 최대값을 NaN 으로 만들어 막대 전체가 ▁ 가 되거나,
+// Infinity 가 글자 없는 조각을 내지 않게 한다 (#390).
+// 0.2/1.4*7 처럼 딱 단계 경계인 값이 소수 오차(1.0000000000000002)로 한 단계 올라가지 않게 아주 작은 값을 빼고 올림한다.
 export function levelBar(values) {
   const bars = glyphs().week;
-  const v = values.map((x) => Math.max(0, x ?? 0));
+  const v = values.map((x) => (Number.isFinite(x) && x > 0 ? x : 0));
   const max = Math.max(0, ...v);
-  return v.map((x) => (!(x > 0) || !(max > 0) ? { t: bars[0], fg: PALETTE.faint } : { t: bars[Math.min(7, Math.max(1, Math.ceil((x / max) * 7)))], fg: PALETTE.subtle }));
+  return v.map((x) => (!(x > 0) || !(max > 0) ? { t: bars[0], fg: PALETTE.faint } : { t: bars[Math.min(7, Math.max(1, Math.ceil((x / max) * 7 - 1e-9)))], fg: PALETTE.subtle }));
 }
 
 // 프롬프트 캐시 만료까지 남은 시간 (claude.mjs cacheOf). 남은 시간은 m:ss 로, 1분 미만이면 경고색, 만료면 흐린 '캐시 만료'.
