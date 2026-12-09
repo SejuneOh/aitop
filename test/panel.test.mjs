@@ -12,7 +12,7 @@ const s = { tool: 'claude', id: 's', name: 'demo', cwd: '/w', model: 'claude-opu
 const view = (extra = {}) => ({ data: { sessions: [s], usage: null, errors: [], at }, selectedId: 's', showDetail: true, frame: 0, tab: 'now', ...extra });
 
 test('파일 목록·diff 에 들어가면 상세 상자 테두리만 강조색이 된다', () => {
-  const brand = `38;2;${[1, 3, 5].map((i) => parseInt(PALETTE.brand.slice(i, i + 2), 16)).join(';')}m╭`;
+  const brand = `38;2;${[1, 3, 5].map((i) => parseInt(PALETTE.focus.slice(i, i + 2), 16)).join(';')}m╭`;
   const top = (v) => render(v, 120, 24).find((l) => strip(l).startsWith('╭─ demo'));
   assert.ok(!top(view()).includes(brand));
   assert.ok(top(view({ focus: 'files', filePath: '/w/f7.mjs' })).includes(brand));

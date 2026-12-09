@@ -18,61 +18,71 @@ export function pickTheme(env = process.env) {
   return lightBackground(env) ? 'light' : 'dark';
 }
 
-// 정보를 담은 글자색(text, muted, info, 상태색)은 터미널 배경, 선택 행, 대기 행, 배경 띠 어디에서도 4.5:1 이상이다.
+// 색 이름은 네 층이다 (#388). 이름은 쓰임새가 아니라 뜻을 따르고, 색 하나에는 뜻 하나만 둔다.
+// - 바탕: 글자(text > muted > subtle), 장식(faint), 테두리(border), 길잡이(focus: 포커스·선택·제목·칩), 칩 위 글자(onChip), 배경(bgTab, bgSelect, bgBand)
+// - 상태: 작업 중(work), 도구 실행(workTool), 응답 대기(wait, bgWait), 멈춤(stop), 지시 대기(idle), 종료(ended)
+// - 신호: 주의(caution), 경고(warn), 성공(ok)
+// - 데이터·정체성: 도구별 색(tools), 돈(money), diff 배경(diffAddBg, diffDelBg)
+// 팔레트에는 제 값이 있는 이름만 두고, 같은 값을 다른 뜻으로 쓰는 이름(별칭)은 withAliases 가 붙인다.
+// 응답 대기 색(wait, bgWait)은 사람이 할 일에만 쓴다.
+// 정보를 담은 글자색(text, muted, subtle, 상태·신호색)은 터미널 배경, 선택 행, 대기 행, 배경 띠 어디에서도 4.5:1 이상이다.
 // faint 는 구분점이나 게이지 빈 칸 같은 장식에만 쓴다.
 const DARK = {
+  // 바탕
   text: '#e6e8ee',
   muted: '#babec8',
-  // 글자 위계는 text > muted > info. info 는 가장 낮은 단계 (시각, 토큰 내역, 힌트, 종료 행)로 선택 행에서 4.5:1 바로 위에 둔다.
-  info: '#999eae',
+  // 글자 위계는 text > muted > subtle. subtle 은 가장 낮은 단계 (시각, 토큰 내역, 힌트, 종료 행)로 선택 행에서 4.5:1 바로 위에 둔다.
+  subtle: '#999eae',
   faint: '#4b5060',
-  line: '#2b2f3a',
-  rowSel: '#1d2433',
-  // 변경 파일 목록의 배경 띠(bar) 위에서도 보이는 선택 행 배경
-  rowFocus: '#2a3550',
-  rowWaiting: '#2e2610',
-  bar: '#141821',
-  brand: '#7dd3fc',
-  busy: '#4ade80',
-  waiting: '#fbbf24',
-  tool: '#38bdf8',
-  team: '#f0abfc',
+  border: '#2b2f3a',
+  focus: '#7dd3fc',
+  // 색 칩(키 안내, 로고) 위 글자
+  onChip: '#0b0e14',
+  bgTab: '#1d2433',
+  // 변경 파일 목록의 배경 띠(bgBand) 위에서도 보이는 선택 행 배경
+  bgSelect: '#2a3550',
+  bgBand: '#141821',
+  // 상태
+  work: '#4ade80',
+  workTool: '#38bdf8',
+  wait: '#fbbf24',
+  bgWait: '#2e2610',
+  stop: '#f87878',
   idle: '#babec8',
   ended: '#999eae',
-  alert: '#f87878',
-  // 돈은 대기(호박색)와 다른 연두 계열이다. 대기 색은 사람이 응답해야 할 때만 쓴다.
+  // 신호. 주의는 대기 색과 헷갈리지 않는 자주 계열이다.
+  caution: '#f0abfc',
+  // 데이터·정체성. 돈은 대기(호박색)와 다른 연두 계열이다.
   money: '#a3e635',
-  addBg: '#10261a',
-  delBg: '#2c1517',
+  diffAddBg: '#10261a',
+  diffDelBg: '#2c1517',
   tools: { claude: '#e8865f', codex: '#5eead4', gemini: '#8ab4f8' },
-  // 색 칩(키 안내, 로고) 위 글자
-  chipText: '#0b0e14',
 };
 
 // 흰 배경용. 글자는 짙게, 배경 띠는 옅게 둔다.
 const LIGHT = {
   text: '#1f2328',
   muted: '#495059',
-  info: '#5f6771',
+  subtle: '#5f6771',
   faint: '#6e7781',
-  line: '#d0d7de',
-  rowSel: '#eaeef2',
-  rowFocus: '#dbe7f7',
-  rowWaiting: '#fff3cd',
-  bar: '#f3f5f7',
-  brand: '#0862cb',
-  busy: '#187533',
-  waiting: '#895c00',
-  tool: '#0550ae',
-  team: '#7649cb',
+  border: '#d0d7de',
+  bgTab: '#eaeef2',
+  bgSelect: '#dbe7f7',
+  bgWait: '#fff3cd',
+  bgBand: '#f3f5f7',
+  focus: '#0862cb',
+  work: '#187533',
+  wait: '#895c00',
+  workTool: '#0550ae',
+  caution: '#7649cb',
   idle: '#495059',
   ended: '#5f6771',
-  alert: '#c5202c',
+  stop: '#c5202c',
   money: '#3f6212',
-  addBg: '#dafbe1',
-  delBg: '#ffebe9',
+  diffAddBg: '#dafbe1',
+  diffDelBg: '#ffebe9',
   tools: { claude: '#ab4500', codex: '#097264', gemini: '#1f5fbf' },
-  chipText: '#ffffff',
+  onChip: '#ffffff',
 };
 
 // 색약(적록 색약: 1형·2형) 팔레트. Okabe-Ito 색 계열을 터미널 배경에 맞게 밝기만 조정했다.
@@ -83,58 +93,58 @@ const LIGHT = {
 // 글자·배경·도구 색은 기본 팔레트와 같고, 상태색과 diff 배경만 바꾼다. 대비 규칙은 기본 팔레트와 같다.
 const DARK_CB = {
   ...DARK,
-  rowWaiting: '#2b2808',
-  busy: '#3cc8a0',
-  waiting: '#f0e442',
-  tool: '#56b4e9',
-  team: '#e8a0c8',
-  alert: '#ff8060',
+  bgWait: '#2b2808',
+  work: '#3cc8a0',
+  wait: '#f0e442',
+  workTool: '#56b4e9',
+  caution: '#e8a0c8',
+  stop: '#ff8060',
   money: '#d4dcff',
-  addBg: '#0d2333',
-  delBg: '#331b0a',
+  diffAddBg: '#0d2333',
+  diffDelBg: '#331b0a',
 };
 
 const LIGHT_CB = {
   ...LIGHT,
-  rowWaiting: '#fbf3c0',
-  busy: '#00735a',
-  waiting: '#6e5f00',
-  tool: '#0060a0',
-  team: '#9a3d76',
-  alert: '#c03010',
+  bgWait: '#fbf3c0',
+  work: '#00735a',
+  wait: '#6e5f00',
+  workTool: '#0060a0',
+  caution: '#9a3d76',
+  stop: '#c03010',
   money: '#3a4fc0',
-  addBg: '#dcefff',
-  delBg: '#ffe8d6',
+  diffAddBg: '#dcefff',
+  diffDelBg: '#ffe8d6',
 };
 
 // 검은 배경용 고대비 (#368). 저시력, 밝은 곳, 화면 공유처럼 대비가 더 필요할 때 쓴다.
-// 정보 글자는 검은 배경, 선택 행, 대기 행, 배경 띠 어디에서도 7:1 이상(WCAG AAA), 테두리·장식(line, faint)도 3:1 이상이다.
+// 정보 글자는 검은 배경, 선택 행, 대기 행, 배경 띠 어디에서도 7:1 이상(WCAG AAA), 테두리·장식(border, faint)도 3:1 이상이다.
 // 처음부터 적록 색약 안전 색(Okabe-Ito 계열을 더 밝게)으로 만들어 색약 옵션을 켜도 이 팔레트를 그대로 쓴다.
 // 대기(노랑) ↔ 돈(옅은 파랑), 작업 중·diff 더한 줄(청록·파랑) ↔ 경고·diff 지운 줄(주홍·주황), 예산 주의(자주) ↔ 경고(주홍).
-// 위계 비율(text/muted 1.33, muted/info 1.35)과 색약 ΔE(tool/money, busy/alert 의 protan 16)는 규칙에 여유가 작다. 색을 바꾸면 함께 다시 잰다.
+// 위계 비율(text/muted 1.33, muted/subtle 1.35)과 색약 ΔE(workTool/money, work/stop 의 protan 16)는 규칙에 여유가 작다. 색을 바꾸면 함께 다시 잰다.
 const CONTRAST = {
   text: '#ffffff',
   muted: '#dce0e6',
-  info: '#bcc2cc',
+  subtle: '#bcc2cc',
   faint: '#7a8090',
-  line: '#6b7080',
-  rowSel: '#1c2029',
-  rowFocus: '#1a2540',
-  rowWaiting: '#211e00',
-  bar: '#13161c',
-  brand: '#8fdcff',
-  busy: '#4fe3bb',
-  waiting: '#f5e94a',
-  tool: '#80cfff',
-  team: '#f5b0d8',
+  border: '#6b7080',
+  bgTab: '#1c2029',
+  bgSelect: '#1a2540',
+  bgWait: '#211e00',
+  bgBand: '#13161c',
+  focus: '#8fdcff',
+  work: '#4fe3bb',
+  wait: '#f5e94a',
+  workTool: '#80cfff',
+  caution: '#f5b0d8',
   idle: '#dce0e6',
   ended: '#bcc2cc',
-  alert: '#ffa488',
+  stop: '#ffa488',
   money: '#dde3ff',
-  addBg: '#0a2a3a',
-  delBg: '#3a1c08',
+  diffAddBg: '#0a2a3a',
+  diffDelBg: '#3a1c08',
   tools: { claude: '#f5ae90', codex: '#6ff0dc', gemini: '#a8c8ff' },
-  chipText: '#000000',
+  onChip: '#000000',
 };
 
 // AITOP_COLOR_BLIND=1 (bin 의 --color-blind, 설정 파일 colorBlind) 이면 배경에 맞는 색약 팔레트를 쓴다.
@@ -145,9 +155,28 @@ export const paletteName = (theme, colorBlind) => (colorBlind && theme !== 'cont
 
 export const THEME = pickTheme();
 export const COLOR_BLIND = pickColorBlind();
-export const PALETTES = { dark: DARK, light: LIGHT, contrast: CONTRAST, 'dark-cb': DARK_CB, 'light-cb': LIGHT_CB };
-// Claude Desktop Cowork(#304) 세션은 claude 와 같은 색이다.
-for (const p of Object.values(PALETTES)) p.tools = { ...p.tools, cowork: p.tools.claude };
+// 별칭: 값은 다른 이름과 같지만 뜻이 달라 이름을 따로 둔다. 나중에 한쪽 값만 바꿀 수 있게 쓰는 곳은 별칭으로 적는다.
+const withAliases = (p) => ({
+  ...p,
+  // 키 칩 배경 (바탕)
+  chipBg: p.muted,
+  // 확인 전 (상태). 기호 ● 로 작업 중 스피너와 갈린다.
+  unseen: p.work,
+  // 끝난 팀원·호출 (상태)
+  done: p.subtle,
+  // 경고 신호: 게이지·ctx 85% 이상, 캐시 1분 미만, 도구 10분 경과, 원격 끊김, 오류 줄, 점검 누락, 아티팩트 원본 없음
+  warn: p.stop,
+  // 성공 신호: 토스트, 점검 찾음, 아티팩트 로컬 원본, 게이지 낮음
+  ok: p.work,
+  // 마크다운 코드·인용, 기록 머리줄, 이벤트 기호 (데이터)
+  code: p.workTool,
+  // diff 더한 줄·지운 줄 글자 (데이터)
+  diffAdd: p.work,
+  diffDel: p.stop,
+  // Claude Desktop Cowork(#304) 세션은 claude 와 같은 색이다.
+  tools: { ...p.tools, cowork: p.tools.claude },
+});
+export const PALETTES = Object.fromEntries(Object.entries({ dark: DARK, light: LIGHT, contrast: CONTRAST, 'dark-cb': DARK_CB, 'light-cb': LIGHT_CB }).map(([k, p]) => [k, withAliases(p)]));
 export const PALETTE = PALETTES[paletteName(THEME, COLOR_BLIND)];
 
 export const hex = (h) => [1, 3, 5].map((i) => parseInt(h.slice(i, i + 2), 16)).join(';');
@@ -191,11 +220,11 @@ export function _setLinks(on) {
 // 글자 t 를 url 로 가는 링크로 감싼다. 폭 계산은 감싸기 전의 t 로 한다 (draw.mjs line).
 export const osc8 = (url, t) => `\x1b]8;;${url}\x1b\\${t}\x1b]8;;\x1b\\`;
 
-// 하루 예산 경고. 주의(예상이 예산의 80% 이상)는 대기 색과 헷갈리지 않게 팀원 색을, 초과 예상은 경고 색을 쓴다.
-export const BUDGET_TOKEN = { caution: 'team', warn: 'alert' };
+// 하루 예산 경고. 주의(예상이 예산의 80% 이상)는 주의 신호색을, 초과 예상은 경고 신호색을 쓴다.
+export const BUDGET_TOKEN = { caution: 'caution', warn: 'warn' };
 export const BUDGET_COLOR = { caution: PALETTE[BUDGET_TOKEN.caution], warn: PALETTE[BUDGET_TOKEN.warn] };
 
-export const PHASE_COLOR = { tool: PALETTE.tool, team: PALETTE.team, think: PALETTE.busy, write: PALETTE.busy, waiting: PALETTE.waiting, idle: PALETTE.idle, ended: PALETTE.ended, done: PALETTE.info, unseen: PALETTE.busy, stopped: PALETTE.alert };
+export const PHASE_COLOR = { tool: PALETTE.workTool, team: PALETTE.work, think: PALETTE.work, write: PALETTE.work, waiting: PALETTE.wait, idle: PALETTE.idle, ended: PALETTE.ended, done: PALETTE.done, unseen: PALETTE.unseen, stopped: PALETTE.stop };
 
 // 상자 테두리. 포커스가 있으면 강조색으로, 색이 없으면 굵은 선으로 구분한다.
 export const EDGE = {

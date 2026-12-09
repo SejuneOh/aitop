@@ -46,7 +46,7 @@ const contrast = (a, b) => {
 const TERMINAL = { dark: ['#0c0c0c', '#000000'], light: ['#ffffff'], contrast: ['#000000', '#0c0c0c'] };
 // 색약 팔레트(dark-cb, light-cb)는 이름 앞부분의 배경을 쓴다.
 const base = (name) => name.split('-')[0];
-const INFO = ['text', 'muted', 'info', 'idle', 'ended', 'busy', 'waiting', 'tool', 'team', 'alert', 'money', 'brand'];
+const INFO = ['text', 'muted', 'subtle', 'idle', 'ended', 'work', 'wait', 'workTool', 'caution', 'stop', 'money', 'focus'];
 
 // HSV 색상각(0~360). 두 색이 같은 색 계열인지 보는 데 쓴다.
 const hue = (h) => {
@@ -64,63 +64,85 @@ const hueGap = (a, b) => {
 
 for (const [name, P] of Object.entries(PALETTES)) {
   test(`${name}: 정보를 담은 글자색은 모든 배경에서 4.5:1 이상이다`, () => {
-    const bgs = [...TERMINAL[base(name)], P.rowSel, P.rowFocus, P.rowWaiting, P.bar];
+    const bgs = [...TERMINAL[base(name)], P.bgTab, P.bgSelect, P.bgWait, P.bgBand];
     const colors = [...INFO.map((k) => [k, P[k]]), ...Object.entries(P.tools)];
     for (const bg of bgs) for (const [k, c] of colors) assert.ok(contrast(c, bg) >= 4.5, `${k} ${c} on ${bg}: ${contrast(c, bg).toFixed(2)}`);
-    assert.ok(contrast(P.busy, P.addBg) >= 4.5 && contrast(P.alert, P.delBg) >= 4.5, 'diff 의 + / - 줄');
+    assert.ok(contrast(P.diffAdd, P.diffAddBg) >= 4.5 && contrast(P.diffDel, P.diffDelBg) >= 4.5, 'diff 의 + / - 줄');
   });
 
-  test(`${name}: text > muted > info 위계가 어느 배경에서도 뚜렷하다`, () => {
-    for (const bg of [...TERMINAL[base(name)], P.rowSel, P.rowFocus, P.rowWaiting, P.bar]) {
+  test(`${name}: text > muted > subtle 위계가 어느 배경에서도 뚜렷하다`, () => {
+    for (const bg of [...TERMINAL[base(name)], P.bgTab, P.bgSelect, P.bgWait, P.bgBand]) {
       assert.ok(contrast(P.text, bg) / contrast(P.muted, bg) >= 1.3, `text/muted on ${bg}`);
-      assert.ok(contrast(P.muted, bg) / contrast(P.info, bg) >= 1.3, `muted/info on ${bg}`);
+      assert.ok(contrast(P.muted, bg) / contrast(P.subtle, bg) >= 1.3, `muted/subtle on ${bg}`);
     }
-    assert.equal(P.ended, P.info, '종료 행은 info 단계');
+    assert.equal(P.ended, P.subtle, '종료 행은 subtle 단계');
   });
 
   test(`${name}: 대기 색은 사람이 응답할 때만 쓰므로 다른 색과 겹치지 않고, 돈 색과는 색 계열이 다르다`, () => {
-    for (const [k, c] of [...Object.entries(P).filter(([k, c]) => typeof c === 'string' && k !== 'waiting'), ...Object.entries(P.tools)]) assert.notEqual(c, P.waiting, k);
-    assert.ok(hueGap(P.money, P.waiting) >= 35, `money ${P.money} vs waiting ${P.waiting}: ${hueGap(P.money, P.waiting).toFixed(0)}°`);
-    assert.ok(hueGap(P.money, P.busy) >= 35, `money ${P.money} vs busy ${P.busy}`);
+    for (const [k, c] of [...Object.entries(P).filter(([k, c]) => typeof c === 'string' && k !== 'wait'), ...Object.entries(P.tools)]) assert.notEqual(c, P.wait, k);
+    assert.ok(hueGap(P.money, P.wait) >= 35, `money ${P.money} vs wait ${P.wait}: ${hueGap(P.money, P.wait).toFixed(0)}°`);
+    assert.ok(hueGap(P.money, P.work) >= 35, `money ${P.money} vs work ${P.work}`);
   });
 
   test(`${name}: 예산 주의·경고 색은 대기 색이 아니고 색 계열도 다르며, 배경 띠에서 읽힌다`, () => {
     for (const k of Object.values(BUDGET_TOKEN)) {
-      assert.notEqual(k, 'waiting');
-      assert.notEqual(P[k], P.waiting, k);
-      assert.ok(hueGap(P[k], P.waiting) >= 35, `${k} ${P[k]} vs waiting ${P.waiting}`);
-      assert.ok(contrast(P[k], P.bar) >= 4.5, `${k} on bar`);
+      assert.notEqual(k, 'wait');
+      assert.notEqual(P[k], P.wait, k);
+      assert.ok(hueGap(P[k], P.wait) >= 35, `${k} ${P[k]} vs wait ${P.wait}`);
+      assert.ok(contrast(P[k], P.bgBand) >= 4.5, `${k} on bgBand`);
     }
-    assert.equal(BUDGET_TOKEN.warn, 'alert');
-    assert.notEqual(P[BUDGET_TOKEN.caution], P.alert, '주의와 경고는 다른 색');
+    assert.equal(BUDGET_TOKEN.warn, 'warn');
+    assert.notEqual(P[BUDGET_TOKEN.caution], P.warn, '주의와 경고는 다른 색');
   });
 }
 
 for (const name of ['light', 'light-cb']) {
   test(`${name}: 밝은 팔레트의 칩과 diff 배경`, () => {
     const P = PALETTES[name];
-    assert.ok(contrast(P.chipText, P.brand) >= 4.5, '로고 칩');
-    assert.ok(contrast(P.chipText, P.muted) >= 4.5, '키 칩');
-    assert.ok(contrast(P.text, P.addBg) >= 7 && contrast(P.text, P.delBg) >= 7, 'diff 배경');
+    assert.ok(contrast(P.onChip, P.focus) >= 4.5, '로고 칩');
+    assert.ok(contrast(P.onChip, P.chipBg) >= 4.5, '키 칩');
+    assert.ok(contrast(P.text, P.diffAddBg) >= 7 && contrast(P.text, P.diffDelBg) >= 7, 'diff 배경');
   });
 }
 
 test('contrast: 정보 글자는 모든 배경에서 7:1 이상, 테두리·장식도 3:1 이상이다 (#368)', () => {
   const P = PALETTES.contrast;
   assert.ok(P, 'contrast 팔레트');
-  const bgs = [...TERMINAL.contrast, P.rowSel, P.rowFocus, P.rowWaiting, P.bar];
+  const bgs = [...TERMINAL.contrast, P.bgTab, P.bgSelect, P.bgWait, P.bgBand];
   const colors = [...INFO.map((k) => [k, P[k]]), ...Object.entries(P.tools)];
   for (const bg of bgs) for (const [k, c] of colors) assert.ok(contrast(c, bg) >= 7, `${k} ${c} on ${bg}: ${contrast(c, bg).toFixed(2)}`);
-  for (const k of ['line', 'faint']) for (const bg of bgs) assert.ok(contrast(P[k], bg) >= 3, `${k} on ${bg}: ${contrast(P[k], bg).toFixed(2)}`);
-  assert.ok(contrast(P.busy, P.addBg) >= 7 && contrast(P.alert, P.delBg) >= 7, 'diff 의 + / - 줄');
-  assert.ok(contrast(P.text, P.addBg) >= 7 && contrast(P.text, P.delBg) >= 7, 'diff 배경 위 글자');
-  assert.ok(contrast(P.chipText, P.brand) >= 7 && contrast(P.chipText, P.muted) >= 7, '로고 칩, 키 칩');
+  for (const k of ['border', 'faint']) for (const bg of bgs) assert.ok(contrast(P[k], bg) >= 3, `${k} on ${bg}: ${contrast(P[k], bg).toFixed(2)}`);
+  assert.ok(contrast(P.diffAdd, P.diffAddBg) >= 7 && contrast(P.diffDel, P.diffDelBg) >= 7, 'diff 의 + / - 줄');
+  assert.ok(contrast(P.text, P.diffAddBg) >= 7 && contrast(P.text, P.diffDelBg) >= 7, 'diff 배경 위 글자');
+  assert.ok(contrast(P.onChip, P.focus) >= 7 && contrast(P.onChip, P.chipBg) >= 7, '로고 칩, 키 칩');
 });
 
 test('모든 팔레트는 같은 색 이름을 가진다', () => {
   for (const P of Object.values(PALETTES)) {
     assert.deepEqual(Object.keys(P).sort(), Object.keys(PALETTES.dark).sort());
     assert.deepEqual(Object.keys(P.tools).sort(), Object.keys(PALETTES.dark.tools).sort());
+  }
+});
+
+// 색 이름은 바탕·상태·신호·데이터 네 층이다 (#388). 층에 없는 이름(옛 이름 info, busy, alert 등)이 팔레트에 들어오면 실패한다.
+const LAYERS = {
+  base: ['text', 'muted', 'subtle', 'faint', 'border', 'focus', 'onChip', 'chipBg', 'bgTab', 'bgSelect', 'bgBand'],
+  state: ['work', 'workTool', 'unseen', 'wait', 'bgWait', 'stop', 'idle', 'ended', 'done'],
+  signal: ['caution', 'warn', 'ok'],
+  data: ['tools', 'money', 'code', 'diffAdd', 'diffDel', 'diffAddBg', 'diffDelBg'],
+};
+test('색 이름은 네 층 중 하나에만 있고, 별칭은 바탕 이름과 같은 값이다', () => {
+  const all = Object.values(LAYERS).flat();
+  assert.equal(new Set(all).size, all.length, '두 층에 같은 이름');
+  for (const P of Object.values(PALETTES)) {
+    assert.deepEqual(Object.keys(P).sort(), [...all].sort());
+    assert.equal(P.chipBg, P.muted);
+    assert.equal(P.unseen, P.work);
+    assert.equal(P.ok, P.work);
+    assert.equal(P.done, P.subtle);
+    assert.equal(P.warn, P.stop);
+    assert.equal(P.code, P.workTool);
+    assert.deepEqual([P.diffAdd, P.diffDel], [P.work, P.stop]);
   }
 });
 
@@ -155,7 +177,7 @@ const seenGap = (a, b, kind) => {
   return Math.hypot(p[0] - q[0], p[1] - q[1], p[2] - q[2]);
 };
 // 색으로 갈라야 하는 쌍: 대기 ↔ 돈, 도구 실행 ↔ 돈(같은 행의 STATUS·COST), 작업 중 ↔ 경고(게이지·diff 글자), 예산 주의 ↔ 경고, 대기 ↔ 예산 주의, diff 더한 줄 ↔ 지운 줄 배경.
-const MUST_DIFFER = [['waiting', 'money'], ['tool', 'money'], ['busy', 'alert'], [BUDGET_TOKEN.caution, BUDGET_TOKEN.warn], ['waiting', BUDGET_TOKEN.caution], ['addBg', 'delBg']];
+const MUST_DIFFER = [['wait', 'money'], ['workTool', 'money'], ['work', 'warn'], [BUDGET_TOKEN.caution, BUDGET_TOKEN.warn], ['wait', BUDGET_TOKEN.caution], ['diffAddBg', 'diffDelBg']];
 
 for (const name of ['dark-cb', 'light-cb', 'contrast']) {
   test(`${name}: 적록 색약(1형·2형) 시뮬레이션에서도 갈라야 하는 색 쌍이 구분된다`, () => {
@@ -166,9 +188,28 @@ for (const name of ['dark-cb', 'light-cb', 'contrast']) {
     // 이슈의 문제: 기본 팔레트에서 대기와 돈은 적록 색약에게 거의 같은 색이다. 색약 팔레트는 훨씬 멀어야 한다.
     // contrast 는 따로 색약판이 없으므로 같은 어두운 배경의 기본 팔레트(dark)와 견준다.
     const plain = PALETTES[name === 'contrast' ? 'dark' : base(name)];
-    assert.ok(seenGap(P.waiting, P.money, 'deutan') > 3 * seenGap(plain.waiting, plain.money, 'deutan'));
+    assert.ok(seenGap(P.wait, P.money, 'deutan') > 3 * seenGap(plain.wait, plain.money, 'deutan'));
   });
 }
+
+// 기준 15 아래인 예외 쌍 (#388, 결정 D5, 12-09 사용자가 받아들임). 둘은 같은 자리에 번갈아 나올 뿐 동시에 서지 않고 글로 갈린다.
+// - caution ↔ ok: 토스트 실패 vs 성공, 아티팩트 출처 `기록 본문` vs `로컬 파일`
+// - focus ↔ caution: 토스트 안내 vs 실패
+// 값은 12-09 의 ΔE 를 소수 첫째 자리에서 내린 하한이다. 색을 바꿔 이보다 더 가까워지면 실패한다. 15 이상이 되면 예외에서 뺀다.
+const ACCEPTED_CLOSE = [
+  { a: 'caution', b: 'ok', kind: 'deutan', floor: { 'dark-cb': 13.3, 'light-cb': 12.4, contrast: 11.6 } },
+  { a: 'focus', b: 'caution', kind: 'protan', floor: { contrast: 11.0 } },
+];
+test('색약 예외 쌍(동시에 서지 않는 caution↔ok, focus↔caution)은 지금보다 더 가까워지지 않는다 (#388)', () => {
+  for (const { a, b, kind, floor } of ACCEPTED_CLOSE) {
+    for (const [name, min] of Object.entries(floor)) {
+      const P = PALETTES[name];
+      const gap = seenGap(P[a], P[b], kind);
+      assert.ok(gap >= min, `${name} ${kind} ${a} vs ${b}: ΔE ${gap.toFixed(2)} < ${min}`);
+      assert.ok(gap < 15, `${name} ${kind} ${a} vs ${b}: ΔE ${gap.toFixed(2)} 는 이제 기준 이상이므로 예외에서 뺀다`);
+    }
+  }
+});
 
 test('▲ 가 붙어도 큰 금액이 잘리지 않는다', () => {
   const at = Date.now();
@@ -203,7 +244,7 @@ test('aitop --theme light 는 밝은 팔레트로 그리고, 모르는 값은 �
   const bad = run('--theme', 'blue');
   assert.equal(bad.status, 2);
   assert.match(bad.stderr, /알 수 없는 옵션 --theme blue \(auto, dark, light, contrast 중 하나\)/);
-  // 고대비 글자 #ffffff (#368). brand 는 빈 화면에서 로고 칩 배경으로만 나올 수 있어 늘 나오는 글자색으로 본다. 색약 옵션을 함께 켜도 같은 팔레트다.
+  // 고대비 글자 #ffffff (#368). focus 는 빈 화면에서 로고 칩 배경으로만 나올 수 있어 늘 나오는 글자색으로 본다. 색약 옵션을 함께 켜도 같은 팔레트다.
   const hc = run('--theme', 'contrast');
   assert.equal(hc.status, 0);
   assert.match(hc.stdout, /38;2;255;255;255m/, '고대비 글자색 #ffffff');

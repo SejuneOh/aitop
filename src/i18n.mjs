@@ -659,7 +659,7 @@ export const STRINGS = {
     'help.now': '지금',
     'help.legend': '상태 기호',
     'help.columns': '열',
-    'legend.busy': '작업 중 (STATUS 칸에 생각·답변, 도구 실행, 팀원 작업. 색으로도 나뉜다)',
+    'legend.busy': '작업 중 (STATUS 칸에 생각·답변, 도구 실행, 팀원 작업. 도구 실행은 색으로도 나뉜다)',
     'legend.waiting': '응답 대기 (권한·질문). 행 배경이 강조된다',
     'legend.unseen': '완료 · 확인 전 (작업이 끝났는데 아직 선택해 보지 않음)',
     'legend.idle': '다음 지시 대기',

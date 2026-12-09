@@ -19,8 +19,8 @@ test('막대는 7일 중 가장 큰 날을 █ 로 맞추고, 0 인 날은 흐�
   assert.equal(glyphs(D([0, 0, 0, 0, 0, 0, 3])), '▁▁▁▁▁▁█', '오늘만');
   assert.equal(glyphs(D([10, 20, 30, 40, 50, 60, 70])), '▂▃▄▅▆▇█', '오래된 날 → 오늘 순서 그대로');
   const bar = weekBar(D([0, 5, 0, 0, 0, 0, 10]));
-  assert.equal(bar[1].fg, PALETTE.info);
-  for (const x of bar) assert.ok(![PALETTE.waiting, PALETTE.alert].includes(x.fg));
+  assert.equal(bar[1].fg, PALETTE.subtle);
+  for (const x of bar) assert.ok(![PALETTE.wait, PALETTE.warn].includes(x.fg));
   const unpriced = D([0, 0, 0, 0, 0, 0, 0]).map((d, i) => (i === 2 ? { ...d, unknown: true } : d));
   assert.equal(glyphs(unpriced), '▁▁▂▁▁▁▁', '가격 모르는 모델만 쓴 날은 흐린 ▂ 로 쓰지 않은 날과 갈린다');
   assert.equal(weekBar(unpriced)[2].fg, PALETTE.muted);

@@ -73,7 +73,7 @@ export function render(view, W, H) {
   if (!view.data) {
     // 첫 수집은 동기로 돌아 이 화면이 다시 그려지지 않으므로 움직이지 않는 로고를 둔다.
     const msg = `${BRAND.logo}  ${t('ui.loading')}`;
-    for (let i = 0; i < H; i++) lines.push(i === Math.floor(H / 2) ? line([{ t: ' '.repeat(Math.max(0, Math.floor((W - width(msg)) / 2))) }, { t: msg, fg: PALETTE.brand }], W) : line([], W));
+    for (let i = 0; i < H; i++) lines.push(i === Math.floor(H / 2) ? line([{ t: ' '.repeat(Math.max(0, Math.floor((W - width(msg)) / 2))) }, { t: msg, fg: PALETTE.focus }], W) : line([], W));
     return lines;
   }
   const { errors } = view.data;
@@ -161,7 +161,7 @@ export function render(view, W, H) {
     const waitingHidden = hidden.filter(callsYou).length;
     const stoppedHidden = hidden.filter(isStopped).length;
     const attn = [waitingHidden && t('ui.moreWaiting', { n: waitingHidden }), stoppedHidden && t('ui.moreStopped', { n: stoppedHidden })].filter(Boolean);
-    table.push(line([{ t: `   ${t('ui.more', { n: hidden.length })}`, fg: PALETTE.muted }, ...(attn.length ? [{ t: ` (${attn.join(' · ')})`, fg: PALETTE.waiting, bold: true }] : []), { t: t('ui.moveHint'), fg: PALETTE.info }], TW));
+    table.push(line([{ t: `   ${t('ui.more', { n: hidden.length })}`, fg: PALETTE.muted }, ...(attn.length ? [{ t: ` (${attn.join(' · ')})`, fg: PALETTE.wait, bold: true }] : []), { t: t('ui.moveHint'), fg: PALETTE.subtle }], TW));
   }
   lines.push(...(boxed ? tableBox(table, W, sessions.length) : table));
   if (wantDetail) {
@@ -172,7 +172,7 @@ export function render(view, W, H) {
     while (lines.length < H - 1 - preview) lines.push(line([], W));
     lines.push(...previewLines(sel, W, view.frame, view).map((l) => line(l, W)));
   }
-  if (errors?.length) lines[lines.length - 1] = line([{ t: ' ! ' + errors.join(' / '), fg: PALETTE.alert }], W);
+  if (errors?.length) lines[lines.length - 1] = line([{ t: ' ! ' + errors.join(' / '), fg: PALETTE.warn }], W);
   while (lines.length < H - 1) lines.push(line([], W));
   lines.length = H - 1;
   // 최소 배치는 상세를 열 수 없으므로 상세로 들어가는 안내(⏎ d f v)를 숨긴다 (#373, #374).
