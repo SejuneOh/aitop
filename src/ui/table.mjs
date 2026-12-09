@@ -447,7 +447,8 @@ export const statusText = (phase) => phaseText(phase, { short: true });
 // 스피너 틱(120ms)마다 다시 그리고 있고, 그 틱에 실려 바뀐다. 끝난 팀원(done)은 경과 시간을 그리지 않아 틱을 붙잡지 않는다.
 export function memberRow(m, last, c, W, frame, parentModel, costMode = 'api', parentStatus = null) {
   const done = m.status === 'done';
-  const g = done ? { t: glyphs().done, fg: PALETTE.subtle } : { t: SPIN[(frame + 3) % SPIN.length], fg: PALETTE.subagent, bold: true };
+  // 팀원 스피너는 팀원 단계색(작업 중·도구 실행)을, 하는 일 글은 흐린 글자색을 쓴다. 팀원만의 색은 두지 않는다 (#388).
+  const g = done ? { t: glyphs().done, fg: PALETTE.subtle } : { t: SPIN[(frame + 3) % SPIN.length], fg: PHASE_COLOR[m.phase?.kind] ?? PALETTE.work, bold: true };
   const branch = last ? glyphs().memberLast : glyphs().member;
   const segs = [
     { t: ' '.repeat(c.mark + c.glyph) },
@@ -465,7 +466,7 @@ export function memberRow(m, last, c, W, frame, parentModel, costMode = 'api', p
   if (c.showModel) segs.push({ t: pad(started && !sameModel ? shortModel(m.model) : '', c.model) + ' ', fg: PALETTE.subtle });
   segs.push(
     { ...g, t: g.t + ' ' },
-    { t: label, fg: done ? PALETTE.subtle : PALETTE.subagent },
+    { t: label, fg: done ? PALETTE.subtle : PALETTE.muted },
     { t: pad(showSuffix ? suffix : '', nameW - width(label)) + ' ', fg: PALETTE.subtle },
   );
   // 팀원 행은 CONTEXT·IDLE 칸이 비므로 그 자리(둘 사이 공백 포함)에 작업 중 경과 시간과 '멈춘 듯' 을 오른쪽 맞춤으로 둔다.

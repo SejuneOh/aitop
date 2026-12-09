@@ -168,8 +168,6 @@ const withAliases = (p) => ({
   warn: p.stop,
   // 성공 신호: 토스트, 점검 찾음, 아티팩트 로컬 원본, 게이지 낮음
   ok: p.work,
-  // 팀원 행·팀원 기다림 단계
-  subagent: p.caution,
   // 마크다운 코드·인용, 기록 머리줄, 이벤트 기호 (데이터)
   code: p.workTool,
   // diff 더한 줄·지운 줄 글자 (데이터)
@@ -226,7 +224,7 @@ export const osc8 = (url, t) => `\x1b]8;;${url}\x1b\\${t}\x1b]8;;\x1b\\`;
 export const BUDGET_TOKEN = { caution: 'caution', warn: 'warn' };
 export const BUDGET_COLOR = { caution: PALETTE[BUDGET_TOKEN.caution], warn: PALETTE[BUDGET_TOKEN.warn] };
 
-export const PHASE_COLOR = { tool: PALETTE.workTool, team: PALETTE.subagent, think: PALETTE.work, write: PALETTE.work, waiting: PALETTE.wait, idle: PALETTE.idle, ended: PALETTE.ended, done: PALETTE.done, unseen: PALETTE.unseen, stopped: PALETTE.stop };
+export const PHASE_COLOR = { tool: PALETTE.workTool, team: PALETTE.work, think: PALETTE.work, write: PALETTE.work, waiting: PALETTE.wait, idle: PALETTE.idle, ended: PALETTE.ended, done: PALETTE.done, unseen: PALETTE.unseen, stopped: PALETTE.stop };
 
 // 상자 테두리. 포커스가 있으면 강조색으로, 색이 없으면 굵은 선으로 구분한다.
 export const EDGE = {

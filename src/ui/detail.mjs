@@ -261,7 +261,7 @@ export function artifactRow(a, w, selected = false) {
   const sep = { t: ' · ', fg: PALETTE.subtle };
   const url = artifactLink(a.url);
   const ver = a.to == null ? null : a.from != null && a.from !== a.to ? `v${a.from}→v${a.to}` : `v${a.to}`;
-  const tags = [a.edits && { t: tr('detail.artEdits'), fg: PALETTE.muted }, audienceKind(a.audience) && { t: tr(audienceKind(a.audience) === 'org' ? 'detail.artOrg' : 'detail.artPublic'), fg: PALETTE.wait, bold: true }].filter(Boolean);
+  const tags = [a.edits && { t: tr('detail.artEdits'), fg: PALETTE.muted }, audienceKind(a.audience) && { t: tr(audienceKind(a.audience) === 'org' ? 'detail.artOrg' : 'detail.artPublic'), fg: PALETTE.caution, bold: true }].filter(Boolean);
   const link = (full) => (url ? [sep, { t: linkLabel(url, full), fg: PALETTE.subtle, link: url }] : []);
   const title = a.title || (url ? linkLabel(url, false) : '-');
   const head = [...(ver ? [sep, { t: ver, fg: PALETTE.muted }] : [])];

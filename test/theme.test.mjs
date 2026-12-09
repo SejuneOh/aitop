@@ -129,7 +129,7 @@ const LAYERS = {
   base: ['text', 'muted', 'subtle', 'faint', 'border', 'focus', 'onChip', 'chipBg', 'bgTab', 'bgSelect', 'bgBand'],
   state: ['work', 'workTool', 'unseen', 'wait', 'bgWait', 'stop', 'idle', 'ended', 'done'],
   signal: ['caution', 'warn', 'ok'],
-  data: ['tools', 'subagent', 'money', 'code', 'diffAdd', 'diffDel', 'diffAddBg', 'diffDelBg'],
+  data: ['tools', 'money', 'code', 'diffAdd', 'diffDel', 'diffAddBg', 'diffDelBg'],
 };
 test('색 이름은 네 층 중 하나에만 있고, 별칭은 바탕 이름과 같은 값이다', () => {
   const all = Object.values(LAYERS).flat();

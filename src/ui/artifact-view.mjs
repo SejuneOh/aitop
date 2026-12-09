@@ -599,8 +599,8 @@ export function headLines(doc, a, w, pos) {
   const sep = { t: ' · ', fg: PALETTE.subtle };
   const title = a?.title || doc.parsed?.title || '-';
   const ver = a?.to != null ? `v${a.to}` : null;
-  const src = { t: tr(SOURCE_KEY[doc.kind] ?? 'art.srcNone'), fg: doc.kind === 'none' ? PALETTE.warn : doc.kind === 'record' ? PALETTE.wait : PALETTE.ok, bold: true };
-  const warns = [doc.changed && { t: `! ${tr('art.mayDiffer')}`, fg: PALETTE.wait, bold: true }, doc.cut && { t: tr('art.cut', { n: fmtBytes(SOURCE_MAX) }), fg: PALETTE.wait }].filter(Boolean);
+  const src = { t: tr(SOURCE_KEY[doc.kind] ?? 'art.srcNone'), fg: doc.kind === 'none' ? PALETTE.warn : doc.kind === 'record' ? PALETTE.caution : PALETTE.ok, bold: true };
+  const warns = [doc.changed && { t: `! ${tr('art.mayDiffer')}`, fg: PALETTE.caution, bold: true }, doc.cut && { t: tr('art.cut', { n: fmtBytes(SOURCE_MAX) }), fg: PALETTE.caution }].filter(Boolean);
   const tail = (k) => [...(k < 2 && ver ? [sep, { t: ver, fg: PALETTE.muted }] : []), sep, src, ...(k < 1 ? warns.flatMap((x) => [sep, x]) : [])];
   const meta = pos ? [{ t: `  ${pos}`, fg: PALETTE.subtle }] : [];
   let k = 0;

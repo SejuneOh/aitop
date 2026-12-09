@@ -192,8 +192,11 @@ export function hintBar(items, W, right = '', rightPrio = null) {
 }
 
 // y 를 누른 뒤 잠깐 보이는 알림 (view.toast = { key, until }). 시간이 지나면 빠진다.
-// 알림 켜기 힌트(foot.notifyHint)와 a 키 결과도 같은 자리에 보인다 (#294). 켠 결과는 초록, 나머지는 노랑.
+// 알림 켜기 힌트(foot.notifyHint)와 a 키 결과도 같은 자리에 보인다 (#294).
+// 색은 뜻을 따른다 (#388): 해낸 결과는 성공(ok), 안내는 길잡이(focus), 하지 못한 결과는 주의(caution). 응답 대기 색은 쓰지 않는다.
 const TOAST_OK = ['foot.copied', 'foot.notifyOn'];
+const TOAST_HINT = ['foot.notifyHint', 'foot.firstRun', 'foot.notifyOff'];
+const toastColor = (key) => (TOAST_OK.includes(key) ? PALETTE.ok : TOAST_HINT.includes(key) ? PALETTE.focus : PALETTE.caution);
 // 첫 실행 토스트(#375)의 키 글은 그릴 때 만든다. 최소 배치(#373)에서는 ⏎ 가 상세를 열지 못하므로 빼고 안내한다.
 const firstRunOn = (view, now = Date.now()) => view.toast?.key === 'foot.firstRun' && now < view.toast.until;
 function toastItem(view, now = Date.now()) {
@@ -201,7 +204,7 @@ function toastItem(view, now = Date.now()) {
   if (!x || now >= x.until) return [];
   const vars = x.key === 'foot.firstRun' ? { keys: firstRunKeys(getLang(), { enter: view.detailToggle !== false }) } : x.vars;
   // keep 만으로 넘치면 ⏎ 칩 다음으로 줄이거나 뺀다 (? q 는 남긴다).
-  return [{ segs: [{ t: t(x.key, vars), fg: TOAST_OK.includes(x.key) ? PALETTE.ok : PALETTE.wait, bold: true }, { t: '   ' }], keep: true, keepDrop: 2, squeeze: true }];
+  return [{ segs: [{ t: t(x.key, vars), fg: toastColor(x.key), bold: true }, { t: '   ' }], keep: true, keepDrop: 2, squeeze: true }];
 }
 
 // 표(깊이 0) 키 줄의 칩 (#375). 자리와 빠지는 순서는 help.mjs 의 BAR 표를 따른다. 여기서는 언제 보일지와 지금 라벨만 정한다.
