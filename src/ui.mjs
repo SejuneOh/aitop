@@ -9,7 +9,7 @@ import { detail, diffScreen, previewLines } from './ui/detail.mjs';
 import { currentTab, filesForTab } from './turns.mjs';
 import { artifactScreen } from './ui/artifact-view.mjs';
 import { footer, help } from './ui/chrome.mjs';
-import { DETAIL_ROWS, detailOpen, layoutOf, tableWindow } from './ui/layout.mjs';
+import { DETAIL_ROWS, detailOpen, layoutOf, tableWindow, wideSplit } from './ui/layout.mjs';
 import { arrange } from './order.mjs';
 import { callsYou, isStopped } from './attention.mjs';
 import { t } from './i18n.mjs';
@@ -81,8 +81,6 @@ export function render(view, W, H) {
   const remotes = view.data.remotes ?? [];
   const { sessions, groups, hosts } = arrange(filterSessions(view.data.sessions, view.filter), { ...view, remotes });
   const boxed = H >= TABLE_BOX_H && W >= 60;
-  const TW = boxed ? W - 4 : W;
-  const c = columns(TW);
   if (view.help) {
     lines.push(header(view, W), ...help(W, Math.max(3, H - 2), view, detailOpen(view, W, H)));
     lines.length = H - 1;
@@ -97,6 +95,14 @@ export function render(view, W, H) {
     lines.push(footer(view, W, sessions.length));
     return lines;
   }
+  const sel = sessions.find((s) => s.id === view.selectedId) ?? sessions[0];
+  const open = detailOpen(view, W, H);
+  const wantDetail = open && Boolean(sel);
+  // 넓음 배치(#391)에서 상세가 열렸으면 표는 왼쪽 상자(LW), 상세는 오른쪽 상자로 나란히 둔다. 넓음은 늘 상자다.
+  const split = wantDetail && layoutOf(W, H) === 'wide' ? wideSplit(W) : null;
+  const LW = split ? split.left : W;
+  const TW = boxed ? LW - 4 : LW;
+  const c = columns(TW);
   lines.push(header(view, W), toolStrip(view, W));
   if (!boxed) lines.push(line([], W));
   const table = [tableHeader(c, TW)];
@@ -123,16 +129,14 @@ export function render(view, W, H) {
     rows.push({ remote: remotes.find((r) => r.name === name) ?? { name, ok: true, at: null }, n: part.sessions.length });
     pushPart(part);
   }
-  const sel = sessions.find((s) => s.id === view.selectedId) ?? sessions[0];
-  const open = detailOpen(view, W, H);
-  const wantDetail = open && Boolean(sel);
   // 좁은 배치(#373)에서 상세를 접었으면 키 줄 바로 위에 미리보기 두 줄을 둔다. 최소 배치는 표만.
   const preview = !wantDetail && sel && layoutOf(W, H) === 'narrow' ? 2 : 0;
   // 표 줄을 먼저 확보하고 상세는 남는 자리(최소 DETAIL_ROWS)를 쓴다. 상세 앞에는 빈 줄 하나.
   let minDetail = wantDetail ? DETAIL_ROWS : 0;
   const used = lines.length + table.length + (boxed ? 2 : 0);
   // 표 아래: 빈 줄 + 상세, 또는 미리보기, 또는 (예전과 같은) 여백 한 줄. 마지막 1 은 키 줄.
-  const below = wantDetail ? minDetail + 1 : preview || 1;
+  // 넓음에서 나눴으면 표 아래에는 오류 줄 자리만 둔다 (두 상자 아래 테두리를 오류 줄이 덮지 않게).
+  const below = split ? (errors?.length ? 1 : 0) : wantDetail ? minDetail + 1 : preview || 1;
   let room = Math.max(1, Math.min(Math.max(1, rows.length), H - used - below - 1));
   // 표가 다 들어가지 않으면 마지막 줄에 몇 개가 가려졌는지 알린다.
   // 고른 세션 한 줄밖에 안 남으면 상세 패널에서 한 줄을 가져와 그 알림 줄을 둔다.
@@ -163,14 +167,24 @@ export function render(view, W, H) {
     const attn = [waitingHidden && t('ui.moreWaiting', { n: waitingHidden }), stoppedHidden && t('ui.moreStopped', { n: stoppedHidden })].filter(Boolean);
     table.push(line([{ t: `   ${t('ui.more', { n: hidden.length })}`, fg: PALETTE.muted }, ...(attn.length ? [{ t: ` (${attn.join(' · ')})`, fg: PALETTE.wait, bold: true }] : []), { t: t('ui.moveHint'), fg: PALETTE.subtle }], TW));
   }
-  lines.push(...(boxed ? tableBox(table, W, sessions.length) : table));
-  if (wantDetail) {
-    lines.push(line([], W));
-    lines.push(...detail(sel, W, Math.max(minDetail, H - lines.length - 1), view.frame, view));
-  } else if (preview) {
-    // 세션 수가 바뀌어도 자리가 흔들리지 않게 빈 줄로 채운 뒤 키 줄 바로 위에 둔다.
-    while (lines.length < H - 1 - preview) lines.push(line([], W));
-    lines.push(...previewLines(sel, W, view.frame, view).map((l) => line(l, W)));
+  if (split) {
+    // 두 상자는 머리 두 줄과 키 줄(오류가 있으면 오류 줄까지) 사이를 채운다. 표 상자는 상세 상자 아래 끝까지 빈 줄로 늘린다.
+    const boxH = H - lines.length - 1 - (errors?.length ? 1 : 0);
+    while (table.length < boxH - 2) table.push(line([], TW));
+    const left = tableBox(table, LW, sessions.length);
+    const right = detail(sel, split.right, boxH, view.frame, view);
+    for (let i = 0; i < boxH; i++) lines.push(left[i] + ' ' + (right[i] ?? line([], split.right)));
+    if (errors?.length) lines.push(line([], W));
+  } else {
+    lines.push(...(boxed ? tableBox(table, W, sessions.length) : table));
+    if (wantDetail) {
+      lines.push(line([], W));
+      lines.push(...detail(sel, W, Math.max(minDetail, H - lines.length - 1), view.frame, view));
+    } else if (preview) {
+      // 세션 수가 바뀌어도 자리가 흔들리지 않게 빈 줄로 채운 뒤 키 줄 바로 위에 둔다.
+      while (lines.length < H - 1 - preview) lines.push(line([], W));
+      lines.push(...previewLines(sel, W, view.frame, view).map((l) => line(l, W)));
+    }
   }
   if (errors?.length) lines[lines.length - 1] = line([{ t: ' ! ' + errors.join(' / '), fg: PALETTE.warn }], W);
   while (lines.length < H - 1) lines.push(line([], W));

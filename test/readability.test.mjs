@@ -99,15 +99,16 @@ test('헤더: 80 칸에서 live 7·작업 2·대기 5 여도 7일 비용이 잘�
 });
 
 test('c 키로 비용 기준을 바꾸면 표·헤더·상세가 같이 바뀐다', () => {
+  // 159칸: 표가 전체 폭이고 상세가 두 칸인 보통 배치 (160 부터는 넓음, #391).
   const v = view([sess('a', { cost: 2120, costNoCache: 195 })], { showDetail: true });
-  let lines = draw(v, 160, 40);
+  let lines = draw(v, 159, 40);
   assert.match(lines[0], /API 환산 +오늘 \$52\.00/);
   assert.match(lines.find((l) => l.includes(' a ')), /▲\$2,120/);
   assert.match(lines.join('\n'), /API 환산 +\$2,120/);
   const act = { quit() {}, refresh() {}, move() {}, next() {}, keepVisible() {} };
   onKey(v, 'c', act);
   assert.equal(v.costMode, 'net');
-  lines = draw(v, 160, 40);
+  lines = draw(v, 159, 40);
   assert.match(lines[0], /캐시 제외 +오늘 \$5\.20/);
   assert.match(lines.find((l) => l.includes(' a ')), /▲\$195/);
   assert.match(lines.join("\n"), /캐시제외 +\$195[\s\S]*API 환산 \$2,120/);
@@ -118,8 +119,8 @@ test('c 키로 비용 기준을 바꾸면 표·헤더·상세가 같이 바뀐�
   }
   onKey(v, 'c', act);
   assert.equal(v.costMode, 'api');
-  assert.match(draw(v, 160, 40).at(-1), /c +비용 기준/);
-  assert.doesNotMatch(draw(v, 160, 40).at(-1), /비용 캐시 제외|비용 API 환산/);
+  assert.match(draw(v, 159, 40).at(-1), /c +비용 기준/);
+  assert.doesNotMatch(draw(v, 159, 40).at(-1), /비용 캐시 제외|비용 API 환산/);
 });
 
 test('응답 대기를 앞에 둘 때 로고 뒤 공백은 두 칸', () => {
@@ -134,9 +135,10 @@ test('날짜별 합계에 캐시 제외 비용도 더한다', () => {
 });
 
 test('응답 대기 행의 STATUS 칸은 요청 내용을 바로 보이고, 상세 창은 전체 문구를 보인다', () => {
+  // 159칸: 표가 전체 폭이고 상세가 두 칸인 보통 배치 (160 부터는 넓음, #391).
   const s = sess('w', { status: 'waiting', phase: { kind: 'waiting', args: { what: '$ which cloudflared && which python3' } } });
   const bare = sess('b', { status: 'waiting', phase: { kind: 'waiting' } });
-  const lines = draw(view([s, bare], { showDetail: true }), 160, 30);
+  const lines = draw(view([s, bare], { showDetail: true }), 159, 30);
   const row = lines.find((l) => l.includes('◆ claude') && / w +/.test(l));
   assert.match(row, / w +\$ which cloudflared && which python3/);
   assert.doesNotMatch(row, /응답 대기/);

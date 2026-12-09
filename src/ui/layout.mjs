@@ -1,4 +1,4 @@
-// 화면 배치 (#373): 화면 크기로 최소·좁음·보통을 정하고, 상세 패널을 열지와 표에 그릴 행을 고른다.
+// 화면 배치 (#373, #391): 화면 크기로 최소·좁음·보통·넓음을 정하고, 상세 패널을 열지와 표에 그릴 행을 고른다.
 import { callsYou, isStopped } from '../attention.mjs';
 
 // 이보다 작으면 최소 배치(표만). 둘 다 넘어야 보통 배치.
@@ -7,13 +7,24 @@ export const MIN_W = 60;
 export const MIN_H = 12;
 export const NORMAL_W = 100;
 export const NORMAL_H = 30;
+// 넓음 배치(#391): 이 폭 이상이고 보통 높이를 넘으면 상세를 표 오른쪽 칸에 둔다.
+export const WIDE_W = 160;
+// 넓음에서 상세 상자 폭의 상한. 상세는 NARROW_W(100) 미만이라야 한 칸 모양이다.
+export const WIDE_RW_MAX = 90;
 // 상세 패널 최소 높이. 표 줄을 먼저 확보하고 상세는 남는 자리를 쓴다.
 export const DETAIL_ROWS = 12;
 
 export function layoutOf(W, H) {
   if (W < MIN_W || H < MIN_H) return 'min';
   if (W < NORMAL_W || H < NORMAL_H) return 'narrow';
-  return 'normal';
+  return W >= WIDE_W ? 'wide' : 'normal';
+}
+
+// 넓음 배치의 두 상자 폭. 표 상자를 먼저 100칸(안쪽 96 = table.mjs WIDE, 막대 11칸) 남기고 나머지를 상세에 준다.
+// 표 상자 폭 + 사이 빈 칸 1 + 상세 상자 폭 = W.
+export function wideSplit(W) {
+  const right = Math.min(WIDE_RW_MAX, W - 101);
+  return { left: W - right - 1, right };
 }
 
 // 상세 패널을 열지. view.detailBy 는 배치마다 d 로 고른 값이라 좁음에서 연 것이 보통으로 따라가지 않는다.
@@ -26,7 +37,7 @@ export function detailOpen(view, W, H) {
   const v = view.detailBy?.[lay];
   if (typeof v === 'boolean') return v;
   if (typeof view.showDetail === 'boolean') return view.showDetail;
-  return lay === 'normal';
+  return lay === 'normal' || lay === 'wide';
 }
 
 // 키 처리 쪽에서 지금 배치를 알 때. view.cols·view.rows 는 마지막으로 그린 화면 크기다.

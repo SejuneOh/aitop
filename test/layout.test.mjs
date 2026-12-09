@@ -13,10 +13,11 @@ const waiting = (id, extra = {}) => mk(id, { status: 'waiting', phase: { kind: '
 const stopped = (id) => mk(id, { phase: { kind: 'stopped' } });
 const screen = (sessions, W, H, extra = {}) => render({ data: { sessions, usage: null, errors: [], at }, selectedId: sessions.at(-1).id, showDetail: 'auto', frame: 0, filter: '', pins: [], ...extra }, W, H).map(strip);
 
-test('layoutOf: W<60 또는 H<12 는 최소, W<100 또는 H<30 은 좁음, 둘 다 넘으면 보통', () => {
+test('layoutOf: W<60 또는 H<12 는 최소, W<100 또는 H<30 은 좁음, W≥160 이면 넓음, 그 밖은 보통', () => {
   const cases = [
     [59, 40, 'min'], [140, 11, 'min'], [60, 12, 'narrow'], [80, 24, 'narrow'], [99, 40, 'narrow'],
-    [140, 29, 'narrow'], [100, 30, 'normal'], [140, 40, 'normal'], [200, 60, 'normal'],
+    [140, 29, 'narrow'], [100, 30, 'normal'], [140, 40, 'normal'], [159, 40, 'normal'], [159, 30, 'normal'],
+    [160, 30, 'wide'], [160, 40, 'wide'], [200, 60, 'wide'], [160, 29, 'narrow'], [200, 24, 'narrow'], [160, 11, 'min'],
   ];
   for (const [W, H, want] of cases) assert.equal(layoutOf(W, H), want, `${W}x${H}`);
 });
