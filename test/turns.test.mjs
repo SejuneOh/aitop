@@ -189,3 +189,15 @@ test('지시별 비용: 캐시에서 이어 읽어도 처음부터 읽은 것과
   near(b.cost, fresh.cost);
   near(b.turns[2].c, price(U1).total + price(U2).total);
 });
+
+test('지시별 비용: 지시가 50개를 넘으면 밀려난 지시의 비용은 before 에 들어가고 합은 그대로다', () => {
+  const rows = [];
+  for (let i = 0; i < 55; i++) rows.push(prompt(`지시 ${i + 1}`, i * 2), reply(`m${i}`, i % 2 ? U1 : U3, i * 2 + 1));
+  const s = costSession('cost0007-a', rows);
+  assert.equal(s.turns.length, 50);
+  assert.equal(s.turns[0].n, 6);
+  const tc = turnCosts(s);
+  near(tc.before, 3 * price(U3).total + 2 * price(U1).total, '밀려난 지시 1~5');
+  near(sum(tc), s.cost);
+  near(tc.turns.at(-1).cost, price(U3).total);
+});

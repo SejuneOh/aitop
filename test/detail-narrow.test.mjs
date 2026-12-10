@@ -5,7 +5,8 @@ import { execFileSync } from 'node:child_process';
 import { ROOT, at, session } from './detail-fixture.mjs';
 import { width } from '../src/text.mjs';
 import { fill, setNow } from '../src/ui/draw.mjs';
-import { detail, rightColumn, summaryLines } from '../src/ui/detail.mjs';
+import { detail, rightColumn, summaryLines, tabNote, turnCostLine } from '../src/ui/detail.mjs';
+import { turnCosts } from '../src/turns.mjs';
 import { render } from '../src/ui.mjs';
 
 // Windows 는 경로를 \ 로 이어 붙이고 보인다. 기대값은 / 로 적었으므로 비교 전에 / 로 바꾼다 (Linux·macOS 는 그대로).
@@ -29,15 +30,33 @@ test('100칸 이상의 상세 패널은 좁은 화면 대응 전과 같다', () 
   assert.deepEqual(Object.keys(snapshot), ['100x16', '100x24', '101x16', '101x24', '120x16', '120x24', '150x16', '150x24']);
 });
 
+// 지시 n 개, 첫 지시 앞 비용(before) 1 인 세션. 합이 cost·costNoCache 와 맞는다.
+function manyTurns(n = 30) {
+  const turns = Array.from({ length: n }, (_, i) => ({ n: i + 1, at: at - (n - i) * 60_000, text: `지시 ${i + 1}`, c: 1 + i * 0.05 + (i % 3) * 0.01, cn: 0.5 + i * 0.02 }));
+  const main = 1 + n * 0.05 + 0.02;
+  return { ...session(), turns, cost: main, costNoCache: 0.5 + n * 0.02, turnCost: { main, mainNoCache: 0.5 + n * 0.02, parts: [] } };
+}
+
 test('지시별 비용 줄(#403)은 넓힐수록 줄지 않고, 다른 줄을 밀어내지 않는다', () => {
   const turnLine = (lines) => lines.find((l) => l.includes('지시별'))?.split('│')[1] ?? null;
   const parts = (l) => (l ? [(l.match(/[▁▂▃▄▅▆▇█]/g) ?? []).length, /최대/.test(l), /이전/.test(l)] : [0, false, false]);
-  let prev = parts(null);
-  for (let W = 100; W <= 200; W++) {
-    const cur = parts(turnLine(draw(W, 24)));
-    assert.ok(cur[0] >= prev[0] && cur[1] >= prev[1] && cur[2] >= prev[2], `W=${W}`);
-    prev = cur;
-  }
+  const mono = (label, seq) => {
+    let prev = parts(null);
+    for (const [w, l] of seq) {
+      const cur = parts(l);
+      assert.ok(cur[0] >= prev[0] && cur[1] >= prev[1] && cur[2] >= prev[2], `${label} w=${w}: ${l}`);
+      prev = cur;
+    }
+    return prev;
+  };
+  setNow(at);
+  const range = (a, b) => Array.from({ length: b - a + 1 }, (_, i) => a + i);
+  mono('fixture', range(100, 200).map((W) => [W, turnLine(draw(W, 24))]));
+  // 지시가 많고 before 가 있는 세션: 막대 칸·최대·이전이 폭을 늘려도 줄거나 사라지지 않는다.
+  const big = manyTurns(30);
+  const last = mono('turnCostLine', range(20, 120).map((w) => [w, turnCostLine(big, w, { tab: 'now' })?.map((x) => x.t).join('') ?? null]));
+  assert.ok(last[0] >= 4 && last[1] && last[2], '넉넉하면 모두 보인다');
+  mono('detail', range(100, 160).map((W) => [W, turnLine(detail(big, W, 24, 0, { tab: 'now' }).map(strip))]));
   // 낮은 화면: 컨텍스트 줄이 들어갈 자리가 없으면 지시별 줄을 두지 않는다.
   for (const H of [12, 14, 16, 18, 20]) {
     const plain = draw(120, H, { tab: 'now' });
@@ -45,6 +64,21 @@ test('지시별 비용 줄(#403)은 넓힐수록 줄지 않고, 다른 줄을 �
     const left = (ls) => ls.map((l) => l.split('│')[1] ?? '').filter((l) => l.trim() && !l.includes('지시별'));
     assert.deepEqual(left(plain), left(without), `H=${H}: 다른 줄은 그대로`);
   }
+});
+
+test('음수인 지시 비용은 0 으로 보이고 원래 값은 그대로 둔다 (#403)', () => {
+  setNow(at);
+  // 둘째 지시가 -0.02 (같은 message.id 가 지시 경계 뒤에 작은 값으로 다시 온 경우).
+  const turns = [0, 0.05, 0.03].map((c, i) => ({ n: i + 1, at: at - (3 - i) * 60_000, text: `t${i + 1}`, c, cn: c }));
+  const s = { ...session(), turns, cost: 0.02, costNoCache: 0.02, turnCost: { main: 0.02, mainNoCache: 0.02, parts: [] } };
+  const raw = turnCosts(s);
+  assert.ok(Math.abs(raw.turns[1].cost + 0.02) < 1e-9 && Math.abs(raw.turns[2].cost + 0.01) < 1e-9, '데이터는 음수 그대로');
+  const line = turnCostLine(s, 80, { tab: 'now' }).map((x) => x.t).join('');
+  assert.match(line, /이번 \$0\.00/);
+  assert.doesNotMatch(line, /-/);
+  const note = tabNote({ key: 'now', turn: turns[2] }, [], s, { tab: 'now' }).map((x) => x.t).join('');
+  assert.match(note, /비용 \$0\.00/);
+  assert.doesNotMatch(summaryLines(s, 200, 0, { tab: 'now' }).at(-1).map((x) => x.t).join(''), /-\$/);
 });
 
 test('좁은 화면의 지시별 비용은 둘째 요약 줄에서 가장 먼저 빠진다 (#403)', () => {
