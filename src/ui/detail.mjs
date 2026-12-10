@@ -1,6 +1,6 @@
 // 선택한 세션 상세 패널: 왼쪽 요약, 오른쪽 변경 파일·지시 탭·diff·최근 활동. 100칸 미만에서는 요약을 위쪽 두 줄로 접는다.
 import { ellipsis, fmtAgo, fmtTokens, pad, truncate, truncateLeft, width } from '../text.mjs';
-import { currentTab, filesForTab, turnTabs } from '../turns.mjs';
+import { currentTab, filesForTab, turnCosts, turnTabs } from '../turns.mjs';
 import { isAbsolute, relative } from 'node:path';
 import { PALETTE, PHASE_COLOR } from './theme.mjs';
 import { NOW, box, cacheState, clock, fill, gauge, glyph, hhmm, levelBar, money, rule, segsWidth, tilde } from './draw.mjs';
@@ -192,11 +192,47 @@ export function tabsLine(tabs, tab, w) {
 }
 
 // 탭 아래 설명: 지시면 시각과 첫 줄, 전체면 편집 수.
-export function tabNote(tab, files) {
+// 지시별 비용을 알면(#403) 그 지시의 비용을 끝에 붙인다. 설명 전체가 room 칸에 들어갈 때만 붙여, 지시 글을 밀어내지 않는다.
+export function tabNote(tab, files, s = null, view = null, room = Infinity) {
   if (tab.key === 'all') return [{ t: tr('detail.allNote', { n: files.reduce((a, f) => a + f.edits, 0) }), fg: PALETTE.subtle, italic: true }];
   const p = tab.turn;
   const edits = files.reduce((a, f) => a + f.edits, 0);
-  return [{ t: p ? `${hhmm(p.at)} "${p.text}"` : tr('detail.noTurn'), fg: PALETTE.subtle, italic: true }, ...(edits ? [{ t: tr('detail.editCount', { n: edits }), fg: PALETTE.muted }] : [])];
+  const out = [{ t: p ? `${hhmm(p.at)} "${p.text}"` : tr('detail.noTurn'), fg: PALETTE.subtle, italic: true }, ...(edits ? [{ t: tr('detail.editCount', { n: edits }), fg: PALETTE.muted }] : [])];
+  const tc = p && s ? turnCosts(s, view?.costMode)?.turns.find((x) => x.n === p.n) : null;
+  const cost = tc ? { t: tr('detail.tabCost', { v: money(tc.cost, s.costUnknown) }), fg: PALETTE.muted } : null;
+  return cost && segsWidth(out) + width(cost.t) <= room ? [...out, cost] : out;
+}
+
+// 지시별 비용 막대 (#403): 최근 지시부터 들어가는 만큼. vals 는 오래된 것부터.
+const turnBar = (vals, n) => levelBar(vals.slice(-n));
+// 좁은 화면 요약 줄의 막대 칸 수.
+const TURN_BAR_NARROW = 6;
+
+// 넓은 화면 왼쪽 칸의 '지시별' 줄: 막대 + 최대 · 이번 (· 이전). 폭이 모자라면 이전 → 최대 순으로 빼고, 막대가 4칸도 안 되면 null.
+// 막대의 █ 가 '최대' 와 같게, 최대는 막대에 보인 지시들 중에서 고른다. 지시별 비용을 모르면 줄을 두지 않는다.
+export function turnCostLine(s, w, view) {
+  const head = [INDENT, { t: pad(tr('detail.perTurn'), 9), fg: PALETTE.muted }];
+  const tc = turnCosts(s, view?.costMode);
+  if (!tc) return null;
+  const vals = tc.turns.map((x) => x.cost);
+  const m = (v) => money(v, s.costUnknown);
+  const sep = { t: ' · ', fg: PALETTE.subtle };
+  const text = (max, withMax, withBefore) => [
+    ...(withMax ? [{ t: tr('detail.turnMax', { v: m(max) }), fg: PALETTE.muted }] : []),
+    { t: tr('detail.turnNow', { v: m(vals.at(-1)) }), fg: PALETTE.money },
+    ...(withBefore ? [{ t: tr('detail.turnBefore', { v: m(tc.before) }), fg: PALETTE.subtle }] : []),
+  ];
+  // 지시가 하나뿐이면 최대가 이번과 같으므로 두지 않는다.
+  const many = vals.length > 1;
+  for (const [withMax, withBefore] of [[many, tc.before > 0], [many, false], [false, false]]) {
+    // 칸 수는 전체 최대로 잰다 (보인 지시의 최대는 그보다 작아 글자가 더 길어지지 않는다). 폭이 늘면 칸도 늘기만 한다.
+    const room = w - segsWidth(head) - 1 - segsWidth(text(Math.max(...vals), withMax, withBefore).flatMap((x, i) => (i ? [sep, x] : [x])));
+    if (room < 4) continue;
+    const n = Math.min(vals.length, room);
+    const parts = text(Math.max(...vals.slice(-n)), withMax, withBefore);
+    return [...head, ...turnBar(vals, n), { t: ' ' }, ...parts.flatMap((x, i) => (i ? [sep, x] : [x]))];
+  }
+  return null;
 }
 
 // 허락을 기다리는 요청을 폭에 맞춰 여러 줄로 나눈다. 명령은 띄어쓰기와 상관없이 글자 단위로 끊어 빠짐없이 보인다.
@@ -376,10 +412,14 @@ export function rightColumn(s, w, rows, view, lit = view?.focus === 'detail' ? s
   const meta = `${tr('detail.filesMeta', { n: files.length })}${focused ? '' : ' · f'}`;
   const head = [rule(label, meta, inner, hot ? PALETTE.focus : PALETTE.border)];
   // 11~15 줄에서는 지시 문장이 탭에 밀려 사라지지 않게 그 자리를 먼저 남긴다.
+  // 탭 자리는 비용(#403)을 뺀 설명으로 잡고, 비용은 남는 칸에 다 들어갈 때만 붙인다 (탭·지시 글이 줄지 않게).
   const note = tabNote(tab, files);
   const noteW = tier === 2 ? Math.min(note.reduce((a, x) => a + width(x.t), 0), Math.floor(inner / 2)) + 1 : 0;
-  if (tier >= 2) head.push([INDENT, ...tabsLine(turnTabs(s), tab, inner - 1 - noteW), ...(tier === 2 ? [{ t: ' ' }, ...note] : [])]);
-  if (tier === 3) head.push([INDENT, ...note]);
+  if (tier >= 2) {
+    const tabs = tabsLine(turnTabs(s), tab, inner - 1 - noteW);
+    head.push([INDENT, ...tabs, ...(tier === 2 ? [{ t: ' ' }, ...tabNote(tab, files, s, view, inner - 1 - segsWidth(tabs) - 1)] : [])]);
+  }
+  if (tier === 3) head.push([INDENT, ...tabNote(tab, files, s, view, inner - 1)]);
 
   // 넉넉하면(tier 3) 지시 문장과 목록 사이, 목록과 최근 활동 사이에 빈 줄을 하나씩 둔다.
   // 목록은 칸의 절반까지만 쓰므로 빈 줄을 넣어도 최근 활동은 6줄 넘게 남는다.
@@ -486,8 +526,12 @@ export function summaryLines(s, w, frame, view, fullPhase = false) {
     ctx = { segs: [sep, { t: 'ctx ', fg: PALETTE.subtle }, { t: `${Math.round(r * 100)}%`, fg: hot ? PALETTE.warn : PALETTE.muted }], drop: 1 };
   }
   const pid = s.pid ? { segs: [sep, { t: `pid ${s.pid}`, fg: PALETTE.subtle }], drop: 4 } : null;
+  // 지시별 비용 (#403): '이번 $0.05 ▂▅█▃' (최근 지시 TURN_BAR_NARROW 개까지). 가장 먼저 뺀다. 모르면 두지 않는다.
+  const tc = s.cost != null ? turnCosts(s, view?.costMode) : null;
+  const vals = tc?.turns.map((x) => x.cost) ?? [];
+  const turn = vals.length ? { segs: [sep, { t: tr('detail.turnNow', { v: money(vals.at(-1), s.costUnknown) }), fg: PALETTE.muted }, { t: ' ' }, ...turnBar(vals, TURN_BAR_NARROW)], drop: 5 } : null;
   // 둘째 줄은 상태 글자 아래에 맞춰 2칸 들여 쓴다.
-  const second = fitGroups([total, sub, parts, cost, ctx, pid], w - 2);
+  const second = fitGroups([total, sub, parts, cost, turn, ctx, pid], w - 2);
   return [...head, first, [{ t: '  ' }, ...second]];
 }
 
@@ -707,6 +751,8 @@ export function detail(s, W, H, frame, view, opts = {}) {
     L.push([INDENT, { t: pad(tr(net ? 'detail.netLabel' : 'detail.apiLabel'), 9), fg: PALETTE.muted }, { t: money(net ? s.costNoCache : s.cost, s.costUnknown), fg: PALETTE.money, bold: true }]);
     more([{ t: net ? tr('detail.apiValue', { v: money(s.cost, s.costUnknown) }) : tr('detail.netValue', { v: money(s.costNoCache, s.costUnknown) }), fg: PALETTE.subtle }, ...(s.costUnknown ? [{ t: tr('detail.unpriced'), fg: PALETTE.subtle }] : [])]);
   }
+  // 지시별 비용 줄(#403)은 비용 줄 바로 아래 자리지만, 다른 줄(컨텍스트·이어 열기)을 다 둔 뒤 남는 줄이 있을 때만 끼운다.
+  const turnRow = s.cost != null ? L.length : -1;
   if (s.context?.window) {
     L.push([INDENT, { t: pad(tr('detail.context'), 9), fg: PALETTE.muted }, { t: pad(`${fmtTokens(s.context.used)}/${fmtTokens(s.context.window)}`, 11) + ' ', fg: PALETTE.text }, ...gauge(s.context.used, s.context.window, Math.max(4, leftW - width(INDENT.t) - 26))]);
   }
@@ -717,6 +763,10 @@ export function detail(s, W, H, frame, view, opts = {}) {
   if (cmd && room >= 2) {
     L.push(rule([{ t: tr('detail.resume'), fg: PALETTE.text, bold: true }], 'y', leftW));
     for (const l of resumeLines(cmd, leftW - width(INDENT.t), Math.min(3, room - 1))) L.push([INDENT, { t: l, fg: PALETTE.muted }]);
+  }
+  if (turnRow >= 0 && L.length < H - 2) {
+    const line = turnCostLine(s, leftW, view);
+    if (line) L.splice(turnRow, 0, line);
   }
 
   const R = rightColumn(s, W - leftW - 7, H - 2, view);

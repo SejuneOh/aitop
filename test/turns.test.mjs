@@ -1,11 +1,15 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { copyFileSync } from 'node:fs';
 import { makeClaudeHome, assistant, user, usage } from './fixture.mjs';
 
 const fx = makeClaudeHome();
 const { collectClaude } = await import('../src/sources/claude.mjs');
+const { ClaudeTracker } = await import('../src/sources/claude-tracker.mjs');
 const { createBudget } = await import('../src/tail.mjs');
-const { turnTabs, visibleFiles } = await import('../src/turns.mjs');
+const { flushCache } = await import('../src/cache.mjs');
+const { claudeCost } = await import('../src/pricing.mjs');
+const { turnTabs, visibleFiles, turnCosts } = await import('../src/turns.mjs');
 const { onKey, KEY } = await import('../src/keys.mjs');
 const { render } = await import('../src/ui.mjs');
 
@@ -79,4 +83,109 @@ test('이번 지시에 고친 파일이 없으면 한 줄로 접고, 목록에 �
   onKey(view, KEY.right, act);
   assert.equal(view.tab, 3);
   assert.equal(view.filePath, '/work/demo/src/footer.mjs');
+});
+
+// ── 지시별 비용 (#403) ──
+const reply = (id, u, min, model) => ({ ...assistant(id, [{ type: 'text', text: 'ok' }], u, model), timestamp: ts(min) });
+const price = (u, model = 'claude-opus-5-5') => claudeCost(model, u);
+const near = (a, b, msg) => assert.ok(Math.abs(a - b) < 1e-9, `${msg ?? ''} ${a} != ${b}`);
+const sum = (tc) => tc.turns.reduce((a, x) => a + x.cost, tc.before);
+const U1 = usage(1000, 200);
+const U2 = usage(3000, 500, 20_000);
+const U3 = usage(500, 100);
+const US = usage(2000, 800, 1000, 500);
+
+function costSession(id, rows, sub = null) {
+  fx.session({ sessionId: id });
+  fx.transcript(id, rows);
+  if (sub) fx.subagent(id, 'c1', { agentType: 'Explore', toolUseId: 'ta' }, sub);
+  return collectClaude({ showEnded: false, budget: createBudget() }).find((s) => s.id === id);
+}
+
+test('지시별 비용: 합이 세션 비용과 같고, 서브에이전트는 부른 지시(T3)에, 같은 message.id 는 한 번만 센다', () => {
+  const s = costSession(
+    'cost0001-a',
+    [
+      prompt('첫 지시', 0),
+      reply('a1', U1, 1),
+      prompt('둘째 지시', 5),
+      reply('a2', U2, 6),
+      // 같은 message.id 가 블록마다 다시 나와도 한 번만 센다.
+      reply('a2', U2, 6),
+      prompt('셋째 지시', 10),
+      { ...assistant('a3', [{ type: 'tool_use', id: 'ta', name: 'Agent', input: {} }], U3), timestamp: ts(11) },
+      prompt('넷째 지시', 20),
+      reply('a4', U1, 21),
+    ],
+    [{ ...user('서브 지시'), timestamp: ts(12) }, { ...assistant('s1', [{ type: 'text', text: 'done' }], US), timestamp: ts(13) }],
+  );
+  const tc = turnCosts(s);
+  assert.ok(tc);
+  near(sum(tc), s.cost, '합 = 세션 비용');
+  assert.equal(tc.before, 0);
+  assert.deepEqual(tc.turns.map((x) => x.n), [1, 2, 3, 4]);
+  near(tc.turns[0].cost, price(U1).total);
+  near(tc.turns[1].cost, price(U2).total, '반복된 a2 는 한 번');
+  near(tc.turns[2].cost, price(U3).total + price(US).total, '서브에이전트는 T3');
+  near(tc.turns[3].cost, price(U1).total);
+  // 캐시 제외 보기도 같은 규칙으로 나눈다.
+  const net = turnCosts(s, 'net');
+  near(sum(net), s.costNoCache);
+  near(net.turns[2].cost, price(U3).noCache + price(US).noCache);
+  assert.equal(turnCosts(s), tc, '같은 세션이면 다시 계산하지 않는다');
+});
+
+test('지시별 비용: 지시 하나, 비용 0, 가격표에 없는 모델', () => {
+  const one = costSession('cost0002-a', [prompt('하나뿐', 0), reply('b1', U2, 1)]);
+  const t1 = turnCosts(one);
+  assert.equal(t1.turns.length, 1);
+  near(t1.turns[0].cost, one.cost);
+  assert.equal(t1.before, 0);
+
+  const zero = costSession('cost0003-a', [prompt('질문', 0), prompt('또 질문', 3)]);
+  assert.deepEqual(turnCosts(zero), { before: 0, turns: [{ n: 1, at: t0, cost: 0 }, { n: 2, at: t0 + 3 * 60_000, cost: 0 }] });
+
+  const odd = costSession('cost0004-a', [prompt('알 수 없는 모델', 0), reply('c1', U1, 1, 'mystery-model-9'), prompt('아는 모델', 5), reply('c2', U1, 6)]);
+  assert.equal(odd.costUnknown, true);
+  const t3 = turnCosts(odd);
+  near(t3.turns[0].cost, 0, '가격을 모르는 몫은 0 으로 센다 (세션 비용과 같은 규칙)');
+  near(t3.turns[1].cost, price(U1).total);
+  near(sum(t3), odd.cost);
+});
+
+test('지시별 비용: 첫 지시보다 앞선 비용·서브에이전트는 before 에 들어가고, c 가 없는 지시가 있으면 null', () => {
+  const s = costSession(
+    'cost0005-a',
+    [reply('d0', U2, 0), { ...assistant('d1', [{ type: 'tool_use', id: 'ta', name: 'Agent', input: {} }], U3), timestamp: ts(1) }, prompt('이제 지시', 10), reply('d2', U1, 11)],
+    [{ ...user('먼저 돈 서브'), timestamp: ts(2) }, { ...assistant('s9', [{ type: 'text', text: 'x' }], US), timestamp: ts(3) }],
+  );
+  const tc = turnCosts(s);
+  near(tc.before, price(U2).total + price(U3).total + price(US).total);
+  near(tc.turns[0].cost, price(U1).total);
+  near(sum(tc), s.cost);
+
+  assert.equal(turnCosts({ ...s, turns: s.turns.map(({ c, ...rest }) => rest) }), null, 'c 가 없는 지시');
+  assert.equal(turnCosts({ ...s, turnCost: null }), null, '재료가 없다');
+  assert.equal(turnCosts({ ...s, cost: null }), null, '세션 비용을 모른다');
+  assert.equal(turnCosts({ ...s, cost: s.cost + 1 }), null, '나눈 합이 세션 비용과 다르면 보이지 않는다');
+  assert.equal(turnCosts({ ...s, turns: [] }), null);
+});
+
+test('지시별 비용: 캐시에서 이어 읽어도 처음부터 읽은 것과 같다', () => {
+  const p = fx.transcript('cost0006-a', [prompt('캐시 전 지시', 0), reply('e1', U1, 1), prompt('둘째', 5), reply('e2', U2, 6)]);
+  const a = new ClaudeTracker(p);
+  a.update(createBudget());
+  flushCache();
+  fx.append(p, [reply('e2', U2, 6), prompt('캐시 뒤 지시', 10), reply('e3', U3, 11)]);
+  const b = new ClaudeTracker(p);
+  assert.equal(b.turns.length, 2, '캐시에서 지시(c 포함)를 되살린다');
+  assert.ok(b.turns.every((t) => Number.isFinite(t.c) && Number.isFinite(t.cn)));
+  b.update(createBudget());
+  const copy = p.replace(/\.jsonl$/, '-copy.jsonl');
+  copyFileSync(p, copy);
+  const fresh = new ClaudeTracker(copy);
+  fresh.update(createBudget());
+  assert.deepEqual(b.turns.map((t) => [t.n, t.c, t.cn]), fresh.turns.map((t) => [t.n, t.c, t.cn]));
+  near(b.cost, fresh.cost);
+  near(b.turns[2].c, price(U1).total + price(U2).total);
 });

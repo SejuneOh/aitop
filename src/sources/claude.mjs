@@ -7,7 +7,7 @@ import { renameSync } from '../rename.mjs';
 import { contextWindow } from '../pricing.mjs';
 import { join, basename, dirname } from 'node:path';
 import { isSessionAlive, parentPid } from '../procs.mjs';
-import { ClaudeTracker, headEntrypoint, tailCustomTitle, tailStopReason } from './claude-tracker.mjs';
+import { ClaudeTracker, SESSION_KIND, headEntrypoint, tailCustomTitle, tailStopReason } from './claude-tracker.mjs';
 import { emptyTokens, isLongTool, mergeActivity, MEMBER_FADE_MS, sessionName } from './common.mjs';
 import { MAIN_AGENT, mergeFiles } from './files.mjs';
 import { mergeArtifacts } from './artifacts.mjs';
@@ -97,7 +97,7 @@ function loadingPhase(t) {
 
 // 서브에이전트 전체(끝난 것 포함)의 토큰·비용 합계. 메인 세션 합계에 더해 화면에 보인다.
 export function emptySub() {
-  return { count: 0, tokens: emptyTokens(), cost: 0, costNoCache: 0, costUnknown: false, loading: false, files: [], activity: [], artifacts: [], logs: [] };
+  return { count: 0, tokens: emptyTokens(), cost: 0, costNoCache: 0, costUnknown: false, loading: false, files: [], activity: [], artifacts: [], logs: [], parts: [] };
 }
 
 // 메인 tracker 와 서브에이전트 합계를 화면에 보일 세션 숫자로 합친다. 기록을 아직 읽지 않았으면(t 없음) 비용은 null.
@@ -122,6 +122,9 @@ export function sessionTotals(t, sub) {
     artifacts: mergeArtifacts([t?.artifacts, ...sub.artifacts]),
     // 기록 파일 경로 (메인과 서브에이전트). 아티팩트 원본을 볼 때만 다시 읽는다 (artifact-source.mjs, #307). --json 에는 내지 않는다.
     logs: t?.path ? [t.path, ...sub.logs] : [...sub.logs],
+    // 지시별 비용 재료 (#403, turns.mjs turnCosts): 메인 누적 비용과, 서브에이전트·claude -p 실행 몫을 시작 시각과 함께.
+    // 기록을 아직 읽지 않았으면 null. --json 에는 내지 않는다.
+    turnCost: t ? { main: t.cost, mainNoCache: t.costNoCache, parts: sub.parts } : null,
   };
 }
 
@@ -149,6 +152,7 @@ export function readMembers(transcript, parent, budget, { track = (p, b) => trac
     // 서브에이전트가 게시한 아티팩트도 부모 세션 목록에 합친다 (#305).
     sub.artifacts.push(t.artifacts ?? []);
     sub.logs.push(join(dir, `agent-${id}.jsonl`));
+    sub.parts.push({ at: t.firstAt ?? null, cost: t.cost, costNoCache: t.costNoCache });
     if (t.files.length) sub.files.push({ agent: meta.agentType ?? 'agent', files: t.files, startedAt: t.firstAt ?? undefined });
     const age = now - t.mtimeMs;
     const awaited = Boolean(meta.toolUseId && parent?.pending.has(meta.toolUseId));
@@ -328,7 +332,7 @@ const cacheChecked = new Map();
 function hasCache(path, mtime) {
   const c = cacheChecked.get(path);
   if (c && c.mtime === mtime) return c.ok;
-  const ok = Boolean(loadCache(path));
+  const ok = Boolean(loadCache(path, SESSION_KIND));
   cacheChecked.set(path, { mtime, ok });
   return ok;
 }
@@ -789,6 +793,10 @@ function absorb(root, c) {
   root.activity = mergeActivity([root.activity, c.activity]);
   if (c.artifacts?.length) root.artifacts = mergeArtifacts([root.artifacts, c.artifacts]);
   if (c.logs?.length) root.logs = [...(root.logs ?? []), ...c.logs];
+  // 그 실행의 비용은 시작 시각의 지시에 넣는다 (#403). 부모 숫자에 더하지 않은 실행(비용 null)은 넣지 않는다.
+  if (root.turnCost && root.cost != null && c.cost != null) {
+    root.turnCost = { ...root.turnCost, parts: [...root.turnCost.parts, { at: c.startedAt ?? null, cost: c.cost, costNoCache: c.costNoCache ?? 0 }] };
+  }
 }
 
 // 팀원 행 모양 (readMembers 와 같은 칸). sdk: true 면 화면이 이름 앞에 -p 를 붙인다.

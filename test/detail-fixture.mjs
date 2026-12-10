@@ -28,7 +28,14 @@ export const session = () => ({
   costNoCache: 0.0912,
   context: { used: 52_000, window: 1_000_000 },
   members: [],
-  turns: [{ n: 1, at: min(30), text: '좁은 화면에서 상세 패널을 한 칸으로 정리해 줘' }],
+  // c·cn: 지시 직전 메인 누적 비용 (#403). 셋째 지시에 서브에이전트 몫(parts)이 들어가 합이 cost·costNoCache 와 같다.
+  turns: [
+    { n: 1, at: min(120), text: '상세 패널 구조를 살펴봐 줘', c: 0.01, cn: 0.005 },
+    { n: 2, at: min(90), text: '요약 줄을 정리해 줘', c: 0.03, cn: 0.015 },
+    { n: 3, at: min(60), text: '테스트를 붙여 줘', c: 0.07, cn: 0.035 },
+    { n: 4, at: min(30), text: '좁은 화면에서 상세 패널을 한 칸으로 정리해 줘', c: 0.12, cn: 0.06 },
+  ],
+  turnCost: { main: 0.15, mainNoCache: 0.08, parts: [{ at: min(50), cost: 0.0234, costNoCache: 0.0112 }] },
   files: [
     file(`${ROOT}/src/ui/detail.mjs`, 5),
     file(`${ROOT}/test/detail-narrow.test.mjs`, 4, { created: true }),

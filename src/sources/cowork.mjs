@@ -11,7 +11,7 @@
 import { readdirSync, readFileSync, statSync, lstatSync, openSync, readSync, closeSync, realpathSync } from 'node:fs';
 import { join, basename, resolve, sep } from 'node:path';
 import { homedir } from 'node:os';
-import { ClaudeTracker } from './claude-tracker.mjs';
+import { ClaudeTracker, SESSION_KIND } from './claude-tracker.mjs';
 import { sessionName } from './common.mjs';
 import { emptySub, sessionTotals, readMembers, withRunningMembers, phaseOf, stoppedPhase, cacheOf, toolStartOf } from './claude.mjs';
 import { coworkEnv, coworkSetting, expandHome, wslPathOf, wslWindowsHomes } from './dirs.mjs';
@@ -470,7 +470,7 @@ const cacheChecked = new Map();
 function hasCache(path, mtime) {
   const c = cacheChecked.get(path);
   if (c && c.mtime === mtime) return c.ok;
-  const ok = Boolean(loadCache(path));
+  const ok = Boolean(loadCache(path, SESSION_KIND));
   cacheChecked.set(path, { mtime, ok });
   return ok;
 }

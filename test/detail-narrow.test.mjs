@@ -5,7 +5,7 @@ import { execFileSync } from 'node:child_process';
 import { ROOT, at, session } from './detail-fixture.mjs';
 import { width } from '../src/text.mjs';
 import { fill, setNow } from '../src/ui/draw.mjs';
-import { detail, rightColumn } from '../src/ui/detail.mjs';
+import { detail, rightColumn, summaryLines } from '../src/ui/detail.mjs';
 import { render } from '../src/ui.mjs';
 
 // Windows 는 경로를 \ 로 이어 붙이고 보인다. 기대값은 / 로 적었으므로 비교 전에 / 로 바꾼다 (Linux·macOS 는 그대로).
@@ -27,6 +27,35 @@ test('100칸 이상의 상세 패널은 좁은 화면 대응 전과 같다', () 
     assert.deepEqual(draw(W, H).map((l) => l.trimEnd()), snapshot[key], key);
   }
   assert.deepEqual(Object.keys(snapshot), ['100x16', '100x24', '101x16', '101x24', '120x16', '120x24', '150x16', '150x24']);
+});
+
+test('지시별 비용 줄(#403)은 넓힐수록 줄지 않고, 다른 줄을 밀어내지 않는다', () => {
+  const turnLine = (lines) => lines.find((l) => l.includes('지시별'))?.split('│')[1] ?? null;
+  const parts = (l) => (l ? [(l.match(/[▁▂▃▄▅▆▇█]/g) ?? []).length, /최대/.test(l), /이전/.test(l)] : [0, false, false]);
+  let prev = parts(null);
+  for (let W = 100; W <= 200; W++) {
+    const cur = parts(turnLine(draw(W, 24)));
+    assert.ok(cur[0] >= prev[0] && cur[1] >= prev[1] && cur[2] >= prev[2], `W=${W}`);
+    prev = cur;
+  }
+  // 낮은 화면: 컨텍스트 줄이 들어갈 자리가 없으면 지시별 줄을 두지 않는다.
+  for (const H of [12, 14, 16, 18, 20]) {
+    const plain = draw(120, H, { tab: 'now' });
+    const without = detail({ ...session(), turnCost: null }, 120, H, 0, { tab: 'now' }).map(strip).map(px);
+    const left = (ls) => ls.map((l) => l.split('│')[1] ?? '').filter((l) => l.trim() && !l.includes('지시별'));
+    assert.deepEqual(left(plain), left(without), `H=${H}: 다른 줄은 그대로`);
+  }
+});
+
+test('좁은 화면의 지시별 비용은 둘째 요약 줄에서 가장 먼저 빠진다 (#403)', () => {
+  setNow(at);
+  const second = (w, s = session()) => summaryLines(s, w, 0, { tab: 'now' }).at(-1).map((x) => x.t).join('');
+  for (let w = 60; w <= 160; w++) {
+    const l = second(w);
+    if (/이번 \$/.test(l)) assert.ok(/pid 218093/.test(l) && /ctx/.test(l), `w=${w}: ${l}`);
+  }
+  assert.match(second(140), /이번 \$0\.03 ▃▅█▄/);
+  assert.doesNotMatch(second(140, { ...session(), turnCost: null }), /이번/);
 });
 
 test('100칸 미만은 칸을 나누지 않고 모든 줄이 화면 폭 안에 든다', () => {
