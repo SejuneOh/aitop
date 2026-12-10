@@ -31,7 +31,8 @@ const UPDATE = process.env.UPDATE_EN_SNAPSHOT === '1';
 // 사용자 글(세션 이름·지시·활동)도 영어로 둔 고정 세션. 화면에 한글이 하나라도 보이면 번역이 빠진 것이다.
 const enSession = (extra = {}) => ({
   ...session(),
-  turns: [{ n: 1, at: at - 30 * 60_000, text: 'fold the detail panel on narrow screens' }],
+  // 지시별 비용(c·cn, #403)은 고정 세션 것을 그대로 쓰고 글만 영어로 바꾼다.
+  turns: session().turns.map((t, i) => ({ ...t, text: ['look at the detail panel', 'tidy the summary lines', 'add tests', 'fold the detail panel on narrow screens'][i] })),
   events: [
     { at: at - 9 * 60_000, kind: 'prompt', text: 'fold the detail panel on narrow screens' },
     { at: at - 8 * 60_000, kind: 'tool', text: 'Read src/ui/detail.mjs' },

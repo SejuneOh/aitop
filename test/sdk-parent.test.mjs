@@ -246,3 +246,32 @@ test('부모 pid: Linux /proc stat 4번째 칸, macOS ps 의 ppid 칸, Windows C
   assert.equal(parentPidFrom(5000, { os: 'win32', scanner }), null);
   assert.equal(parentPidFrom(1, { os: 'win32', scanner }), null);
 });
+
+test('(#403) 부모에 붙은 claude -p 실행의 비용은 실행이 시작된 지시에 들어가고, 지시별 합이 부모 비용과 같다', async () => {
+  clean();
+  const { turnCosts } = await import('../src/turns.mjs');
+  const now = Date.now();
+  const at = (min) => new Date(now - min * 60_000).toISOString();
+  fx.session({ sessionId: 'dddd4030-parent', pid: PARENT, name: 'parent-403' });
+  fx.transcript('dddd4030-parent', [
+    { ...cli(user('첫 지시')), timestamp: at(10) },
+    { ...cli(assistant('q1', [{ type: 'text', text: 'ok' }], usage(10, 10))), timestamp: at(9) },
+    { ...cli(user('리뷰 봇 띄워')), timestamp: at(3) },
+    { ...cli(assistant('q2', [{ type: 'tool_use', id: 'b9', name: 'Bash', input: { command: 'claude -p hi' } }], usage(20, 20))), timestamp: at(3) },
+  ]);
+  fx.session({ sessionId: 'eeee4030-child', pid: CHILD, name: 'run-403', startedAt: now - 2 * 60_000 });
+  fx.transcript('eeee4030-child', [owner('eeee4030-child'), { ...sdk(user('리뷰해')), timestamp: at(2) }, { ...sdk(assistant('r1', [{ type: 'text', text: 'done' }], usage(100, 50))), timestamp: at(1) }]);
+  _setParentPid((pid) => (pid === CHILD ? PARENT : null));
+
+  const [p] = run();
+  assert.equal(p.id, 'dddd4030-parent');
+  const m = p.members.find((x) => x.sdk);
+  assert.ok(m.cost > 0);
+  const tc = turnCosts(p);
+  assert.ok(tc);
+  assert.equal(tc.before, 0);
+  assert.ok(Math.abs(tc.turns.reduce((a, x) => a + x.cost, 0) - p.cost) < 1e-9, '합 = 부모 비용');
+  assert.ok(tc.turns[1].cost > m.cost, '실행 몫은 둘째 지시에');
+  assert.ok(tc.turns[0].cost < m.cost, '첫 지시에는 들어가지 않는다');
+  assert.ok(!('turnCost' in toJson({ sessions: [p], at: now }).sessions[0]), '--json 에는 내지 않는다');
+});

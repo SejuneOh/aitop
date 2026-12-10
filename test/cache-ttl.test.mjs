@@ -9,7 +9,7 @@ import { makeClaudeHome, assistant, user, usage } from './fixture.mjs';
 
 const fx = makeClaudeHome();
 const { collectClaude } = await import('../src/sources/claude.mjs');
-const { ClaudeTracker, applyCacheUsage, CACHE_TTL_1H, CACHE_TTL_5M } = await import('../src/sources/claude-tracker.mjs');
+const { ClaudeTracker, SESSION_KIND, applyCacheUsage, CACHE_TTL_1H, CACHE_TTL_5M } = await import('../src/sources/claude-tracker.mjs');
 const { createBudget } = await import('../src/tail.mjs');
 const { flushCache, CACHE_DIR } = await import('../src/cache.mjs');
 const { toJson } = await import('../src/json.mjs');
@@ -90,7 +90,7 @@ test('캐시 상태는 저장·복원되고, 이 필드가 없던 캐시는 기�
   const back = new ClaudeTracker(p);
   assert.equal(back.cacheExpiresAt, T0 + 3600 * S);
 
-  const file = join(CACHE_DIR, createHash('sha1').update(`\0${p}`).digest('hex') + '.json');
+  const file = join(CACHE_DIR, createHash('sha1').update(`${SESSION_KIND}\0${p}`).digest('hex') + '.json');
   const c = JSON.parse(readFileSync(file, 'utf8'));
   for (const k of ['cacheAt', 'cacheTtl', 'inputAt', 'inputFor']) delete c[k];
   writeFileSync(file, JSON.stringify(c));
