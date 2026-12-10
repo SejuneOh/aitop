@@ -8,6 +8,7 @@ import { fill, setNow } from '../src/ui/draw.mjs';
 import { detail, rightColumn, summaryLines, tabNote, turnCostLine } from '../src/ui/detail.mjs';
 import { turnCosts } from '../src/turns.mjs';
 import { render } from '../src/ui.mjs';
+import { setLang } from '../src/i18n.mjs';
 
 // Windows 는 경로를 \ 로 이어 붙이고 보인다. 기대값은 / 로 적었으므로 비교 전에 / 로 바꾼다 (Linux·macOS 는 그대로).
 const px = (p) => (process.platform === 'win32' ? String(p).replace(/\\/g, '/') : p);
@@ -63,6 +64,47 @@ test('지시별 비용 줄(#403)은 넓힐수록 줄지 않고, 다른 줄을 �
     const without = detail({ ...session(), turnCost: null }, 120, H, 0, { tab: 'now' }).map(strip).map(px);
     const left = (ls) => ls.map((l) => l.split('│')[1] ?? '').filter((l) => l.trim() && !l.includes('지시별'));
     assert.deepEqual(left(plain), left(without), `H=${H}: 다른 줄은 그대로`);
+  }
+});
+
+// 지시 20개가 모두 파일을 고친 세션 (지시 탭이 많다). 지시 글 길이는 len.
+function editedTurns(len, n = 20) {
+  const turns = Array.from({ length: n }, (_, i) => ({ n: i + 1, at: at - (n - i) * 120_000, text: 'x'.repeat(len), c: i * 0.05, cn: i * 0.02 }));
+  const files = turns.map((t, i) => ({ path: `${ROOT}/src/f${i}.mjs`, edits: 1, add: 1, del: 0, at: t.at + 30_000, hunks: [], log: [{ at: t.at + 30_000, add: 1, del: 0 }] }));
+  return { ...session(), turns, files, cost: n * 0.05, costNoCache: n * 0.02, turnCost: { main: n * 0.05, mainNoCache: n * 0.02, parts: [] } };
+}
+
+test('탭 줄의 지시 비용(#403)은 넓혀도 사라지지 않고, 상세의 지시별 줄도 줄지 않는다 (ko·en)', () => {
+  const bars = (l) => (l?.match(/[▁▂▃▄▅▆▇█]/g) ?? []).length;
+  try {
+    for (const lang of ['ko', 'en']) {
+      setLang(lang);
+      const costRe = lang === 'ko' ? /비용 \$/ : /cost \$/;
+      const turnRe = lang === 'ko' ? /지시별/ : /Prompts/;
+      for (const len of [5, 15]) {
+        const s = editedTurns(len);
+        for (const tab of [2, 10, 19, 'now']) {
+          for (let H = 11; H <= 15; H++) {
+            let seen = false;
+            let prev = [0, false, false];
+            for (let W = 100; W <= 220; W++) {
+              setNow(at);
+              const lines = detail(s, W, H, 0, { tab }).map(strip);
+              const right = lines.map((l) => l.split('│')[2] ?? '');
+              const shown = right.some((l) => costRe.test(l));
+              assert.ok(shown || !seen, `${lang} len=${len} tab=${tab} H=${H} W=${W}: 탭 비용이 사라졌다`);
+              seen ||= shown;
+              const tl = lines.map((l) => l.split('│')[1] ?? '').find((l) => turnRe.test(l)) ?? null;
+              const cur = [bars(tl), /최대|max/.test(tl ?? ''), /이전|earlier/.test(tl ?? '')];
+              assert.ok(cur[0] >= prev[0] && cur[1] >= prev[1] && cur[2] >= prev[2], `${lang} len=${len} tab=${tab} H=${H} W=${W}: ${tl}`);
+              prev = cur;
+            }
+          }
+        }
+      }
+    }
+  } finally {
+    setLang('ko');
   }
 });
 

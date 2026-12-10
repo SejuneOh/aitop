@@ -419,12 +419,14 @@ export function rightColumn(s, w, rows, view, lit = view?.focus === 'detail' ? s
   const meta = `${tr('detail.filesMeta', { n: files.length })}${focused ? '' : ' · f'}`;
   const head = [rule(label, meta, inner, hot ? PALETTE.focus : PALETTE.border)];
   // 11~15 줄에서는 지시 문장이 탭에 밀려 사라지지 않게 그 자리를 먼저 남긴다.
-  // 탭 자리는 비용(#403)을 뺀 설명으로 잡고, 비용은 남는 칸에 다 들어갈 때만 붙인다 (탭·지시 글이 줄지 않게).
+  // 탭 자리는 비용(#403)을 뺀 설명으로 잡는다. 비용은 탭을 하나도 줄이지 않은 폭 + 설명 전체와 함께 들어갈 때만 붙인다.
+  // 그려진 탭 폭은 넓힐수록 … +N 등이 되살아나 길어질 수 있으므로, 폭과 상관없는 펼친 탭 폭으로 재야 넓혀도 비용이 사라지지 않는다.
   const note = tabNote(tab, files);
   const noteW = tier === 2 ? Math.min(note.reduce((a, x) => a + width(x.t), 0), Math.floor(inner / 2)) + 1 : 0;
   if (tier >= 2) {
-    const tabs = tabsLine(turnTabs(s), tab, inner - 1 - noteW);
-    head.push([INDENT, ...tabs, ...(tier === 2 ? [{ t: ' ' }, ...tabNote(tab, files, s, view, inner - 1 - segsWidth(tabs) - 1)] : [])]);
+    const all = turnTabs(s);
+    const tabs = tabsLine(all, tab, inner - 1 - noteW);
+    head.push([INDENT, ...tabs, ...(tier === 2 ? [{ t: ' ' }, ...tabNote(tab, files, s, view, inner - 1 - segsWidth(tabsLine(all, tab, Infinity)) - 1)] : [])]);
   }
   if (tier === 3) head.push([INDENT, ...tabNote(tab, files, s, view, inner - 1)]);
 
