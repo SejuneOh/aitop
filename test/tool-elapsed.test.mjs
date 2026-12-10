@@ -8,7 +8,7 @@ import { makeClaudeHome, assistant, user, usage } from './fixture.mjs';
 
 const fx = makeClaudeHome();
 const { collectClaude } = await import('../src/sources/claude.mjs');
-const { ClaudeTracker } = await import('../src/sources/claude-tracker.mjs');
+const { ClaudeTracker, SESSION_KIND } = await import('../src/sources/claude-tracker.mjs');
 const { _test: codex } = await import('../src/sources/codex.mjs');
 const { toolStartOf: agyToolStart, phaseOf: agyPhase, STEP } = await import('../src/sources/antigravity.mjs');
 const { createBudget } = await import('../src/tail.mjs');
@@ -71,7 +71,7 @@ test('Claude: 시작 시각은 캐시에 저장되고, 이 필드가 없던 캐�
   new ClaudeTracker(p).update();
   flushCache();
   assert.equal(new ClaudeTracker(p).toolStartedAt(), T0 + 3 * S);
-  const file = join(CACHE_DIR, createHash('sha1').update(`\0${p}`).digest('hex') + '.json');
+  const file = join(CACHE_DIR, createHash('sha1').update(`${SESSION_KIND}\0${p}`).digest('hex') + '.json');
   const c = JSON.parse(readFileSync(file, 'utf8'));
   for (const [, v] of c.pending) delete v.at;
   writeFileSync(file, JSON.stringify(c));

@@ -10,6 +10,10 @@ import { ARTIFACT_CALLS_MAX, addArtifact, isPublish, pathKey, pickArtifact } fro
 
 const MAX_TURNS = 50;
 
+// 세션 화면용 캐시의 kind (cache.mjs keyOf). 장부 캐시와 나누려고 이름을 붙인다.
+// 'session-403': 지시에 직전 누적 비용(c·cn)을 더하면서 세션 화면 캐시만 다시 읽게 이름을 바꿨다 (#403, VERSION 은 그대로라 장부는 다시 세지 않는다).
+export const SESSION_KIND = 'session-403';
+
 // 아티팩트 원본 위치 (#307): 기록을 읽는 김에 메모리에만 기억한다. 캐시 파일·--json 에는 넣지 않는다 (#305 원칙).
 // 경로마다 마지막 Write 결과 줄의 위치(바이트 오프셋·길이)와 시각, 그 경로를 마지막으로 고친(Edit·Artifact edits) 시각만 들고 본문은 들지 않는다.
 let SRC_PATHS_MAX = 1024;
@@ -218,7 +222,7 @@ export class ClaudeTracker {
     // 실행 방식 (headEntrypoint). 기록의 첫 값을 쓴다.
     this.entrypoint = null;
 
-    const c = loadCache(path);
+    const c = loadCache(path, SESSION_KIND);
     if (c) {
       this.tail.offset = c.offset;
       this.srcFrom = c.offset;
@@ -230,27 +234,27 @@ export class ClaudeTracker {
       // 새 줄이 없어도 다음 실행에서 또 훑지 않게 한다 (캐시 버전은 그대로).
       if (!('customTitle' in c)) {
         this.customTitle = tailCustomTitle(path) ?? null;
-        markDirty(path, () => this.snapshot());
+        markDirty(path, () => this.snapshot(), SESSION_KIND);
       }
       // 실행 방식도 같은 방식으로 한 번만 채운다 (캐시 버전은 그대로, 기록 앞부분만 읽는다).
       if ('entrypoint' in c) this.entrypoint = c.entrypoint;
       else {
         this.entrypoint = headEntrypoint(path);
-        markDirty(path, () => this.snapshot());
+        markDirty(path, () => this.snapshot(), SESSION_KIND);
       }
       // 멈춘 이유도 같은 방식으로 한 번만 채운다 (캐시 버전은 그대로).
       if (!('stopReason' in c)) {
         this.stopReason = tailStopReason(path);
-        markDirty(path, () => this.snapshot());
+        markDirty(path, () => this.snapshot(), SESSION_KIND);
       }
       // 프롬프트 캐시 상태도 같은 방식으로 한 번만 채운다 (캐시 버전은 그대로).
       if (!('cacheAt' in c)) {
         const { cacheAt, cacheTtl } = tailCacheState(path);
         Object.assign(this, { cacheAt, cacheTtl });
-        markDirty(path, () => this.snapshot());
+        markDirty(path, () => this.snapshot(), SESSION_KIND);
       }
       // 열린 도구 호출의 시작 시각도 같은 방식으로 한 번만 채운다 (캐시 버전은 그대로).
-      if (tailToolStarts(path, this.pending)) markDirty(path, () => this.snapshot());
+      if (tailToolStarts(path, this.pending)) markDirty(path, () => this.snapshot(), SESSION_KIND);
     }
   }
 
@@ -322,7 +326,7 @@ export class ClaudeTracker {
 
   update(budget) {
     const n = this.tail.read((x, offset, length) => this.apply(x, offset, length), budget);
-    if (n) markDirty(this.path, () => this.snapshot());
+    if (n) markDirty(this.path, () => this.snapshot(), SESSION_KIND);
     return n;
   }
 
@@ -429,7 +433,8 @@ export class ClaudeTracker {
       if (text && !isNoisePrompt(text)) {
         const e = pushEvent(this, x.timestamp, 'prompt', text);
         if (e) {
-          this.turns.push({ n: ++this.turnCount, at: e.at, text: e.text.slice(0, 120) });
+          // c·cn: 이 지시 직전까지 메인 세션 누적 비용 (API 환산·캐시 제외). 지시별 비용을 이 차이로 센다 (turns.mjs turnCosts, #403).
+          this.turns.push({ n: ++this.turnCount, at: e.at, text: e.text.slice(0, 120), c: this.cost, cn: this.costNoCache });
           if (this.turns.length > MAX_TURNS) this.turns.shift();
         }
         this.lastKind = 'prompt';

@@ -825,6 +825,7 @@ export const STRINGS = {
     'detail.allNote': '세션 전체 · 편집 {n}회',
     'detail.noTurn': '지시 기록 없음',
     'detail.editCount': '  편집 {n}회',
+    'detail.tabCost': '  비용 {v}',
     'detail.request': '요청',
     'detail.artifacts': '아티팩트 {n}',
     'detail.artEdits': '바로 수정',
@@ -877,6 +878,10 @@ export const STRINGS = {
     'detail.apiValue': 'API 환산 {v}',
     'detail.netValue': '캐시 제외 {v}',
     'detail.unpriced': '  가격표에 없는 모델은 빼고 셈',
+    'detail.perTurn': '지시별',
+    'detail.turnMax': '최대 {v}',
+    'detail.turnNow': '이번 {v}',
+    'detail.turnBefore': '이전 {v}',
 
     // 데스크톱 알림 (--notify). 화면 언어를 따른다.
     'notify.one': 'aitop: 응답 대기 ({tool})',
@@ -1452,6 +1457,7 @@ export const STRINGS = {
     'detail.allNote': { one: 'Whole session · {n} edit', other: 'Whole session · {n} edits' },
     'detail.noTurn': 'No prompt found',
     'detail.editCount': { one: '  {n} edit', other: '  {n} edits' },
+    'detail.tabCost': '  cost {v}',
     'detail.request': 'Request',
     'detail.artifacts': 'Artifacts {n}',
     'detail.artEdits': 'edited in place',
@@ -1504,6 +1510,10 @@ export const STRINGS = {
     'detail.apiValue': 'API cost {v}',
     'detail.netValue': 'no cache {v}',
     'detail.unpriced': '  unpriced models not counted',
+    'detail.perTurn': 'Prompts',
+    'detail.turnMax': 'max {v}',
+    'detail.turnNow': 'latest {v}',
+    'detail.turnBefore': 'earlier {v}',
 
     'notify.one': 'aitop: waiting ({tool})',
     'notify.title': 'aitop: waiting',

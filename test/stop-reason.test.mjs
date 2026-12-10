@@ -8,7 +8,7 @@ import { makeClaudeHome, assistant, user, usage } from './fixture.mjs';
 
 const fx = makeClaudeHome();
 const { collectClaude } = await import('../src/sources/claude.mjs');
-const { ClaudeTracker, stopReasonOf } = await import('../src/sources/claude-tracker.mjs');
+const { ClaudeTracker, SESSION_KIND, stopReasonOf } = await import('../src/sources/claude-tracker.mjs');
 const { createBudget } = await import('../src/tail.mjs');
 const { flushCache, CACHE_DIR } = await import('../src/cache.mjs');
 const { toJson } = await import('../src/json.mjs');
@@ -102,7 +102,7 @@ test('멈춘 이유는 캐시에 저장·복원되고, 이 필드가 없던 캐�
   assert.deepEqual(new ClaudeTracker(p).stopReason, { kind: 'network' });
 
   // 예전 캐시: stopReason 이 없다
-  const file = join(CACHE_DIR, createHash('sha1').update(`\0${p}`).digest('hex') + '.json');
+  const file = join(CACHE_DIR, createHash('sha1').update(`${SESSION_KIND}\0${p}`).digest('hex') + '.json');
   const c = JSON.parse(readFileSync(file, 'utf8'));
   delete c.stopReason;
   writeFileSync(file, JSON.stringify(c));
