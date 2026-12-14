@@ -254,3 +254,8 @@ test('끝남 알림 위치는 where.mjs 의 짧은 표시 글을 쓰고 제어 �
   assert.doesNotMatch(body, /[\x00-\x1f\x7f]/);
   assert.match(body, /^fix-login · 6분 · 파일 3개 · \$0\.42 · zellij /);
 });
+
+test('끝남 알림 위치: 검사를 못 넘은 세션 이름에는 where.mjs 처럼 ? 를 붙인다', () => {
+  assert.equal(doneBody({ where: { mux: 'zellij', session: 'prod', pane: '18', tab: null, attachable: false } }), 'fix-login · 6분 · 파일 3개 · $0.42 · zellij prod?/18');
+  assert.equal(doneBody({ where: { mux: 'zellij', session: 'prod', pane: '18', tab: null, attachable: true } }), 'fix-login · 6분 · 파일 3개 · $0.42 · zellij prod/18');
+});
