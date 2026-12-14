@@ -297,6 +297,7 @@ AI 코딩 에이전트를 위한 `top`. 내 PC 의 Claude Code · Codex CLI · A
 | 원본에서 ↑↓ · space · Home End · [ ] | 스크롤 · 페이지 · 처음·끝 · 이전·다음 아티팩트 |
 | d | 상세 칸 열기·닫기. 화면 크기(좁음·보통·넓음)마다 따로 기억한다 |
 | y | 고른 세션을 이어 여는 명령을 클립보드로 복사 (OSC 52). [이어 열기](#이어-열기) 참고 |
+| o | 고른 세션의 터미널 위치를 토스트로 보인다. Zellij 세션이면 `zellij attach <세션>` 을 복사 (OSC 52). [세션 위치](#세션-위치) 참고 |
 | e | 종료된 세션 보이기·숨기기 |
 | c | 비용 기준 전환: API 환산(캐시 포함, 기본) ↔ 캐시 제외(입력·출력만). 표·헤더·상세가 같이 바뀐다 |
 | a | 응답 대기 데스크톱 알림 켜기·끄기. 이번 실행에만, 설정 파일은 그대로 ([알림](#알림) 참고) |
@@ -640,6 +641,7 @@ Claude Code 세션 하나를 지시 → 도구 호출 → 서브에이전트(그
 | `AITOP_CWD` | 작업 폴더 |
 | `AITOP_WAITING_FOR` | 짧은 대기 사유 (예: `Bash`, 비밀값처럼 보이는 것은 가림) |
 | `AITOP_HOST` | [원격](#원격-호스트와-wsl-배포판) 세션이면 그 이름, 로컬 세션은 빈 값 |
+| `AITOP_WHERE` | [터미널 위치](#세션-위치) (예: `zellij sincere-magpie · pane 18`), 모르면 빈 값 |
 
 **실행 규칙**
 
@@ -923,6 +925,16 @@ Claude Desktop 의 에이전트 모드(Cowork) 세션도 표에 보인다. TOOL 
 
 </details>
 
+## 세션 위치
+
+에이전트가 어느 터미널 창에 있는지 보인다. 상세 패널의 `위치` 줄(넓은 화면, 폴더·브랜치 다음)과 좁은 화면 요약 줄 끝에 `zellij sincere-magpie · pane 18` 처럼 나온다. 자리가 모자라면 가장 먼저 빠진다.
+
+- 세션 프로세스의 `/proc/<pid>/environ` 에서 `ZELLIJ_SESSION_NAME`·`ZELLIJ_PANE_ID`·`HERDR_PANE_ID`·`TMUX`·`TMUX_PANE` 만 읽는다. 프로세스마다 한 번만 읽는다.
+- Linux·WSL(리눅스 에이전트)만. macOS·Windows·원격 세션의 이 기기 쪽·끝난 세션·pid 를 모르는 도구는 비운다.
+- Zellij 0.44 이상이 설치돼 있으면 탭 이름을 덧붙인다 (`zellij action list-panes`, 10초 캐시, 1초 제한).
+- `o` 는 위치를 토스트로 보이고, Zellij 세션이면 `zellij attach <세션>` 을 클립보드로 복사한다 (OSC 52). 명령을 실행하지 않고, 창 포커스도 바꾸지 않는다.
+- 데스크톱 알림 본문, `--on-waiting` 의 `AITOP_WHERE`, `--json` 의 `where` (`{ mux, session, pane, tab }`, 모르면 `null`) 에 같은 위치가 들어간다.
+
 ## 원격 호스트와 WSL 배포판
 
 내가 관리하는 다른 머신(VM, 개발 서버, 다른 WSL 배포판)의 세션을 한 화면에서 본다.
@@ -1001,6 +1013,7 @@ Claude Desktop 의 에이전트 모드(Cowork) 세션도 표에 보인다. TOOL 
 - `cacheExpiresAt`, `toolStartedAt`, `usage.last7days.daily`, `usage.lastHour`, `usage.budget`: [화면](#화면).
 - `stalled`, `startedAt`, `lastActivityAt`, `entrypoint`, `auto`, `parentId`: [서브에이전트](#서브에이전트).
 - `resumeCmd`: [이어 열기](#이어-열기).
+- `where`: [세션 위치](#세션-위치).
 - `artifacts` (`title`, `url`, `versionFrom`, `versionTo`, `updatedAt`, `audience`, `viaEdits`): [화면](#화면) 의 상세 패널. `url` 은 `https://claude.ai/` 주소가 아니면 `null`.
 - `waitDetail`: [옵션 전체](#옵션-전체) 의 `--show-requests`.
 - 리포트 출력: [기간 리포트](#기간-리포트), [세션 리포트](#세션-리포트).

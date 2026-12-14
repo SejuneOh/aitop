@@ -73,6 +73,7 @@ const MEMBER_STATUSES = new Set(['busy', 'idle', 'waiting', 'done']);
 const STOP_KINDS = new Set(['auth', 'network', 'api']);
 const SOURCES = new Set(['cli', 'app']);
 const ORIGINS = new Set(['app', 'ide', 'cli']);
+const MUXES = new Set(['zellij', 'herdr', 'tmux']);
 
 export function cleanStr(v, max = STR_MAX) {
   if (typeof v !== 'string') return null;
@@ -167,6 +168,14 @@ function cleanArtifact(a, i) {
   return { id: `r${i}`, title: cleanStr(o.title), url: artifactLink(o.url), from: num(o.versionFrom), to: num(o.versionTo), at: time(o.updatedAt) ?? 0, audience: cleanStr(o.audience, 20), edits: o.viaEdits === true };
 }
 
+// 원격 세션의 터미널 위치 (#420). 화면 토스트에만 쓴다 (원격 세션은 o 로 아무것도 복사하지 않는다). 모르면 null.
+export function cleanWhere(v) {
+  const o = obj(v);
+  const pane = cleanStr(o.pane, 64);
+  if (!MUXES.has(o.mux) || !pane) return null;
+  return { mux: o.mux, session: cleanStr(o.session, 64), pane, tab: cleanStr(o.tab, 64) };
+}
+
 // 원격 세션 하나를 허용 필드만으로 다시 만든다. 쓸 수 없으면 null.
 // waitDetail·resumeCmd·pid·tools·usage 는 받지 않는다 (이어 열기는 resume.mjs 가 host·remoteId 로 다시 만든다).
 export function cleanSession(raw, host) {
@@ -177,6 +186,7 @@ export function cleanSession(raw, host) {
   const stop = obj(o.stopReason);
   const ctx = obj(o.context);
   const phase = phaseFrom(o.phaseKind, o.phase);
+  const where = cleanWhere(o.where);
   return {
     tool: o.tool,
     id: `${host}:${remoteId}`,
@@ -195,6 +205,7 @@ export function cleanSession(raw, host) {
     originator: cleanStr(o.originator, 40),
     auto: o.auto === true,
     live: o.live === true,
+    ...(where ? { where } : {}),
     status,
     phase: phase ?? (status === 'ended' ? { kind: 'ended' } : null),
     stopReason: STOP_KINDS.has(stop.kind) ? { kind: stop.kind } : null,

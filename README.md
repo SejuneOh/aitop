@@ -355,7 +355,7 @@ Alerts when a session starts waiting, finishes a long turn or fills its context.
 
 - The hook keeps its name (`--on-waiting`) for all kinds.
 - It gets `AITOP_EVENT` (`waiting`, `done` or `context`) in its environment.
-- It also gets `AITOP_TOOL`, `AITOP_PROJECT`, `AITOP_SESSION_ID`, `AITOP_CWD` and `AITOP_WAITING_FOR`, plus `AITOP_HOST` (the [remote](#remote-hosts-and-wsl-distros) name, empty for local sessions).
+- It also gets `AITOP_TOOL`, `AITOP_PROJECT`, `AITOP_SESSION_ID`, `AITOP_CWD` and `AITOP_WAITING_FOR`, plus `AITOP_HOST` (the [remote](#remote-hosts-and-wsl-distros) name, empty for local sessions) and `AITOP_WHERE` (the [terminal location](#find-a-sessions-terminal), empty if unknown).
 
 **Config file and switches**
 
@@ -598,6 +598,16 @@ Continue a session elsewhere, for example when you cannot jump to its tab, as in
 
 </details>
 
+## Find a session's terminal
+
+The detail panel shows where the agent runs, for example `zellij sincere-magpie · pane 18`: a `Where` line after the branch on wide screens, the end of the summary line on narrow ones. It is the first thing to go when space runs out.
+
+- Read from the session process's `/proc/<pid>/environ`, only `ZELLIJ_SESSION_NAME`, `ZELLIJ_PANE_ID`, `HERDR_PANE_ID`, `TMUX` and `TMUX_PANE`, once per process.
+- Linux and WSL (Linux agents) only. Empty on macOS and Windows, for ended sessions and for tools without a pid.
+- With Zellij 0.44 or later installed, the tab name is added (`zellij action list-panes`, cached 10 s, 1 s time limit).
+- `o` shows the location in a toast and, for a Zellij session, copies `zellij attach <session>` with OSC 52. It runs nothing and does not move focus.
+- Desktop alerts, `AITOP_WHERE` for `--on-waiting` and `where` in `--json` (`{ mux, session, pane, tab }`, `null` if unknown) carry the same location.
+
 ## Remote hosts and WSL distros
 
 See sessions on machines you manage (a VM, a dev server, another WSL distro) on the same screen.
@@ -671,6 +681,7 @@ See sessions on machines you manage (a VM, a dev server, another WSL distro) on 
 - `cacheExpiresAt`, `toolStartedAt`: [Features](#features).
 - `stalled`, `startedAt`, `lastActivityAt`, `entrypoint`, `auto`, `parentId`: [Subagents](#subagents).
 - `resumeCmd`: [Resume a session elsewhere](#resume-a-session-elsewhere).
+- `where`: [Find a session's terminal](#find-a-sessions-terminal).
 - `artifacts`: [Features](#features).
 - Report output (`month`, `current`, `status`, `paths`, `unpriced`, `waitedMs`): [Daily and monthly reports](#daily-and-monthly-reports), [Session report](#session-report).
 

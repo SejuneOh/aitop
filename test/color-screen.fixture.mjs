@@ -74,7 +74,7 @@ const ctx = (used) => ({ used, window: 1000 });
 const sessions = [
   sess('wait', { status: 'waiting', phase: { kind: 'waiting', args: { what: '도구 허락' } }, waitDetail: 'rm -rf build', context: ctx(590), cost: 1, cacheExpiresAt: at + 30_000, cacheTtl: 300 }),
   sess('unseen', { status: 'idle', unseen: true, phase: { kind: 'unseen' }, context: ctx(600), cost: 2 }),
-  sess('tool', { status: 'busy', phase: { kind: 'tool', args: { what: 'Bash' } }, toolStartedAt: at - 11 * 60_000, context: ctx(840), cost: 30, files: base.files, events: base.events, turns: base.turns, artifacts }),
+  sess('tool', { status: 'busy', phase: { kind: 'tool', args: { what: 'Bash' } }, toolStartedAt: at - 11 * 60_000, context: ctx(840), cost: 30, where: { mux: 'zellij', session: 'sincere-magpie', pane: '18', tab: null }, files: base.files, events: base.events, turns: base.turns, artifacts }),
   sess('team', { status: 'busy', phase: { kind: 'team', args: { n: 3 } }, context: ctx(850), cost: 5, members }),
   sess('think', { status: 'busy', phase: { kind: 'think' }, context: ctx(100), cost: 0.3, auto: true }),
   sess('idle', { status: 'idle', phase: { kind: 'idle' }, context: ctx(200), cost: 3, cacheExpiresAt: at - 1000, cacheTtl: 3600 }),
@@ -97,8 +97,8 @@ const HTML = `<html><head><title>보고서</title></head><body><h1>제목 하나
 <blockquote>인용한 글</blockquote><pre><code>const a = 1;</code></pre><ul><li>목록 하나</li><li>목록 둘</li></ul>
 <table><tr><th>이름</th><th>값</th></tr><tr><td>가</td><td>1</td></tr></table><hr><p><a href="https://x.test">링크</a></p></body></html>`;
 const artView = (doc) => view({ focus: 'artifact', artifactId: 'a1', artDoc: doc, artScroll: 0, showDetail: true });
-// 테마 토스트(#389)는 바꾼 테마 이름을 vars 로 받는다. 다른 토스트에는 vars 가 없어 그대로다.
-const toast = (key) => view({ toast: { key, until: at + 1000, ...(key === 'foot.themeSet' ? { vars: { v: 'light' } } : {}) } });
+// 테마 토스트(#389)는 바꾼 테마 이름을, 위치 토스트(#420)는 위치 글을 vars 로 받는다. 다른 토스트에는 vars 가 없어 그대로다.
+const toast = (key) => view({ toast: { key, until: at + 1000, ...(key === 'foot.themeSet' ? { vars: { v: 'light' } } : key.startsWith('foot.where') ? { vars: { where: 'zellij sincere-magpie · pane 18' } } : {}) } });
 
 const SCREENS = {
   table: [view(), 140, 30],
@@ -117,8 +117,11 @@ const SCREENS = {
   searching: [view({ searching: true, filter: 'to' }), 140, 12],
   // 넓음 배치(#391): 표 상자와 상세 상자가 나란히. 새 색 토큰 없이 같은 테두리·포커스 색을 쓴다.
   wide: [view({ showDetail: true }), 230, 40],
+  // 위치 줄(#420): 색 없음. 80x24 에서는 가장 먼저 빠지고 140x40 에서는 폴더·브랜치 다음에 보인다.
+  where80: [view({ showDetail: true }), 80, 24],
+  where140: [view({ showDetail: true }), 140, 40],
 };
-const TOASTS = ['foot.copied', 'foot.notifyOn', 'foot.copyNone', 'foot.tooSmall', 'foot.notifyNone', 'foot.notifyHint', 'foot.notifyOff', 'foot.firstRun', 'foot.themeSet', 'foot.themeNoColor'];
+const TOASTS = ['foot.copied', 'foot.notifyOn', 'foot.copyNone', 'foot.tooSmall', 'foot.notifyNone', 'foot.notifyHint', 'foot.notifyOff', 'foot.firstRun', 'foot.themeSet', 'foot.themeNoColor', 'foot.where', 'foot.whereCopied', 'foot.whereNone'];
 
 const out = {};
 // Windows 는 경로를 \ 로 이어 붙이고 보인다 (english-screen.test.mjs 의 px 와 같은 방식). 스냅숏은 / 로 적었으므로 / 로 바꾼다.

@@ -14,6 +14,9 @@ const { render } = await import('../src/ui.mjs');
 const { _setLinks } = await import('../src/ui/theme.mjs');
 _setLinks(false);
 const { createWinScanner, _setWinScanner } = await import('../src/procs.mjs');
+// 터미널 위치(#420)는 실제 environ 대신 fixture 로 준다 (어느 OS·터미널에서나 같은 화면).
+const { _setEnvironReader } = await import('../src/where.mjs');
+_setEnvironReader(() => 'ZELLIJ_SESSION_NAME=sincere-magpie\0ZELLIJ_PANE_ID=18\0', () => 1, 'linux');
 
 const SNAP = new URL('./collect-screen.snapshot.json', import.meta.url);
 const UPDATE = process.env.UPDATE_COLLECT_SNAPSHOT === '1';
