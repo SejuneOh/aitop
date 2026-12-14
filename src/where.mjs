@@ -5,7 +5,7 @@ import { readFileSync } from 'node:fs';
 import { execFile } from 'node:child_process';
 import { startTicks } from './procs.mjs';
 import { which } from './notify.mjs';
-import { stripControl, truncate } from './text.mjs';
+import { truncate } from './text.mjs';
 
 const KEYS = ['ZELLIJ_SESSION_NAME', 'ZELLIJ_PANE_ID', 'HERDR_PANE_ID', 'TMUX', 'TMUX_PANE'];
 // 세션 이름은 복사하는 셸 명령에 들어가므로 좁게 받는다. '-' 로 시작하면 옵션으로 읽히므로 받지 않는다.
@@ -23,6 +23,10 @@ const PANES_FAILS = 3;
 
 export const validSession = (v) => typeof v === 'string' && SESSION_RE.test(v) && !v.startsWith('-');
 
+// 화면에 보일 이름·탭: C0·C1 제어 문자(탭·줄바꿈 포함), 폭 없는 글자, 방향 제어 문자를 지우고 줄인다. 한 줄 글이 된다.
+const UNSAFE = /[\u0000-\u001f\u007f-\u009f\u200b-\u200d\u2060\ufeff\u202a-\u202e\u2066-\u2069]/g;
+export const displayName = (v, max = 64) => truncate(String(v ?? '').replace(UNSAFE, ''), max);
+
 // environ 원문(NUL 로 나뉜 KEY=VALUE)에서 위치. 모르면 null. 우선순위 zellij > herdr > tmux.
 export function parseEnviron(raw) {
   const env = {};
@@ -34,9 +38,11 @@ export function parseEnviron(raw) {
   const zp = env.ZELLIJ_PANE_ID;
   if (zs !== undefined || zp !== undefined) {
     // pane 이 이상하거나 이름이 없으면 버린다 (반쪽 위치로 엉뚱한 곳을 가리키지 않게).
-    // 이름이 검사(SESSION_RE)를 통과하지 못해도(공백·한글 등) 제어 문자를 지우고 줄여 화면에는 보인다. 복사(attachCmd)와 탭 이름 조회는 하지 않는다.
-    const name = truncate(stripControl(zs ?? ''), 64);
-    if (name && PANE_RE.test(zp ?? '')) return { mux: 'zellij', session: name, pane: zp, tab: null };
+    // 복사(attachCmd)·탭 이름 조회 여부(attachable)는 지우거나 줄이기 전 원래 값으로 정한다. 'prod\x1b' 를 지운 'prod' 는 다른 세션이다.
+    // 검사를 통과하지 못한 이름(공백·한글 등)은 화면용으로 다듬어 보이기만 한다.
+    const attachable = validSession(zs);
+    const name = attachable ? zs : displayName(zs);
+    if (name && PANE_RE.test(zp ?? '')) return { mux: 'zellij', session: name, pane: zp, tab: null, attachable };
     return null;
   }
   if (env.HERDR_PANE_ID !== undefined) return PANE_RE.test(env.HERDR_PANE_ID) ? { mux: 'herdr', session: null, pane: env.HERDR_PANE_ID, tab: null } : null;
@@ -90,9 +96,11 @@ export function attachWhere(sessions, { tabs = false, now = Date.now() } = {}) {
       if ('where' in s) delete s.where;
       continue;
     }
-    const tab = w.mux === 'zellij' ? tabCache.get(w.session)?.panes.get(w.pane) ?? null : null;
+    // 탭 이름은 원래 값이 검사를 통과한 세션(attachable)만 묻고 붙인다.
+    const named = w.mux === 'zellij' && w.attachable === true;
+    const tab = named ? tabCache.get(w.session)?.panes.get(w.pane) ?? null : null;
     s.where = tab ? { ...w, tab } : w;
-    if (w.mux === 'zellij') zellij.add(w.session);
+    if (named) zellij.add(w.session);
   }
   // 사라진 pid 는 잊는다.
   for (const pid of pidCache.keys()) if (!seen.has(pid)) pidCache.delete(pid);
@@ -104,14 +112,17 @@ export function attachWhere(sessions, { tabs = false, now = Date.now() } = {}) {
 export function whereText(w, short = false) {
   if (!w) return '';
   if (w.mux === 'zellij') {
-    if (short) return `zellij ${truncate(w.session ?? '', 14)}/${w.pane}`;
-    return `zellij ${w.session} · pane ${w.pane}${w.tab ? ` · ${w.tab}` : ''}`;
+    // 원격 값도 거치므로 그릴 때 한 번 더 다듬는다 (한 줄 글).
+    const name = displayName(w.session);
+    const tab = displayName(w.tab ?? '', TAB_MAX);
+    if (short) return `zellij ${truncate(name, 14)}/${displayName(w.pane)}`;
+    return `zellij ${name} · pane ${displayName(w.pane)}${tab ? ` · ${tab}` : ''}`;
   }
-  return `${w.mux} ${w.pane}`;
+  return `${w.mux} ${displayName(w.pane)}`;
 }
 
-// o 키가 복사할 명령. Zellij 세션 이름이 검사를 통과할 때만.
-export const attachCmd = (w) => (w?.mux === 'zellij' && validSession(w.session) ? `zellij attach ${w.session}` : null);
+// o 키가 복사할 명령. 원래 세션 이름이 검사를 통과한(attachable) 이 기기의 Zellij 세션만.
+export const attachCmd = (w) => (w?.mux === 'zellij' && w.attachable === true && validSession(w.session) ? `zellij attach ${w.session}` : null);
 
 // o 키 (#420): 토스트 키·글과 클립보드에 쓸 명령. 이 기기의 Zellij 세션이고 터미널일 때만 copy 가 있다.
 // 원격 세션(host)은 토스트만. 명령을 실행하지 않는다.
@@ -172,7 +183,7 @@ export function parsePanes(text) {
     const tab = p.tab_name ?? p.tab?.name;
     if (!PANE_RE.test(id) || typeof tab !== 'string') continue;
     // 탭 이름은 화면에만 쓴다. 제어 문자를 지우고 줄인다.
-    const name = tab.replace(/[\x00-\x1f\x7f-\x9f]/g, '').trim().slice(0, TAB_MAX);
+    const name = displayName(tab, TAB_MAX).trim();
     if (name) out.set(id, name);
   }
   return out;

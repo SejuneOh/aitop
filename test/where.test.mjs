@@ -18,7 +18,9 @@ import { VERSION_RETRY_MS, _setEnvironReader, _setRunner, _settle, attachCmd, at
 
 const env = (o) => Object.entries(o).map(([k, v]) => `${k}=${v}`).join('\0') + '\0';
 const ZJ = env({ PATH: '/usr/bin', ZELLIJ: '0', ZELLIJ_SESSION_NAME: 'sincere-magpie', ZELLIJ_PANE_ID: '18', SECRET_TOKEN: 'x' });
-const W = { mux: 'zellij', session: 'sincere-magpie', pane: '18', tab: null };
+const W = { mux: 'zellij', session: 'sincere-magpie', pane: '18', tab: null, attachable: true };
+// --json·원격으로 나가는 모양 (attachable 은 이 기기 안에서만 쓴다).
+const OUT = { mux: 'zellij', session: 'sincere-magpie', pane: '18', tab: null };
 
 afterEach(() => {
   _setEnvironReader(() => '', () => null, 'linux');
@@ -203,7 +205,7 @@ test('o 키: 위치를 토스트로 보이고, 이 기기의 Zellij 세션이면
 });
 
 test('원격 위치는 허용 값만 받는다 (cleanWhere)', () => {
-  assert.deepEqual(cleanWhere(W), W);
+  assert.deepEqual(cleanWhere(W), OUT);
   assert.equal(cleanWhere({ mux: 'screen', pane: '1' }), null);
   assert.equal(cleanWhere({ mux: 'zellij', pane: '' }), null);
   assert.equal(cleanWhere('x'), null);
@@ -212,13 +214,14 @@ test('원격 위치는 허용 값만 받는다 (cleanWhere)', () => {
   assert.ok(w.pane.length <= 64);
   assert.equal(w.tab, null);
   const s = cleanSession({ id: 'x', tool: 'claude', status: 'idle', where: W }, 'box');
-  assert.deepEqual(s.where, W);
+  assert.deepEqual(s.where, OUT);
+  assert.equal(attachCmd(s.where), null, '원격 위치는 복사하지 않는다');
   assert.ok(!('where' in cleanSession({ id: 'x', tool: 'claude', status: 'idle' }, 'box')));
 });
 
 test('--json·알림 본문·AITOP_WHERE 에 같은 위치', () => {
   const s = { tool: 'claude', id: 'a', project: 'aitop', status: 'waiting', phase: { kind: 'waiting', args: { what: 'Bash' } }, where: W };
-  assert.deepEqual(toJson({ sessions: [s], at }).sessions[0].where, W);
+  assert.deepEqual(toJson({ sessions: [s], at }).sessions[0].where, OUT);
   assert.equal(toJson({ sessions: [{ ...s, where: undefined }], at }).sessions[0].where, null);
   assert.equal(waitingEnv(s).AITOP_WHERE, 'zellij sincere-magpie · pane 18');
   assert.equal(waitingEnv({ ...s, where: undefined }).AITOP_WHERE, '');
@@ -402,4 +405,56 @@ test('넓음 배치(#391)의 상세 칸: 위치는 따로 한 줄, 가장 먼저
   assert.deepEqual(a.filter((_, k) => k !== i).slice(0, 8), b.slice(0, 8), '위치 줄을 빼면 그대로');
   setNow(at);
   assert.ok(!detail(s, 80, 40, 0, { tab: 'now' }).map(strip).some((l) => / 위치  zellij/.test(l)), '좁은 배치(넓음 아님)는 따로 두지 않는다');
+});
+
+// 리뷰 반영: 지우거나 줄인 뒤의 이름이 다른 세션의 유효한 이름이 되어도 복사·탭 조회를 하지 않는다.
+const SNEAKY = ['prod\x1b', 'prod​', '‮prod', 'p'.repeat(64) + '\x01', 'prod\n', 'prod\t', '﻿prod', 'pro⁦d'];
+
+test('원래 이름이 검사를 못 넘으면 다듬은 이름이 유효해 보여도 attach 명령·list-panes·탭 이름이 없다', async () => {
+  for (const name of SNEAKY) {
+    const w = parseEnviron(env({ ZELLIJ_SESSION_NAME: name, ZELLIJ_PANE_ID: '3' }));
+    assert.equal(w.attachable, false, JSON.stringify(name));
+    assert.equal(attachCmd(w), null, JSON.stringify(name));
+    assert.equal(whereAction({ where: w }).copy, null);
+    assert.doesNotMatch(whereText(w), /[\u0000-\u001f\u007f-\u009f​-‍⁠﻿‪-‮⁦-⁩]/);
+  }
+  const calls = [];
+  _setEnvironReader((pid) => env({ ZELLIJ_SESSION_NAME: SNEAKY[pid - 10], ZELLIJ_PANE_ID: '3' }), () => 1, 'linux');
+  _setRunner(async (f, a) => (calls.push(a.join(' ')), a[0] === '--version' ? 'zellij 0.44.1' : JSON.stringify([{ id: 3, tab_name: 'prod-tab' }])), () => '/usr/bin/zellij');
+  const list = () => SNEAKY.map((_, i) => ({ live: true, pid: 10 + i }));
+  for (let i = 0; i < 3; i++) {
+    attachWhere(list(), { tabs: true });
+    await _settle();
+  }
+  assert.deepEqual(calls, [], '유효한 세션이 없으면 zellij 를 부르지 않는다');
+  // 진짜 prod 세션이 함께 있어도 탭 이름은 그 세션에만 붙는다.
+  _setEnvironReader((pid) => env({ ZELLIJ_SESSION_NAME: pid === 9 ? 'prod' : SNEAKY[pid - 10], ZELLIJ_PANE_ID: '3' }), () => 1, 'linux');
+  for (let i = 0; i < 3; i++) {
+    attachWhere([{ live: true, pid: 9 }, ...list()], { tabs: true });
+    await _settle();
+  }
+  const got = attachWhere([{ live: true, pid: 9 }, ...list()], { tabs: true });
+  assert.deepEqual(calls.filter((c) => c.includes('list-panes')), ['--session prod action list-panes --json --tab']);
+  assert.equal(got[0].where.tab, 'prod-tab');
+  assert.equal(attachCmd(got[0].where), 'zellij attach prod');
+  assert.ok(got.slice(1).every((s) => s.where.tab === null && attachCmd(s.where) === null));
+});
+
+test('줄바꿈·탭이 든 이름도 상세와 토스트에서 한 줄이고, 유효한 이름은 그대로다', () => {
+  const w = parseEnviron(env({ ZELLIJ_SESSION_NAME: 'evil\nX\tY\r', ZELLIJ_PANE_ID: '3' }));
+  assert.equal(whereText(w), 'zellij evilXY · pane 3');
+  const toast = t(whereAction({ where: w }).key, whereAction({ where: w }).vars);
+  assert.doesNotMatch(toast, /[\n\t\r]/);
+  for (const W0 of [80, 140]) {
+    for (const opts of [{}, { wide: true }]) {
+      setNow(at);
+      const lines = detail({ ...session(), where: w }, W0, 40, 0, { tab: 'now' }, opts);
+      assert.equal(lines.length, 40);
+      for (const l of lines) assert.doesNotMatch(l, /[\n\t\r]/);
+    }
+  }
+  // 원격 값(cleanWhere 를 거친 것)도 그릴 때 다시 다듬는다.
+  assert.equal(whereText({ mux: 'zellij', session: 'a‮b', pane: '1', tab: 't​x' }), 'zellij ab · pane 1 · tx');
+  assert.deepEqual(parseEnviron(ZJ), W);
+  assert.equal(whereText(W), 'zellij sincere-magpie · pane 18');
 });
