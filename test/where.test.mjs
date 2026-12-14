@@ -6,13 +6,15 @@ import { at, session } from './detail-fixture.mjs';
 import { width } from '../src/text.mjs';
 import { setNow } from '../src/ui/draw.mjs';
 import { detail, summaryLines } from '../src/ui/detail.mjs';
+import { render } from '../src/ui.mjs';
+import { WIDE_W } from '../src/ui/layout.mjs';
 import { setLang, t } from '../src/i18n.mjs';
 import { onKey } from '../src/keys.mjs';
 import { cleanSession, cleanWhere } from '../src/remote.mjs';
 import { notifyText, waitingEnv } from '../src/notify.mjs';
 import { toJson } from '../src/json.mjs';
 import { keysText } from '../src/help.mjs';
-import { _setEnvironReader, _setRunner, _settle, attachCmd, attachWhere, parseEnviron, parsePanes, readWhere, tabsSupported, whereAction, whereText } from '../src/where.mjs';
+import { VERSION_RETRY_MS, _setEnvironReader, _setRunner, _settle, attachCmd, attachWhere, parseEnviron, parsePanes, readWhere, tabsSupported, whereAction, whereText } from '../src/where.mjs';
 
 const env = (o) => Object.entries(o).map(([k, v]) => `${k}=${v}`).join('\0') + '\0';
 const ZJ = env({ PATH: '/usr/bin', ZELLIJ: '0', ZELLIJ_SESSION_NAME: 'sincere-magpie', ZELLIJ_PANE_ID: '18', SECRET_TOKEN: 'x' });
@@ -33,10 +35,16 @@ test('environ 에서 zellij > herdr > tmux 순으로 필요한 키만 읽는다'
   assert.equal(parseEnviron(env({ TMUX_PANE: '%4' })), null, 'TMUX 없이 TMUX_PANE 만 있으면 tmux 안이 아니다');
 });
 
-test('세션 이름·pane 이 이상하면 위치를 통째로 버린다 (복사하는 셸 명령에 들어가므로)', () => {
-  for (const name of ['-x;rm', 'a;rm -rf ~', '$(id)', 'a b', '', 'x'.repeat(65), '-help', 'a`b`']) {
-    assert.equal(parseEnviron(env({ ZELLIJ_SESSION_NAME: name, ZELLIJ_PANE_ID: '1' })), null, name);
+test('pane 이 이상하면 버리고, 이름이 검사를 못 넘으면 화면에만 보이고 attach 명령은 만들지 않는다', () => {
+  for (const name of ['-x;rm', 'a;rm -rf ~', '$(id)', 'a b', 'x'.repeat(65), '-help', 'a`b`', '작업 세션']) {
+    const w = parseEnviron(env({ ZELLIJ_SESSION_NAME: name, ZELLIJ_PANE_ID: '1' }));
+    assert.equal(w.session, name.length > 64 ? name.slice(0, 63) + '…' : name, name);
+    assert.equal(attachCmd(w), null, name);
+    assert.equal(whereAction({ where: w }).key, 'foot.where', name);
   }
+  assert.equal(parseEnviron(env({ ZELLIJ_SESSION_NAME: 'a\x1b[31mb\x07', ZELLIJ_PANE_ID: '1' })).session, 'a[31mb', '제어 문자는 지운다');
+  assert.equal(parseEnviron(env({ ZELLIJ_SESSION_NAME: '', ZELLIJ_PANE_ID: '1' })), null, '이름이 비면 버린다');
+  assert.equal(parseEnviron(env({ ZELLIJ_SESSION_NAME: '\x1b', ZELLIJ_PANE_ID: '1' })), null);
   for (const pane of ['', 'a', '1;2', '1234567', '-1']) assert.equal(parseEnviron(env({ ZELLIJ_SESSION_NAME: 'ok', ZELLIJ_PANE_ID: pane })), null, `pane ${pane}`);
   assert.equal(parseEnviron(env({ ZELLIJ_SESSION_NAME: 'ok' })), null, 'pane 이 없으면 버린다');
   assert.equal(parseEnviron(env({ HERDR_PANE_ID: '3;x' })), null);
@@ -295,4 +303,103 @@ test('좁은 화면: 위치는 첫 요약 줄 맨 끝, 가장 먼저 빠지고, 
   // 80x24 에서는 위치가 가장 먼저 빠져 보이지 않는다.
   setNow(at);
   assert.ok(!detail(withWhere(), 80, 24, 0, { tab: 'now' }).map(strip).join('\n').includes('zellij'));
+});
+
+test('zellij --version 이 실패하면 60초 뒤 다시 묻고, 세 번 실패하면 이번 실행에는 그만둔다', async () => {
+  _setEnvironReader(() => ZJ, () => 1, 'linux');
+  let fail = 2;
+  const calls = [];
+  _setRunner(async (f, a) => {
+    calls.push(a[0] === '--version' ? 'v' : 'lp');
+    if (a[0] === '--version' && fail-- > 0) throw new Error('timeout');
+    return a[0] === '--version' ? 'zellij 0.44.1' : PANES;
+  }, () => '/usr/bin/zellij');
+  const T = 1_000_000;
+  const tick = async (now) => {
+    const list = attachWhere([{ live: true, pid: 10 }], { tabs: true, now });
+    await _settle();
+    return list;
+  };
+  await tick(T);
+  await tick(T + 1000);
+  assert.deepEqual(calls, ['v'], '60초 안에는 다시 묻지 않는다');
+  await tick(T + VERSION_RETRY_MS);
+  assert.deepEqual(calls, ['v', 'v']);
+  await tick(T + 2 * VERSION_RETRY_MS);
+  assert.deepEqual(calls, ['v', 'v', 'v'], '세 번째에 성공');
+  await tick(T + 2 * VERSION_RETRY_MS + 1);
+  assert.equal((await tick(T + 2 * VERSION_RETRY_MS + 2))[0].where.tab, 'review');
+
+  // 세 번 다 실패하면 더 묻지 않는다.
+  const again = [];
+  _setRunner(async (f, a) => {
+    again.push(a[0]);
+    throw new Error('timeout');
+  }, () => '/usr/bin/zellij');
+  for (let i = 0; i < 10; i++) await tick(T + i * VERSION_RETRY_MS);
+  assert.deepEqual(again, ['--version', '--version', '--version']);
+});
+
+test('list-panes 가 연달아 세 번 실패하면 이번 실행에는 부르지 않는다. 성공하면 다시 센다', async () => {
+  const pids = { 10: 's1', 11: 's2', 12: 's3', 13: 's4', 14: 's5' };
+  _setEnvironReader((pid) => env({ ZELLIJ_SESSION_NAME: pids[pid], ZELLIJ_PANE_ID: '1' }), () => 1, 'linux');
+  const seen = [];
+  let ok = new Set();
+  _setRunner(async (f, a) => {
+    if (a[0] === '--version') return 'zellij 0.44.1';
+    seen.push(a[1]);
+    if (ok.has(a[1])) return PANES;
+    throw new Error('unknown subcommand');
+  }, () => '/usr/bin/zellij');
+  const T = 1_000_000;
+  const tick = async (list, now) => {
+    attachWhere(list.map((pid) => ({ live: true, pid })), { tabs: true, now });
+    await _settle();
+  };
+  await tick([10], T);
+  // 두 번 실패, 한 번 성공(계수 초기화), 다시 두 번 실패: 아직 부른다.
+  await tick([10, 11], T + 1);
+  ok = new Set(['s3']);
+  await tick([12], T + 2);
+  ok = new Set();
+  await tick([13, 14], T + 3);
+  assert.deepEqual(seen, ['s1', 's2', 's3', 's4', 's5']);
+  // 세 번째 연속 실패 뒤에는 TTL 이 지나도 부르지 않는다.
+  await tick([10], T + 4);
+  assert.equal(seen.length, 6);
+  for (let i = 1; i <= 5; i++) await tick([10, 11, 12], T + i * 60_000);
+  assert.equal(seen.length, 6, '그만둔 뒤에는 새 프로세스를 띄우지 않는다');
+});
+
+test('넓음 배치(#391)의 상세 칸: 위치는 따로 한 줄, 가장 먼저 빠지고, 폭을 늘려도 줄지 않는다', (t) => {
+  t.mock.method(Date, 'now', () => at);
+  const s = withWhere({ id: 's' });
+  const view = (extra = {}) => ({ data: { sessions: [s], usage: null, errors: [], at, tools: { tools: {} } }, selectedId: 's', showDetail: true, frame: 0, tab: 'now', ...extra });
+  const where = (lines) => lines.map(strip).find((l) => / 위치  zellij/.test(l)) ?? '';
+  for (const H of [30, 40, 50]) {
+    let prev = '';
+    for (let W0 = WIDE_W; W0 <= WIDE_W + 40; W0++) {
+      setNow(at);
+      const l = where(render(view(), W0, H));
+      const cur = l.slice(l.lastIndexOf('│ │') + 3).replace(/│\s*$/, '').trim();
+      const info = (x) => (x.includes('· review') ? 3 : x.includes('pane') ? 2 : x ? 1 : 0);
+      assert.ok(info(cur) > info(prev) || (info(cur) === info(prev) && width(cur) >= width(prev)), `H=${H} W=${W0}: ${prev} → ${cur}`);
+      if (prev) assert.ok(cur, `H=${H} W=${W0}: 넓혔는데 위치가 사라졌다`);
+      prev = cur;
+    }
+    if (H >= 40) assert.match(prev, /위치  zellij sincere-magpie · pane 18/, `H=${H}`);
+  }
+  // 낮으면 따로 두지 않는다 (첫 줄 규칙만, 긴 경로라 빠진다). 다른 줄을 밀어내지 않는다.
+  setNow(at);
+  const low = render(view(), WIDE_W + 20, 24).map(strip).join('\n');
+  assert.doesNotMatch(low, /위치  zellij/);
+  setNow(at);
+  const a = detail(s, 80, 40, 0, { tab: 'now' }, { wide: true }).map(strip);
+  setNow(at);
+  const b = detail(session(), 80, 40, 0, { tab: 'now' }, { wide: true }).map(strip);
+  const i = a.findIndex((l) => / 위치  zellij/.test(l));
+  assert.ok(i > 0);
+  assert.deepEqual(a.filter((_, k) => k !== i).slice(0, 8), b.slice(0, 8), '위치 줄을 빼면 그대로');
+  setNow(at);
+  assert.ok(!detail(s, 80, 40, 0, { tab: 'now' }).map(strip).some((l) => / 위치  zellij/.test(l)), '좁은 배치(넓음 아님)는 따로 두지 않는다');
 });

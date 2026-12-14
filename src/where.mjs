@@ -5,7 +5,7 @@ import { readFileSync } from 'node:fs';
 import { execFile } from 'node:child_process';
 import { startTicks } from './procs.mjs';
 import { which } from './notify.mjs';
-import { truncate } from './text.mjs';
+import { stripControl, truncate } from './text.mjs';
 
 const KEYS = ['ZELLIJ_SESSION_NAME', 'ZELLIJ_PANE_ID', 'HERDR_PANE_ID', 'TMUX', 'TMUX_PANE'];
 // 세션 이름은 복사하는 셸 명령에 들어가므로 좁게 받는다. '-' 로 시작하면 옵션으로 읽히므로 받지 않는다.
@@ -15,6 +15,11 @@ const TMUX_PANE_RE = /^%\d{1,6}$/;
 const TAB_MAX = 40;
 export const TAB_TTL_MS = 10_000;
 const RUN_TIMEOUT_MS = 1000;
+// zellij --version 이 실패하면 이만큼 뒤에 다시 묻고, VERSION_TRIES 번 실패하면 이번 실행에는 그만둔다.
+export const VERSION_RETRY_MS = 60_000;
+const VERSION_TRIES = 3;
+// list-panes 가 세션을 가리지 않고 연달아 이만큼 실패하면 이번 실행에는 부르지 않는다 (탭 이름은 모르는 채로).
+const PANES_FAILS = 3;
 
 export const validSession = (v) => typeof v === 'string' && SESSION_RE.test(v) && !v.startsWith('-');
 
@@ -28,8 +33,10 @@ export function parseEnviron(raw) {
   const zs = env.ZELLIJ_SESSION_NAME;
   const zp = env.ZELLIJ_PANE_ID;
   if (zs !== undefined || zp !== undefined) {
-    // 이름이나 pane 중 하나라도 이상하면 통째로 버린다 (반쪽 위치로 엉뚱한 곳을 가리키지 않게).
-    if (validSession(zs) && PANE_RE.test(zp ?? '')) return { mux: 'zellij', session: zs, pane: zp, tab: null };
+    // pane 이 이상하거나 이름이 없으면 버린다 (반쪽 위치로 엉뚱한 곳을 가리키지 않게).
+    // 이름이 검사(SESSION_RE)를 통과하지 못해도(공백·한글 등) 제어 문자를 지우고 줄여 화면에는 보인다. 복사(attachCmd)와 탭 이름 조회는 하지 않는다.
+    const name = truncate(stripControl(zs ?? ''), 64);
+    if (name && PANE_RE.test(zp ?? '')) return { mux: 'zellij', session: name, pane: zp, tab: null };
     return null;
   }
   if (env.HERDR_PANE_ID !== undefined) return PANE_RE.test(env.HERDR_PANE_ID) ? { mux: 'herdr', session: null, pane: env.HERDR_PANE_ID, tab: null } : null;
@@ -38,7 +45,7 @@ export function parseEnviron(raw) {
 }
 
 // 시험 seam: environ 읽기와 시작 틱. 실제는 /proc 와 procs.mjs startTicks.
-let readEnviron = (pid) => readFileSync(`/proc/${pid}/environ`, 'latin1');
+let readEnviron = (pid) => readFileSync(`/proc/${pid}/environ`, 'utf8');
 let ticksOf = startTicks;
 let platform = process.platform;
 
@@ -72,8 +79,8 @@ export function readWhere(pid) {
 // 위치를 볼 세션: 이 기기에서 살아 있고 pid 를 아는 것. Windows 쪽 에이전트(WSL 에서 /mnt/ 설정 폴더)는 pid 가 리눅스 것이 아니다.
 const local = (s) => s.live && Number.isInteger(s.pid) && !s.host && !String(s.home ?? '').startsWith('/mnt/');
 
-// 수집 결과의 세션마다 s.where 를 붙인다. tabs 가 참이면(실시간 화면) Zellij 탭 이름을 뒤에서 갱신한다.
-export function attachWhere(sessions, { tabs = false } = {}) {
+// 수집 결과의 세션마다 s.where 를 붙인다. tabs 가 참이면(실시간 화면) Zellij 탭 이름을 뒤에서 갱신한다. now 는 시험용.
+export function attachWhere(sessions, { tabs = false, now = Date.now() } = {}) {
   const seen = new Set();
   const zellij = new Set();
   for (const s of sessions) {
@@ -89,7 +96,7 @@ export function attachWhere(sessions, { tabs = false } = {}) {
   }
   // 사라진 pid 는 잊는다.
   for (const pid of pidCache.keys()) if (!seen.has(pid)) pidCache.delete(pid);
-  if (tabs) refreshTabs([...zellij]);
+  if (tabs) refreshTabs([...zellij], now);
   return sessions;
 }
 
@@ -132,6 +139,9 @@ export function _setRunner(fn, finder = find) {
   zellijBin = undefined;
   versionOk = undefined;
   versionAsked = false;
+  versionTries = 0;
+  versionRetryAt = 0;
+  panesFails = 0;
   tabCache.clear();
   inflight.clear();
   return prev;
@@ -171,6 +181,9 @@ export function parsePanes(text) {
 let zellijBin; // undefined: 아직 안 찾음, null: 없음
 let versionOk; // undefined: 모름(확인 중), true/false
 let versionAsked = false;
+let versionTries = 0;
+let versionRetryAt = 0;
+let panesFails = 0;
 const tabCache = new Map(); // 세션 → { at, panes }
 const inflight = new Set();
 
@@ -179,15 +192,20 @@ function refreshTabs(names, now = Date.now()) {
   if (!zellijBin) return;
   if (!names.length) return tabCache.clear();
   if (versionOk === undefined) {
-    if (versionAsked) return;
+    if (versionAsked || now < versionRetryAt) return;
     versionAsked = true;
+    versionTries++;
     runner(zellijBin, ['--version'])
       .then((v) => (versionOk = tabsSupported(v)))
-      .catch(() => (versionOk = false))
+      .catch(() => {
+        // 실패·시간 초과는 잠깐의 일일 수 있어 조금 뒤에 다시 묻는다. 여러 번 실패하면 그만둔다.
+        if (versionTries >= VERSION_TRIES) versionOk = false;
+        else versionRetryAt = now + VERSION_RETRY_MS;
+      })
       .finally(() => (versionAsked = false));
     return;
   }
-  if (!versionOk) return;
+  if (!versionOk || panesFails >= PANES_FAILS) return;
   // 에이전트가 없어진 세션의 탭 이름은 잊는다.
   for (const name of tabCache.keys()) if (!names.includes(name)) tabCache.delete(name);
   for (const name of names) {
@@ -196,8 +214,14 @@ function refreshTabs(names, now = Date.now()) {
     if (hit && now - hit.at < TAB_TTL_MS) continue;
     inflight.add(name);
     runner(zellijBin, ['--session', name, 'action', 'list-panes', '--json', '--tab'])
-      .then((text) => tabCache.set(name, { at: Date.now(), panes: parsePanes(text) }))
-      .catch(() => tabCache.set(name, { at: Date.now(), panes: new Map() }))
+      .then((text) => {
+        panesFails = 0;
+        tabCache.set(name, { at: Date.now(), panes: parsePanes(text) });
+      })
+      .catch(() => {
+        panesFails++;
+        tabCache.set(name, { at: Date.now(), panes: new Map() });
+      })
       .finally(() => inflight.delete(name));
   }
 }
