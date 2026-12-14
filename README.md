@@ -135,6 +135,10 @@
 - Not counted while waiting for approval.
 - Dropped first on narrow screens, after the verb: a narrow STATUS cell keeps the target and time (`Bash $ npm test · 9m55s`). `--json` has `toolStartedAt`.
 
+**Why line**
+
+- Under the status in the detail panel, a `Why:` line shows only since when and on what evidence (`Why: for 3m · per status file`, `Why: status guessed (from log modified time)`). When the start time is not in the logs and the modified time stands in, it reads `for about 3m`. The request text is quoted only with `--show-requests`. Times come from the logs, so restarting aitop does not reset them. It is the first line to drop when space is short; below 100 columns it shows only when the panel is 18 rows or taller, taking a row from recent activity (not at 80x24). `--json` has `waitSince` (ISO, `null` when unknown) and `statusGuessed`.
+
 **Context gauge**
 
 - The percent is always shown next to the bar; from 85% the bar and number turn the warning color. Under `NO_COLOR` the bar is `███░░`, and a gauge that reads 0% has no filled cell.

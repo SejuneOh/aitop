@@ -212,6 +212,9 @@ export function cleanSession(raw, host) {
     cacheExpiresAt: time(o.cacheExpiresAt),
     toolStartedAt: time(o.toolStartedAt),
     waitingFor: cleanStr(o.waitingFor),
+    // '왜' 한 줄 근거 (#419). 시각이 없으면 두지 않아 화면이 updatedAt 을 근삿값으로 쓴다.
+    statusGuessed: o.statusGuessed === true,
+    ...(time(o.waitSince) != null ? { waitSince: time(o.waitSince) } : {}),
     now: cleanStr(o.now) ?? '',
     startedAt: time(o.startedAt),
     updatedAt: time(o.updatedAt),

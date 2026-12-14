@@ -596,6 +596,9 @@ export function collectClaude({ showEnded, budget, selectedId, now = Date.now() 
       ...cacheOf(e.alive, status, t),
       waitingFor: e.waitingFor ?? null,
       waitDetail: status === 'waiting' ? (t?.waitDetail(e.waitingFor) ?? null) : null,
+      // 응답 대기·다음 지시 대기가 시작된 시각: Claude Code 가 세션 파일에 적은 statusUpdatedAt (상세 패널 '왜' 한 줄, #419).
+      // 없으면 두지 않는다 (화면은 updatedAt 을 근삿값으로 쓴다).
+      ...((status === 'waiting' || status === 'idle') && e.status && Number.isFinite(e.statusUpdatedAt) ? { waitSince: e.statusUpdatedAt } : {}),
       now: t?.lastTool ?? t?.events.at(-1)?.text ?? '',
       startedAt: e.startedAt,
       updatedAt: mtime,
