@@ -250,3 +250,30 @@ test('화면 스냅숏: 140x40·80x30 에는 왜 한 줄이 있고 80x24 에는 
   if (process.env.UPDATE_WHY_SNAPSHOT === '1' || !existsSync(SNAP)) writeFileSync(SNAP, JSON.stringify(got, null, 2) + '\n');
   assert.deepEqual(got, JSON.parse(readFileSync(SNAP, 'utf8')));
 });
+
+test('위치 줄과 함께: 높이가 모자라면 왜 줄이 위치 줄보다 먼저 빠진다 (80칸, 240칸 넓음 배치 상세 칸, H 16~24)', async () => {
+  const { wideSplit } = await import('../src/ui/layout.mjs');
+  const s = { ...wait(), where: { mux: 'zellij', session: 'sincere-magpie', pane: '18', tab: null } };
+  const has = (lines, re) => lines.some((l) => re.test(l));
+  const cases = [
+    [80, {}],
+    [wideSplit(240).right, { wide: true }],
+  ];
+  for (const [W, opts] of cases) {
+    let seenWhy = false;
+    for (let H = 16; H <= 24; H++) {
+      setNow(at);
+      const lines = detail(s, W, H, 0, { tab: 'now' }, opts).map(strip);
+      const why = has(lines, / {3}왜: /);
+      const where = has(lines, /sincere-magpie/);
+      // 80칸(넓음 배치 아님)은 위치가 첫 줄 끝 묶음이라 폭으로만 정해지고 높이와 상관없다 (#420).
+      if (!opts.wide) assert.equal(where, has(detail(s, W, 12, 0, { tab: 'now' }).map(strip), /sincere-magpie/), `W=${W} H=${H}: 위치는 높이와 상관없다`);
+      else if (why) assert.ok(where, `W=${W} H=${H}: 왜 줄이 있으면 위치도 있다`);
+      else if (where) assert.ok(H < WHY_MIN_H || lines.some((l) => /│ {2}위치 /.test(l)), `W=${W} H=${H}`);
+      // 한 번 보이면 높여도 사라지지 않는다.
+      if (seenWhy) assert.ok(why, `W=${W} H=${H}: 높이에 단조`);
+      seenWhy ||= why;
+    }
+    assert.ok(seenWhy, `W=${W}: H 24 에서는 보인다`);
+  }
+});

@@ -764,7 +764,8 @@ export function detail(s, W, H, frame, view, opts = {}) {
     const own = plain && H - 2 - plain.length - (resume ? 1 : 0) - 1 >= ROOMY ? whereSummary(s, inner) : null;
     // '왜' 한 줄(#419)은 높이 WHY_MIN_H 이상일 때만 상태 줄 아래에 두고, 그 한 줄은 최근 활동에서 가져온다.
     // 넓음 배치(230칸 이상)의 오른쪽 상세 칸도 이 길을 타서 활동 한 줄을 내준다. 의도한 것이다 (#419, 12-14 사용자 결정).
-    const why = H >= WHY_MIN_H ? whyLine(s, inner, view) : null;
+    // 위치 줄(넓음 배치, #420)이 자리를 못 얻으면 왜 줄을 먼저 뺀다 (왜 줄이 가장 먼저 빠진다).
+    const why = H >= WHY_MIN_H && (!plain || own) ? whyLine(s, inner, view) : null;
     const sum = own ? plain : summaryLines(s, inner, frame, view, full);
     const top = [...(why ? [...sum.slice(0, -1), why, sum.at(-1)] : sum), ...(own ? [own] : []), ...(resume ? [resume] : [])];
     const R = rightColumn(s, inner, H - 2 - top.length + (why ? 1 : 0), view, undefined, why ? 1 : 0);
