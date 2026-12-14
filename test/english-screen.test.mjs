@@ -41,6 +41,8 @@ const enSession = (extra = {}) => ({
   ],
   // 소스가 붙이는 '메인' 과 Antigravity 의 '도구 허락' 은 화면에서 바꾼다.
   files: session().files.map((f) => ({ ...f, hunks: f.hunks.map((h) => ({ ...h, agent: '메인' })) })),
+  // 터미널 위치 (#420).
+  where: { mux: 'zellij', session: 'sincere-magpie', pane: '18', tab: 'review' },
   ...extra,
 });
 

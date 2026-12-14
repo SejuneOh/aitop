@@ -158,6 +158,7 @@ const { applyNotifyToggle, createNotifier, createNotifyToggle, notifyExplicitOff
 const { onKey, fixFocus } = await import('../src/keys.mjs');
 const { admit, createLoading, latchReady } = await import('../src/loading.mjs');
 const { osc52, resumeCmd } = await import('../src/resume.mjs');
+const { whereAction } = await import('../src/where.mjs');
 const { firstRunDue, markFirstRun } = await import('../src/hints.mjs');
 const { finishProf, noteDraw, prof, profPath, recordTick, startProf, timed } = await import('../src/prof.mjs');
 
@@ -210,7 +211,7 @@ const eventWatch = notifier && eventKinds.length ? createEventWatch({ doneMs: op
 // throttle: 주기 갱신(tick)에서만 참이다. 로딩 중에는 loading.mjs 의 admit 이 허락할 때만 화면 데이터를 바꾼다.
 // 알림(벨·--notify·--on-waiting)은 화면에 올리지 않은 갱신에서도 그대로 돈다. 돌려주는 값은 화면 데이터를 바꿨는지.
 function refreshNow({ throttle = false } = {}) {
-  const data = collect({ showEnded: view.showEnded, selectedId: view.selectedId, budgetBytes: once ? Infinity : TICK_BUDGET, budgetMs: once ? Infinity : TICK_MS, prof: prof.on });
+  const data = collect({ showEnded: view.showEnded, selectedId: view.selectedId, budgetBytes: once ? Infinity : TICK_BUDGET, budgetMs: once ? Infinity : TICK_MS, prof: prof.on, tabs: !once });
   if (prof.on) profRun.data = data;
   // 원격 결과를 붙인다. 새로 붙은 원격의 세션은 응답 대기 알림의 기준선으로만 넣는다 (remote.mjs mergeRemote).
   if (poller) timed('remote', () => mergeRemote(data, poller, waitWatch));
@@ -486,6 +487,14 @@ function copy(s) {
   toast(cmd ? 'foot.copied' : 'foot.copyNone');
 }
 
+// o: 고른 세션의 터미널 위치를 토스트로 보인다 (#420). 이 기기의 Zellij 세션이면 'zellij attach <세션>' 을 OSC 52 로 복사한다.
+// 명령을 실행하지 않고, 에이전트·창에는 아무것도 보내지 않는다. 원격 세션은 토스트만.
+function where(s) {
+  const { key, vars, copy } = whereAction(s, { tty: out.isTTY });
+  if (copy) out.write(osc52(copy));
+  toast(key, TOAST_MS, vars);
+}
+
 // a: 데스크톱 알림을 이번 실행에만 켜고 끈다. 설정 파일은 바꾸지 않는다 (#294).
 // 알릴 종류는 시작할 때 정한 값(설정 파일·--notify=<종류>, 없으면 waiting)을 그대로 쓴다.
 function flipNotify() {
@@ -506,6 +515,7 @@ function flipTheme() {
 stdin.setEncoding('utf8');
 const act = {
   copy,
+  where,
   toggleNotify: flipNotify,
   cycleTheme: flipTheme,
   quit,

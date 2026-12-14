@@ -81,6 +81,8 @@ export function toJson(data, version = null, opts = {}) {
       originator: s.originator ?? null,
       auto: Boolean(s.auto),
       pid: s.pid ?? null,
+      // 터미널 위치 (#420): { mux: 'zellij'|'herdr'|'tmux', session, pane, tab }. Linux 의 살아 있는 이 기기 세션만, 모르면 null.
+      where: s.where ? { mux: s.where.mux, session: s.where.session ?? null, pane: s.where.pane, tab: s.where.tab ?? null } : null,
       live: Boolean(s.live),
       status: s.status,
       // phase 는 화면 언어와 상관없이 늘 한국어 문구(예전과 같은 글)로 두고, 언어와 상관없는 상태 이름은 phaseKind 로 준다.

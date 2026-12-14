@@ -12,6 +12,7 @@ import { artifactLink, audienceKind } from '../sources/artifacts.mjs';
 import { sectionOf } from './layout.mjs';
 import { bodyScreen } from './body-view.mjs';
 import { MAIN_AGENT } from '../sources/files.mjs';
+import { whereText } from '../where.mjs';
 
 // 탭 이름: 이번 지시·전체 탭은 turns.mjs 가 ko 이름을 붙이므로 지금 언어로 바꾼다. 지시 탭(T5)은 그대로.
 const tabLabel = (tab, short = false) => (tab.key === 'now' ? tr('detail.tabNow', null, { short }) : tab.key === 'all' ? tr('detail.tabAll') : tab.label);
@@ -486,7 +487,7 @@ function kindText(s) {
 // 1줄: 상태 · 폴더 · 브랜치 · 종류 · 시작.
 // 2줄: 571k +서브2 (입력 90.3k·출력 18.4k·캐시 463k·적중 80%) · $0.17 · ctx 5% · pid 218093. 캐시는 읽기와 쓰기를 더한 값이다.
 // 적중은 프롬프트 캐시 적중률(#334)로, 80칸에서도 보이게 토큰 내역 괄호 안에 짧게 둔다.
-// 폭이 모자라면 pid → 토큰 내역 → 서브에이전트 수 → ctx 순으로 뺀다.
+// 폭이 모자라면 pid → 토큰 내역 → 서브에이전트 수 → ctx 순으로 뺀다. 첫 줄의 위치(#420)는 무엇보다 먼저 뺀다.
 // fullPhase: 넓음 배치(#391)의 상세 칸. 상태 글이 첫 줄에 다 들어가지 않으면 PHASE_LINES 줄까지 줄바꿈해 따로 두고,
 // 폴더·브랜치 등은 그 아래 줄로 내린다. 다 들어가면 지금 모양 그대로다.
 export function summaryLines(s, w, frame, view, fullPhase = false) {
@@ -514,6 +515,13 @@ export function summaryLines(s, w, frame, view, fullPhase = false) {
   const room = (k) => w - segsWidth(phase) - (path && !phaseRows ? 3 : 0) - optional.slice(0, k).reduce((a, x) => a + segsWidth(x), 0);
   let k = optional.length;
   while (k > 0 && room(k) < want) k--;
+  // 터미널 위치 (#420): 짧은 글, 색 없음, 맨 끝. 다른 덧붙임이 다 들어가고 폴더도 다 보일 때만 붙여 가장 먼저 빠진다
+  // (폴더를 줄여 가며 붙이지 않으므로, 넓어지다 위치가 붙는 순간에도 폴더 글이 줄지 않는다).
+  const whereSegs = s.where ? [sep, { t: whereText(s.where, true) }] : null;
+  if (whereSegs && k === optional.length && room(k) - segsWidth(whereSegs) >= width(path)) {
+    optional.push(whereSegs);
+    k++;
+  }
   // 상태 글을 따로 줄바꿈했으면 폴더 줄은 들여 쓴 칸 뒤에 앞 구분점 없이 둔다.
   const folder = path ? [...(phaseRows ? [] : [sep]), { t: truncateLeft(path, Math.max(1, room(k))), fg: PALETTE.muted }] : [];
   const first = [...phase, ...folder, ...optional.slice(0, k).flat()];
@@ -737,6 +745,8 @@ export function detail(s, W, H, frame, view, opts = {}) {
   if (s.host) kv(tr('detail.host'), s.host);
   kv(tr('detail.folder'), tilde(s.cwd));
   if (s.branch) kv(tr('detail.branch'), s.branch);
+  // 위치 줄(#420)은 브랜치 다음 자리지만, 다른 줄을 다 둔 뒤 남는 줄이 있을 때만 끼운다 (가장 먼저 빠진다).
+  const whereRow = s.where ? L.length : -1;
   kv(tr('detail.model'), s.model ?? '-');
   // Antigravity 데스크톱 앱의 대화는 종류 뒤에 짧게 '앱' 을 붙인다 (#303, 표에는 열을 만들지 않는다). Codex 는 열린 곳(#306).
   kv(tr('detail.kind'), `${kindText(s)}${s.pid ? ` · pid ${s.pid}` : ''}`);
@@ -776,6 +786,13 @@ export function detail(s, W, H, frame, view, opts = {}) {
   if (turnRow >= 0 && L.length < H - 2) {
     const line = turnCostLine(s, leftW, view);
     if (line) L.splice(turnRow, 0, line);
+  }
+  // 지시별 비용 줄보다 위 자리라 그 줄을 끼운 뒤에 넣는다. 색 없음.
+  // 전체 글이 넘치면 탭 이름을 빼고, 그래도 넘치면 짧은 글, 그래도 넘치면 자른다.
+  if (whereRow >= 0 && L.length < H - 2) {
+    const room = leftW - width(INDENT.t) - 9;
+    const text = [whereText(s.where), whereText({ ...s.where, tab: null })].find((x) => width(x) <= room) ?? whereText(s.where, true);
+    L.splice(whereRow, 0, [INDENT, { t: pad(tr('detail.where'), 9), fg: PALETTE.muted }, { t: truncate(text, room) }]);
   }
 
   const R = rightColumn(s, W - leftW - 7, H - 2, view);
