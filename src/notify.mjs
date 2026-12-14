@@ -7,6 +7,8 @@ import { mask, stripControl } from './text.mjs';
 import { getLang, phaseText, t } from './i18n.mjs';
 import { callsYou } from './attention.mjs';
 import { whereText } from './where.mjs';
+import { filesForTab, turnCosts, turnTabs } from './turns.mjs';
+import { money } from './line.mjs';
 
 export const HOOK_TIMEOUT_MS = 10_000;
 const LABEL_MAX = 120;
@@ -235,7 +237,24 @@ export function waitingEnv(s) {
 // 알림 본문의 세션 이름: 사용자가 붙인 이름(/rename, thread_name)이 있으면 그것, 없으면 예전처럼 프로젝트.
 // 원격 세션(#308)은 앞에 호스트를 붙인다 (dev · aitop).
 // 터미널 위치(#420)를 알면 짧게 붙인다 (aitop · zellij sincere-magpie/18).
-const whoOf = (s) => (s.host ? `${s.host} · ` : '') + (s.customName || s.project || s.id || '') + (s.where ? ` · ${whereText(s.where, true)}` : '');
+const nameOf = (s) => (s.host ? `${s.host} · ` : '') + (s.customName || s.project || s.id || '');
+const whereOf = (s) => (s.where ? ` · ${whereText(s.where, true)}` : '');
+const whoOf = (s) => nameOf(s) + whereOf(s);
+
+// 끝남 알림 본문 (#421): 이름 · 작업 시간 · 이번 지시 파일 수 · 이번 지시 비용 · 위치. 숫자만 넣는다 (파일 이름·답변 글 없음).
+// 0 이거나 모르는 부분은 뺀다. 비용은 덜 읽었거나(loading) 가격을 모르는 모델이 섞였으면(costUnknown) 뺀다.
+export function doneParts(s, lang = getLang()) {
+  const o = { lang };
+  const out = [];
+  const min = Number.isFinite(s.doneMs) ? Math.round(s.doneMs / 60_000) : 0;
+  if (min > 0) out.push(min < 60 ? t('notify.min', { n: min }, o) : t('notify.hm', { h: Math.floor(min / 60), m: min % 60 }, o));
+  const files = s.turns?.length ? filesForTab(s, turnTabs(s)[0]).length : 0;
+  if (files > 0) out.push(t('notify.files', { n: files }, o));
+  const cost = s.loading || s.costUnknown || s.cost == null ? null : turnCosts(s)?.turns.at(-1)?.cost;
+  // 0.005 아래는 $0.00 으로 보이므로 뺀다.
+  if (Number.isFinite(cost) && cost >= 0.005) out.push(money(cost));
+  return out;
+}
 
 // 알림 제목·본문은 화면 언어를 따른다 (AITOP_WAITING_FOR 와 달리 사람이 읽는 글이라).
 // kind 가 done·context 면 그 종류의 문구를 쓴다. context 본문에는 사용률(%)을 붙인다.
@@ -245,6 +264,7 @@ export function notifyText(sessions, lang = getLang(), kind = 'waiting') {
     if (sessions.length !== 1) return { title: t(`notify.${kind}.title`, null, o), body: t(`notify.${kind}.many`, { n: sessions.length }, o) };
     const s = sessions[0];
     const pct = s.context?.window > 0 ? ` · ${Math.round(((s.context.used ?? 0) / s.context.window) * 100)}%` : '';
+    if (kind === 'done') return { title: t('notify.done.one', { tool: s.tool ?? '?' }, o), body: stripControl([nameOf(s), ...doneParts(s, lang)].join(' · ') + whereOf(s)) };
     return { title: t(`notify.${kind}.one`, { tool: s.tool ?? '?' }, o), body: stripControl(`${whoOf(s)}${kind === 'context' ? pct : ''}`) };
   }
   if (sessions.length === 1) {

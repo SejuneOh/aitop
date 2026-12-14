@@ -238,7 +238,8 @@ function refreshNow({ throttle = false } = {}) {
   if (!once && loading.ready && notifyHintDue(notifyToggle, data.sessions, { visible: !view.help && !view.period && !view.searching && !firstRunShowing() })) toast('foot.notifyHint', HINT_MS);
   if (eventWatch) {
     const evs = takeEvents(eventWatch, data.sessions, { ready: loading.ready });
-    for (const kind of eventKinds) notifier.fire(evs.filter((e) => e.kind === kind).map((e) => e.session), kind);
+    // 끝남 알림 본문에 작업 시간을 넣도록 doneMs 를 붙인다 (#421).
+    for (const kind of eventKinds) notifier.fire(evs.filter((e) => e.kind === kind).map((e) => (e.worked != null ? { ...e.session, doneMs: e.worked } : e.session)), kind);
   }
   lastMore = data.more;
   if (!once) {

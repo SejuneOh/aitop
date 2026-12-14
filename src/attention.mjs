@@ -111,6 +111,7 @@ const isSub = (s) => Boolean(s.parentId || s.parent || s.kind === 'subagent');
 const ctxRatio = (s) => (s.context?.window > 0 ? (s.context.used ?? 0) / s.context.window : null);
 
 // ready 가 false 면(처음 읽는 중) 상태만 기록하고 알리지 않는다. 돌려주는 값: [{ kind: 'done'|'context', session }]
+// done 에는 응답 대기를 뺀 작업 시간 worked(ms)도 싣는다 (#421).
 export function takeEvents(watch, sessions, { now = Date.now(), ready = true } = {}) {
   const out = [];
   const ids = new Set();
@@ -132,7 +133,7 @@ export function takeEvents(watch, sessions, { now = Date.now(), ready = true } =
       st.idleSince ??= now;
       if (now - st.idleSince >= watch.settleMs) {
         const worked = st.busyMs + (st.busyAt != null ? st.idleSince - st.busyAt : 0);
-        if (ready && worked >= watch.doneMs) out.push({ kind: 'done', session: s });
+        if (ready && worked >= watch.doneMs) out.push({ kind: 'done', session: s, worked });
         reset();
       }
     } else if (s.status === 'waiting' && st.run) {

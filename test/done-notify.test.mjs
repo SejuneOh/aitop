@@ -162,3 +162,67 @@ test('도움말 설정 줄은 기본 종류면 예전 그대로, 종류를 정�
   assert.equal(settingsLine({ budgetDay: null, notify: true, events: ['waiting'], onWaiting: false, debug: false }, 'ko'), '예산 없음 · 알림 켜짐 · 디버그 꺼짐');
   assert.equal(settingsLine({ budgetDay: null, notify: true, events: ['waiting', 'done'], onWaiting: false, debug: false }, 'ko'), '예산 없음 · 알림 켜짐 (waiting,done) · 디버그 꺼짐');
 });
+
+// 끝남 알림 본문 (#421): 이름 · 작업 시간 · 이번 지시 파일 수 · 이번 지시 비용 · 위치.
+// fixture: 지시 2개(1번 $0.30, 2번 $0.42). 2번 지시 뒤에 파일 3개, 1번 지시 뒤에 파일 1개를 고쳤다.
+const edit = (path, at) => ({ path, log: [{ at, add: 1, del: 0 }], hunks: [] });
+const doneSession = (extra = {}) => ({
+  ...s('a', 'idle'),
+  customName: 'fix-login',
+  turns: [{ n: 1, at: 1000, text: 'a', c: 0 }, { n: 2, at: 5000, text: 'b', c: 0.3 }],
+  turnCost: { main: 0.72, parts: [] },
+  cost: 0.72,
+  files: [edit('a.js', 2000), edit('b.js', 6000), edit('c.js', 7000), edit('d.js', 8000)],
+  where: { mux: 'zellij', session: 'magpie', pane: '18', tab: null },
+  doneMs: 6 * M,
+  ...extra,
+});
+const doneBody = (extra, lang = 'ko') => notifyText([doneSession(extra)], lang, 'done').body;
+
+test('끝남 알림 본문: 시간·파일 수·비용·위치를 숫자로만 붙인다 (ko/en)', () => {
+  assert.deepEqual(notifyText([doneSession()], 'ko', 'done'), { title: 'aitop: 작업 끝남 (claude)', body: 'fix-login · 6분 · 파일 3개 · $0.42 · zellij magpie/18' });
+  assert.deepEqual(notifyText([doneSession()], 'en', 'done'), { title: 'aitop: done (claude)', body: 'fix-login · 6 min · 3 files · $0.42 · zellij magpie/18' });
+  // 파일 이름·지시 글은 들어가지 않는다.
+  assert.doesNotMatch(doneBody(), /a\.js|b\.js|"b"/);
+  // 한 시간이 넘으면 시간·분, 파일 하나는 단수.
+  assert.equal(doneBody({ doneMs: 75 * M, files: [edit('b.js', 6000)] }, 'en'), 'fix-login · 1 h 15 min · 1 file · $0.42 · zellij magpie/18');
+  assert.equal(doneBody({ doneMs: 75 * M }), 'fix-login · 1시간 15분 · 파일 3개 · $0.42 · zellij magpie/18');
+});
+
+test('끝남 알림 본문: 0 이거나 모르는 부분은 뺀다', () => {
+  assert.equal(doneBody({ where: null }), 'fix-login · 6분 · 파일 3개 · $0.42');
+  assert.equal(doneBody({ doneMs: undefined }), 'fix-login · 파일 3개 · $0.42 · zellij magpie/18');
+  // 이번 지시에 고친 파일이 없으면 (이전 지시 파일은 세지 않는다).
+  assert.equal(doneBody({ files: [edit('a.js', 2000)] }), 'fix-login · 6분 · $0.42 · zellij magpie/18');
+  assert.equal(doneBody({ files: undefined, turns: undefined }), 'fix-login · 6분 · zellij magpie/18');
+  // 비용: 덜 읽음, 가격 모르는 모델, 비용 없음, 지시별로 못 나눔, 0 이면 뺀다.
+  for (const extra of [{ loading: true }, { costUnknown: true }, { cost: null }, { cost: 1 }, { turnCost: null }, { turnCost: { main: 0.3, parts: [] }, cost: 0.3 }]) {
+    assert.equal(doneBody(extra), 'fix-login · 6분 · 파일 3개 · zellij magpie/18', JSON.stringify(extra));
+  }
+  // 아무것도 모르면 예전처럼 이름만.
+  assert.equal(notifyText([s('a', 'idle')], 'ko', 'done').body, 'demo');
+});
+
+test('끝남 알림: 여러 세션 문구, 알림 도구 인자 형식, AITOP_* 는 그대로', () => {
+  assert.deepEqual(notifyText([doneSession(), doneSession({ id: 'b' })], 'ko', 'done'), { title: 'aitop: 작업 끝남', body: '2개 세션이 다음 지시를 기다립니다' });
+  assert.equal(notifyText([doneSession(), doneSession({ id: 'b' })], 'en', 'done').body, '2 sessions finished their work');
+  const calls = [];
+  const n = createNotifier({ notify: true, onWaiting: 'echo', env: {}, platform: 'linux', find: () => ({ kind: 'notify-send', path: '/x/notify-send' }), spawnFn: (file, args, o) => (calls.push({ file, args, env: o.env }), { once() {}, kill() {} }) });
+  n.fire([doneSession()], 'done');
+  const desk = calls.find((c) => c.file === '/x/notify-send');
+  assert.deepEqual(desk.args.slice(0, 2), ['--app-name=aitop', '--']);
+  assert.equal(desk.args.at(-1), 'fix-login · 6분 · 파일 3개 · $0.42 · zellij magpie/18');
+  const hook = calls.find((c) => c.env?.AITOP_EVENT);
+  assert.deepEqual(Object.keys(hook.env).filter((k) => k.startsWith('AITOP_')).sort(), ['AITOP_CWD', 'AITOP_EVENT', 'AITOP_HOST', 'AITOP_PROJECT', 'AITOP_SESSION_ID', 'AITOP_TOOL', 'AITOP_WAITING_FOR', 'AITOP_WHERE']);
+});
+
+test('takeEvents 의 done 에 응답 대기를 뺀 작업 시간(worked)을 싣는다', () => {
+  const w = createEventWatch();
+  takeEvents(w, [s('a', 'busy')], { now: 0 });
+  takeEvents(w, [s('a', 'waiting')], { now: 2 * M });
+  takeEvents(w, [s('a', 'busy')], { now: 10 * M });
+  takeEvents(w, [s('a', 'idle')], { now: 12 * M });
+  const [ev] = takeEvents(w, [s('a', 'idle')], { now: 12 * M + 5 * S });
+  assert.equal(ev.kind, 'done');
+  assert.equal(ev.worked, 4 * M);
+});
