@@ -35,7 +35,7 @@ function waitTopOf(x) {
 
 // 세션의 대기 시작 시각. 출처가 따로 적은 waitSince 가 있으면 그것(null 이면 모름), 없으면 updatedAt.
 // 모르는 시각을 지금 시각으로 메우면 요약이 매번 바뀌고 대기 시간이 늘 0s 로 보인다.
-function sinceOf(s) {
+export function sinceOf(s) {
   const t = s.waitSince !== undefined ? s.waitSince : s.updatedAt;
   return Number.isFinite(t) ? t : null;
 }

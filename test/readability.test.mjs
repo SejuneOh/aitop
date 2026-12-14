@@ -115,14 +115,20 @@ test('c 키로 비용 기준을 바꾸면 표·헤더·상세가 같이 바뀐�
   // 넓음 배치(#391, 230칸): 상세가 표 오른쪽 칸이어도 표 행과 상세 요약 줄이 같이 바뀐다.
   const wide = draw(v, 230, 40);
   assert.match(wide[0], /캐시 제외 +오늘 \$5\.20/);
-  assert.match(wide.find((l) => l.includes(' a ') && l.includes('▲')), /▲\$195 .*│ │ .*캐시제외 \$195/);
+  // 표 행 오른쪽 상세 칸에는 '왜' 한 줄(#419)이 오고, 비용 요약 줄은 그 아래 줄이다.
+  const rowAt = (ls) => ls.findIndex((l) => l.includes(' a ') && l.includes('▲'));
+  const r = rowAt(wide);
+  assert.match(wide[r], /▲\$195 .*│ │ +왜: /);
+  assert.match(wide[r + 1], /│ │ .*캐시제외 \$195/);
   for (const W of [60, 70, 80, 90, 100, 110, 120]) {
     const head = draw(v, W, 40)[0];
     if (/\$/.test(head)) assert.match(head, /캐시 ?제외/, `W=${W} 금액이 보이면 기준도 보인다: ${head}`);
   }
   onKey(v, 'c', act);
   assert.equal(v.costMode, 'api');
-  assert.match(draw(v, 230, 40).find((l) => l.includes(' a ') && l.includes('▲')), /▲\$2,120 .*│ │ .* \$2,120 /, '넓음에서 API 환산으로 돌아온다');
+  const back = draw(v, 230, 40);
+  assert.match(back[rowAt(back)], /▲\$2,120 /);
+  assert.match(back[rowAt(back) + 1], /│ │ .* \$2,120 /, '넓음에서 API 환산으로 돌아온다');
   assert.match(draw(v, 160, 40).at(-1), /c +비용 기준/);
   assert.doesNotMatch(draw(v, 160, 40).at(-1), /비용 캐시 제외|비용 API 환산/);
 });

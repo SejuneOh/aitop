@@ -96,6 +96,9 @@ export function toJson(data, version = null, opts = {}) {
       // 지금 도는 도구가 시작된 시각 (작업 중이고 진행 단계가 도구 실행일 때만, 허락 대기 중이면 null). 화면과 달리 1분 미만도 나간다.
       toolStartedAt: iso(s.toolStartedAt),
       waitingFor: s.waitingFor ?? null,
+      // 응답 대기·다음 지시 대기가 시작된 시각 (출처가 적은 값만, 모르면 null). statusGuessed 는 상태를 기록 수정 시각으로 추측했는지 (#419).
+      waitSince: iso(s.waitSince),
+      statusGuessed: Boolean(s.statusGuessed),
       // 이 세션을 이어 여는 셸 명령 (resume.mjs). 만들 수 없으면 null.
       resumeCmd: resumeCmd(s, { platform: opts.platform }),
       // 허락을 기다리는 요청의 전체 내용 (Bash 명령, 파일 경로 등). --show-requests 를 켰을 때만 넣는다. 비밀값 가림은 최선을 다할 뿐이다.
