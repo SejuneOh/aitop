@@ -7,6 +7,8 @@ import { mask, stripControl } from './text.mjs';
 import { getLang, phaseText, t } from './i18n.mjs';
 import { callsYou } from './attention.mjs';
 import { whereText } from './where.mjs';
+import { filesForTab, turnCosts, turnTabs } from './turns.mjs';
+import { money } from './line.mjs';
 
 export const HOOK_TIMEOUT_MS = 10_000;
 const LABEL_MAX = 120;
@@ -235,16 +237,38 @@ export function waitingEnv(s) {
 // 알림 본문의 세션 이름: 사용자가 붙인 이름(/rename, thread_name)이 있으면 그것, 없으면 예전처럼 프로젝트.
 // 원격 세션(#308)은 앞에 호스트를 붙인다 (dev · aitop).
 // 터미널 위치(#420)를 알면 짧게 붙인다 (aitop · zellij sincere-magpie/18).
-const whoOf = (s) => (s.host ? `${s.host} · ` : '') + (s.customName || s.project || s.id || '') + (s.where ? ` · ${whereText(s.where, true)}` : '');
+const nameOf = (s) => (s.host ? `${s.host} · ` : '') + (s.customName || s.project || s.id || '');
+const whereOf = (s) => (s.where ? ` · ${whereText(s.where, true)}` : '');
+const whoOf = (s) => nameOf(s) + whereOf(s);
+
+// 끝남 알림 본문 (#421): 이름 · 시간 · 파일 수 · 비용 · 위치. 숫자는 모두 이번(마지막) 지시 기준이다. 파일 이름·답변 글은 넣지 않는다.
+// 시간은 기록의 마지막 지시 시각부터 지금까지 (aitop 을 늦게 켜도 짧아지지 않는다). 지시 기록이 없거나 시각이 앞날이면 뺀다.
+// 0 이거나 모르는 부분은 뺀다. 비용은 덜 읽었거나(loading) 가격을 모르는 모델이 섞였으면(costUnknown) 뺀다.
+// 파일 수에서 lock·빌드 결과 같은 노이즈 파일은 뺀다.
+export function doneParts(s, lang = getLang(), now = Date.now()) {
+  const o = { lang };
+  const out = [];
+  const at = s.turns?.at(-1)?.at;
+  const min = Number.isFinite(at) && at <= now ? Math.round((now - at) / 60_000) : 0;
+  // 반올림한 분으로 나눠, 59.5분은 '1시간' 이 되고 '1시간 0분' 은 나오지 않는다.
+  if (min > 0) out.push(min < 60 ? t('notify.min', { n: min }, o) : min % 60 ? t('notify.hm', { h: Math.floor(min / 60), m: min % 60 }, o) : t('notify.h', { h: min / 60 }, o));
+  const files = s.turns?.length ? filesForTab(s, turnTabs(s)[0]).filter((f) => !f.noise).length : 0;
+  if (files > 0) out.push(t('notify.files', { n: files }, o));
+  const cost = s.loading || s.costUnknown ? null : turnCosts(s)?.turns.at(-1)?.cost;
+  // 0.005 아래는 $0.00 으로 보이므로 뺀다.
+  if (Number.isFinite(cost) && cost >= 0.005) out.push(money(cost));
+  return out;
+}
 
 // 알림 제목·본문은 화면 언어를 따른다 (AITOP_WAITING_FOR 와 달리 사람이 읽는 글이라).
 // kind 가 done·context 면 그 종류의 문구를 쓴다. context 본문에는 사용률(%)을 붙인다.
-export function notifyText(sessions, lang = getLang(), kind = 'waiting') {
+export function notifyText(sessions, lang = getLang(), kind = 'waiting', now = Date.now()) {
   const o = { lang };
   if (kind !== 'waiting') {
     if (sessions.length !== 1) return { title: t(`notify.${kind}.title`, null, o), body: t(`notify.${kind}.many`, { n: sessions.length }, o) };
     const s = sessions[0];
     const pct = s.context?.window > 0 ? ` · ${Math.round(((s.context.used ?? 0) / s.context.window) * 100)}%` : '';
+    if (kind === 'done') return { title: t('notify.done.one', { tool: s.tool ?? '?' }, o), body: stripControl([nameOf(s), ...doneParts(s, lang, now)].join(' · ') + whereOf(s)) };
     return { title: t(`notify.${kind}.one`, { tool: s.tool ?? '?' }, o), body: stripControl(`${whoOf(s)}${kind === 'context' ? pct : ''}`) };
   }
   if (sessions.length === 1) {

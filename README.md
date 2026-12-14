@@ -380,6 +380,7 @@ Alerts when a session starts waiting, finishes a long turn or fills its context.
 - notify-send needs a D-Bus session bus. When `DBUS_SESSION_BUS_ADDRESS` is unset or its socket file is missing, notifications cannot show and `--doctor` marks the line with `!`.
 - A missing tool or a failed notification is skipped quietly.
 - The body shows the session's own name when it has one (Claude Code `/rename`, or a name given by a peer session; Codex `thread_name`), otherwise the project.
+- A `done` notification for one session also shows numbers only: for the last turn only, the time since its prompt, files changed (lock and build files not counted) and cost, plus the terminal location, like `fix-login · 6 min · 3 files · $0.42 · zellij magpie/18`. Parts that are 0 or unknown are left out, and so is the cost while the log is still loading or a model has no price. No file names or answer text.
 - Desktop notifications can appear on the lock screen, so the name is visible there too.
 
 </details>
