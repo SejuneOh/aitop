@@ -235,7 +235,8 @@ test('화면 스냅숏: 140x40·80x30 에는 왜 한 줄이 있고 80x24 에는 
           if (lang === 'en' && W !== 140) continue;
           const v = { data: { sessions: list, usage: null, errors: [], at, tools: { tools: {} } }, selectedId: id, showDetail: true, detailBy: { narrow: true, normal: true, wide: true }, frame: 0, tab: 'now', filter: '', pins: [] };
           setNow(at);
-          got[`${lang}-${id}-${W}x${H}`] = render(v, W, H).map(strip).map((l) => l.replace(/\x1b\]8;[^\x07\x1b]*(?:\x07|\x1b\\)/g, '').trimEnd());
+          // Windows 는 경로를 \ 로 보인다. 스냅숏은 / 로 적었으므로 / 로 바꾼다 (english-screen.test.mjs 의 px 와 같다).
+          got[`${lang}-${id}-${W}x${H}`] = render(v, W, H).map(strip).map((l) => l.replace(/\x1b\]8;[^\x07\x1b]*(?:\x07|\x1b\\)/g, '').trimEnd()).map((l) => (process.platform === 'win32' ? l.replace(/\\/g, '/') : l));
         }
       }
     }
