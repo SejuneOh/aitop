@@ -30,10 +30,10 @@ const STATES = {
 };
 // 도구별 기대 문구 (ko). Codex 는 대기 시작을 적지 않아 근삿값이다.
 const EXPECT = {
-  claude: { waiting: '3분째 · 상태 파일 기준', stopped: '마지막 기록 줄이 API 오류 · 약 7분째', tool: '2분째', think: '', guessed: '상태 추측 (기록 수정 시각 기준)', idle: '약 7분째' },
-  codex: { waiting: '약 7분째', stopped: '마지막 기록 줄이 API 오류 · 약 7분째', tool: '2분째', think: '', guessed: '상태 추측 (기록 수정 시각 기준)', idle: '약 7분째' },
-  gemini: { waiting: '3분째 · 대화 기록 기준', stopped: '마지막 기록 줄이 API 오류 · 약 7분째', tool: '2분째', think: '', guessed: '상태 추측 (기록 수정 시각 기준)', idle: '약 7분째' },
-  cowork: { waiting: '3분째 · 허락 요청 기록 기준', stopped: '마지막 기록 줄이 API 오류 · 약 7분째', tool: '2분째', think: '', guessed: '상태 추측 (기록 수정 시각 기준)', idle: '약 7분째' },
+  claude: { waiting: '3분째 · 상태 파일 기준', stopped: '마지막 기록 줄이 API 오류 · 약 7분째', tool: '', think: '', guessed: '상태 추측 (기록 수정 시각 기준)', idle: '약 7분째' },
+  codex: { waiting: '약 7분째', stopped: '마지막 기록 줄이 API 오류 · 약 7분째', tool: '', think: '', guessed: '상태 추측 (기록 수정 시각 기준)', idle: '약 7분째' },
+  gemini: { waiting: '3분째 · 대화 기록 기준', stopped: '마지막 기록 줄이 API 오류 · 약 7분째', tool: '', think: '', guessed: '상태 추측 (기록 수정 시각 기준)', idle: '약 7분째' },
+  cowork: { waiting: '3분째 · 허락 요청 기록 기준', stopped: '마지막 기록 줄이 API 오류 · 약 7분째', tool: '', think: '', guessed: '상태 추측 (기록 수정 시각 기준)', idle: '약 7분째' },
 };
 
 test('도구(Claude, Codex, Antigravity, Cowork) × 상태(대기·멈춤·도구 실행·생각·추측·다음 지시 대기)별 문구', () => {
@@ -54,13 +54,29 @@ test('상태 줄과 겹치는 말(도구 이름, 대기 사유, 멈춘 이유)�
 test('근삿값: waitSince 가 없거나 null 이면 updatedAt 을 쓰고 "약" 을 붙인다. 둘 다 없으면 시간을 뺀다', () => {
   assert.equal(whyText(waiting('claude'), NOW), '약 7분째');
   assert.equal(whyText(waiting('gemini', { waitSince: null }), NOW), '약 7분째');
-  assert.deepEqual(whyOf(waiting('claude', { waitSince: min(3) }), NOW), { key: null, vars: null, since: min(3), approx: false, parts: ['why.statusFile'], quote: null });
+  assert.deepEqual(whyOf(waiting('claude', { waitSince: min(3) })), { key: null, since: min(3), approx: false, parts: ['why.statusFile'], quote: null });
   assert.equal(whyText(waiting('claude', { updatedAt: null }), NOW), '');
   assert.equal(whyText({ ...STATES.idle('codex'), phase: { kind: 'idle', msg: 'firstInput' } }, NOW), '', 'aitop 이 본 시각뿐인 첫 입력 대기는 시간을 두지 않는다');
   assert.equal(whyText({ ...STATES.idle('claude'), live: false, status: 'ended' }, NOW), '', '끝난 세션은 없다');
   // 단위: 초·분·시간·일, 미래 시각은 0초.
   const at = (ms) => whyText(waiting('claude', { waitSince: NOW - ms }), NOW).split(' · ')[0];
   assert.deepEqual([at(5_000), at(61_000), at(2 * 3600_000 + 59 * 60_000), at(3 * 86400_000), at(-5_000)], ['5초째', '1분째', '2시간째', '3일째', '0초째']);
+});
+
+test('도구 실행 중에는 상태 줄이 이미 경과 시간을 보이므로 왜 한 줄을 두지 않는다 (toolStartedAt 을 쓰지 않는다)', () => {
+  for (const tool of Object.keys(EXPECT)) {
+    const s = { ...STATES.tool(tool), toolStartedAt: min(11) };
+    assert.equal(whyOf(s), null, tool);
+    assert.equal(whyText(s, NOW), '', tool);
+  }
+});
+
+test('최근 활동: n 이 0 이하면 빈 목록 (slice(-0) 이 전부를 돌려주지 않게)', async () => {
+  const { activity } = await import('../src/ui/detail.mjs');
+  const s = { ...session(), events };
+  assert.deepEqual(activity(s, 0), []);
+  assert.deepEqual(activity(s, -2), []);
+  assert.equal(activity(s, 3).length, 3);
 });
 
 test('요청 글은 --show-requests 일 때만 따옴표로 첫 줄을 붙인다', () => {

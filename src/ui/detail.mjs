@@ -113,6 +113,8 @@ export function activity(s, n, dim = false) {
   const tc = PALETTE.tools[s.tool];
   const icon = { prompt: { t: '❯ ', fg: tc, bold: true }, tool: { t: `${glyphs().event} `, fg: PALETTE.code }, reply: { t: '↳ ', fg: PALETTE.muted } };
   // 기록 줄 순서와 시각이 어긋날 때가 있어(병렬 도구 호출 등) 시각 순으로 다시 정렬한다. 같은 시각이면 기록 순서를 지킨다.
+  // n 이 0 이하면 slice(-0) 이 전부를 돌려주므로 따로 막는다.
+  if (n <= 0) return [];
   const events = [...(s.events ?? [])].sort((a, b) => a.at - b.at).slice(-n);
   if (!events.length) return [[INDENT, { t: tr('detail.noActivity'), fg: PALETTE.subtle, italic: true }]];
   const rows = events.map((e) => [INDENT, { t: clock(e.at) + '  ', fg: PALETTE.subtle }, icon[e.kind], { t: e.text, fg: e.kind === 'prompt' ? PALETTE.text : PALETTE.muted, bold: e.kind === 'prompt' }]);
@@ -761,6 +763,7 @@ export function detail(s, W, H, frame, view, opts = {}) {
     const plain = opts.wide && s.where ? summaryLines(s, inner, frame, view, full, false) : null;
     const own = plain && H - 2 - plain.length - (resume ? 1 : 0) - 1 >= ROOMY ? whereSummary(s, inner) : null;
     // '왜' 한 줄(#419)은 높이 WHY_MIN_H 이상일 때만 상태 줄 아래에 두고, 그 한 줄은 최근 활동에서 가져온다.
+    // 넓음 배치(230칸 이상)의 오른쪽 상세 칸도 이 길을 타서 활동 한 줄을 내준다. 의도한 것이다 (#419, 12-14 사용자 결정).
     const why = H >= WHY_MIN_H ? whyLine(s, inner, view) : null;
     const sum = own ? plain : summaryLines(s, inner, frame, view, full);
     const top = [...(why ? [...sum.slice(0, -1), why, sum.at(-1)] : sum), ...(own ? [own] : []), ...(resume ? [resume] : [])];

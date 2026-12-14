@@ -1,5 +1,6 @@
 // 상세 패널의 '왜' 한 줄 (#419): 지금 상태가 언제부터인지와 그렇게 본 근거. 상태 줄이 이미 말한 것(도구 이름, 대기 사유)은 다시 쓰지 않는다.
-// 수집 단계가 이미 적은 값(status, phase, statusGuessed, waitSince, toolStartedAt, updatedAt, waitDetail)만 읽고, 그릴 때 계산한다.
+// 수집 단계가 이미 적은 값(status, phase, statusGuessed, waitSince, updatedAt, waitDetail)만 읽고, 그릴 때 계산한다.
+// 도구 실행 중은 상태 줄이 이미 경과 시간을 보이므로(도구 실행 · Bash · 11m00s) 이 줄을 두지 않는다.
 // 시각은 모두 기록에서 온 값이라 aitop 을 다시 켜도 '언제부터' 가 aitop 시작 시각으로 바뀌지 않는다.
 import { t as tr } from './i18n.mjs';
 import { sinceOf } from './summary.mjs';
@@ -17,28 +18,26 @@ function waitStart(s) {
   return t == null ? null : { since: t, approx: true };
 }
 
-// { key, vars, since, approx, parts, quote } 또는 null. parts 는 근거 문구 키 목록, quote 는 --show-requests 일 때만.
-// now 는 지금 쓰지 않지만 설계 모양(whyOf(s, now, opts))을 맞춰 둔다.
-export function whyOf(s, now, { showRequests = false } = {}) {
+// { key, since, approx, parts, quote } 또는 null. key 는 근거 문구 키(없으면 null), parts 는 덧붙는 근거 문구 키 목록, quote 는 --show-requests 일 때만.
+export function whyOf(s, { showRequests = false } = {}) {
   if (!s?.live) return null;
   const kind = s.phase?.kind;
-  if (s.statusGuessed) return { key: 'why.guessed', vars: null, since: null, approx: false, parts: [] };
+  if (s.statusGuessed) return { key: 'why.guessed', since: null, approx: false, parts: [] };
   if (s.status === 'waiting') {
     const w = waitStart(s);
     const parts = w && !w.approx ? [EVIDENCE[s.tool] ?? 'why.record'] : [];
     const line = String(s.waitDetail ?? '').split('\n').find((l) => l.trim())?.trim() ?? '';
     const quote = showRequests && line ? line : null;
-    return w || quote ? { key: null, vars: null, since: w?.since ?? null, approx: Boolean(w?.approx), parts, quote } : null;
+    return w || quote ? { key: null, since: w?.since ?? null, approx: Boolean(w?.approx), parts, quote } : null;
   }
   if (kind === 'stopped') {
     const w = waitStart(s);
-    return { key: 'why.stopped', vars: null, since: w?.since ?? null, approx: Boolean(w?.approx), parts: [] };
+    return { key: 'why.stopped', since: w?.since ?? null, approx: Boolean(w?.approx), parts: [] };
   }
-  if (s.status === 'busy' && kind === 'tool' && Number.isFinite(s.toolStartedAt)) return { key: null, vars: null, since: s.toolStartedAt, approx: false, parts: [] };
   // 첫 입력 대기(Codex 프로세스만 보인 세션)는 기록이 없어 시각이 aitop 이 본 때라 뺀다.
   if (s.status === 'idle' && s.phase?.msg !== 'firstInput') {
     const w = waitStart(s);
-    return w ? { key: null, vars: null, since: w.since, approx: w.approx, parts: [] } : null;
+    return w ? { key: null, since: w.since, approx: w.approx, parts: [] } : null;
   }
   return null;
 }
@@ -54,7 +53,7 @@ export function durText(ms) {
 
 // '3분째 · 상태 파일 기준 · "npm test"'. 쓸 것이 없으면 ''.
 export function whyText(s, now, opts) {
-  const w = whyOf(s, now, opts);
+  const w = whyOf(s, opts);
   if (!w) return '';
   const out = [];
   if (w.key) out.push(tr(w.key));
