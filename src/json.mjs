@@ -82,7 +82,8 @@ export function toJson(data, version = null, opts = {}) {
       auto: Boolean(s.auto),
       pid: s.pid ?? null,
       // 터미널 위치 (#420): { mux: 'zellij'|'herdr'|'tmux', session, pane, tab }. Linux 의 살아 있는 이 기기 세션만, 모르면 null.
-      where: s.where ? { mux: s.where.mux, session: s.where.session ?? null, pane: s.where.pane, tab: s.where.tab ?? null } : null,
+      // 원래 세션 이름이 검사를 못 넘었으면(attachable false) 진짜 세션 이름으로 오인되지 않게 session 은 null 이다.
+      where: s.where ? { mux: s.where.mux, session: s.where.attachable === false ? null : (s.where.session ?? null), pane: s.where.pane, tab: s.where.tab ?? null } : null,
       live: Boolean(s.live),
       status: s.status,
       // phase 는 화면 언어와 상관없이 늘 한국어 문구(예전과 같은 글)로 두고, 언어와 상관없는 상태 이름은 phaseKind 로 준다.

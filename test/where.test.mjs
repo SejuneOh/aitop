@@ -46,7 +46,12 @@ test('pane 이 이상하면 버리고, 이름이 검사를 못 넘으면 화면�
   }
   assert.equal(parseEnviron(env({ ZELLIJ_SESSION_NAME: 'a\x1b[31mb\x07', ZELLIJ_PANE_ID: '1' })).session, 'a[31mb', '제어 문자는 지운다');
   assert.equal(parseEnviron(env({ ZELLIJ_SESSION_NAME: '', ZELLIJ_PANE_ID: '1' })), null, '이름이 비면 버린다');
-  assert.equal(parseEnviron(env({ ZELLIJ_SESSION_NAME: '\x1b', ZELLIJ_PANE_ID: '1' })), null);
+  for (const name of ['\x1b', '   ', '\u200b\u2028', ' \t ']) {
+    const w = parseEnviron(env({ ZELLIJ_SESSION_NAME: name, ZELLIJ_PANE_ID: '1' }));
+    assert.equal(whereText(w), 'zellij ? · pane 1', '지운 뒤 비거나 공백뿐이면 모르는 이름');
+    assert.equal(whereText(w, true), 'zellij ?/1');
+    assert.equal(attachCmd(w), null);
+  }
   for (const pane of ['', 'a', '1;2', '1234567', '-1']) assert.equal(parseEnviron(env({ ZELLIJ_SESSION_NAME: 'ok', ZELLIJ_PANE_ID: pane })), null, `pane ${pane}`);
   assert.equal(parseEnviron(env({ ZELLIJ_SESSION_NAME: 'ok' })), null, 'pane 이 없으면 버린다');
   assert.equal(parseEnviron(env({ HERDR_PANE_ID: '3;x' })), null);
@@ -442,7 +447,7 @@ test('원래 이름이 검사를 못 넘으면 다듬은 이름이 유효해 보
 
 test('줄바꿈·탭이 든 이름도 상세와 토스트에서 한 줄이고, 유효한 이름은 그대로다', () => {
   const w = parseEnviron(env({ ZELLIJ_SESSION_NAME: 'evil\nX\tY\r', ZELLIJ_PANE_ID: '3' }));
-  assert.equal(whereText(w), 'zellij evilXY · pane 3');
+  assert.equal(whereText(w), 'zellij evilXY? · pane 3');
   const toast = t(whereAction({ where: w }).key, whereAction({ where: w }).vars);
   assert.doesNotMatch(toast, /[\n\t\r]/);
   for (const W0 of [80, 140]) {
@@ -457,4 +462,40 @@ test('줄바꿈·탭이 든 이름도 상세와 토스트에서 한 줄이고, �
   assert.equal(whereText({ mux: 'zellij', session: 'a‮b', pane: '1', tab: 't​x' }), 'zellij ab · pane 1 · tx');
   assert.deepEqual(parseEnviron(ZJ), W);
   assert.equal(whereText(W), 'zellij sincere-magpie · pane 18');
+});
+
+// 리뷰 3: 줄·문단 구분, 방향 표시, 소프트 하이픈, 변형 선택자, 태그 문자, 짝 없는 서로게이트.
+const ODD = { ls: '\u2028', ps: '\u2029', lrm: '\u200e', rlm: '\u200f', alm: '\u061c', shy: '\u00ad', vs: '\ufe0f', tag: '\u{e0041}', lone: '\ud800' };
+const BAD = /[\u2028\u2029\u200e\u200f\u061c\u00ad\ufe00-\ufe0f\u{e0000}-\u{e007f}\ud800-\udfff]/u;
+
+test('새 글자 묶음은 상세·토스트·알림·탭 이름에서 지우고, 검사를 못 넘은 이름에는 ? 를 붙인다', () => {
+  for (const [k, ch] of Object.entries(ODD)) {
+    const w = parseEnviron(env({ ZELLIJ_SESSION_NAME: `pr${ch}od`, ZELLIJ_PANE_ID: '3' }));
+    assert.equal(w.attachable, false, k);
+    assert.equal(whereText(w), 'zellij prod? · pane 3', k);
+    assert.equal(whereText(w, true), 'zellij prod?/3', k);
+    const toast = t(whereAction({ where: w }).key, whereAction({ where: w }).vars);
+    assert.doesNotMatch(toast, BAD, k);
+    const s = { tool: 'claude', id: 'a', project: 'aitop', status: 'waiting', phase: { kind: 'waiting', args: { what: 'Bash' } }, where: w };
+    assert.equal(waitingEnv(s).AITOP_WHERE, 'zellij prod? · pane 3', k);
+    assert.equal(notifyText([s], 'ko').body, 'aitop · zellij prod?/3 · Bash', k);
+    setNow(at);
+    for (const l of detail({ ...session(), where: w }, 140, 40, 0, { tab: 'now' }).map(strip)) assert.doesNotMatch(l, BAD, k);
+    const lp = parsePanes(JSON.stringify([{ id: 1, tab_name: `ta${ch}b` }]));
+    assert.equal(lp.get('1'), 'tab', `탭 이름 ${k}`);
+    assert.equal(whereText({ ...W, tab: `ta${ch}b` }), 'zellij sincere-magpie · pane 18 · tab', `그릴 때 탭 ${k}`);
+  }
+  assert.equal(parsePanes(JSON.stringify([{ id: 1, tab_name: '\u2028 \u200e' }])).size, 0, '공백뿐인 탭 이름은 버린다');
+  // 유효한 이름은 ? 없이 그대로.
+  const ok = parseEnviron(env({ ZELLIJ_SESSION_NAME: 'prod', ZELLIJ_PANE_ID: '3' }));
+  assert.equal(whereText(ok), 'zellij prod · pane 3');
+  assert.equal(whereText(ok, true), 'zellij prod/3');
+  assert.equal(waitingEnv({ where: ok }).AITOP_WHERE, 'zellij prod · pane 3');
+});
+
+test('--json: 검사를 못 넘은 이름은 session null (mux·pane 은 그대로), 유효한 이름은 그대로', () => {
+  const bad = parseEnviron(env({ ZELLIJ_SESSION_NAME: 'prod\x1b', ZELLIJ_PANE_ID: '3' }));
+  assert.deepEqual(toJson({ sessions: [{ tool: 'claude', id: 'a', where: bad }], at }).sessions[0].where, { mux: 'zellij', session: null, pane: '3', tab: null });
+  const ok = parseEnviron(env({ ZELLIJ_SESSION_NAME: 'prod', ZELLIJ_PANE_ID: '3' }));
+  assert.deepEqual(toJson({ sessions: [{ tool: 'claude', id: 'a', where: ok }], at }).sessions[0].where, { mux: 'zellij', session: 'prod', pane: '3', tab: null });
 });

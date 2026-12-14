@@ -23,9 +23,13 @@ const PANES_FAILS = 3;
 
 export const validSession = (v) => typeof v === 'string' && SESSION_RE.test(v) && !v.startsWith('-');
 
-// 화면에 보일 이름·탭: C0·C1 제어 문자(탭·줄바꿈 포함), 폭 없는 글자, 방향 제어 문자를 지우고 줄인다. 한 줄 글이 된다.
-const UNSAFE = /[\u0000-\u001f\u007f-\u009f\u200b-\u200d\u2060\ufeff\u202a-\u202e\u2066-\u2069]/g;
-export const displayName = (v, max = 64) => truncate(String(v ?? '').replace(UNSAFE, ''), max);
+// 화면에 보일 이름·탭: C0·C1 제어 문자(탭·줄바꿈 포함), 줄·문단 구분(U+2028·2029), 폭 없는 글자, 방향 표시·제어 문자,
+// 소프트 하이픈, 변형 선택자, 태그 문자, 짝 없는 서로게이트를 지우고 줄인다. 한 줄 글이 된다. 공백뿐이면 빈 글.
+const UNSAFE = /[\u0000-\u001f\u007f-\u009f\u00ad\u061c\u200b-\u200f\u2028\u2029\u202a-\u202e\u2060\u2066-\u2069\ufe00-\ufe0f\ufeff\u{e0000}-\u{e007f}\ud800-\udfff]/gu;
+export function displayName(v, max = 64) {
+  const s = String(v ?? '').replace(UNSAFE, '');
+  return s.trim() ? truncate(s, max) : '';
+}
 
 // environ 원문(NUL 로 나뉜 KEY=VALUE)에서 위치. 모르면 null. 우선순위 zellij > herdr > tmux.
 export function parseEnviron(raw) {
@@ -40,9 +44,9 @@ export function parseEnviron(raw) {
     // pane 이 이상하거나 이름이 없으면 버린다 (반쪽 위치로 엉뚱한 곳을 가리키지 않게).
     // 복사(attachCmd)·탭 이름 조회 여부(attachable)는 지우거나 줄이기 전 원래 값으로 정한다. 'prod\x1b' 를 지운 'prod' 는 다른 세션이다.
     // 검사를 통과하지 못한 이름(공백·한글 등)은 화면용으로 다듬어 보이기만 한다.
+    // 화면 이름이 비면(공백·지운 글자뿐) 모르는 이름으로 '?' 를 보인다 (whereText).
     const attachable = validSession(zs);
-    const name = attachable ? zs : displayName(zs);
-    if (name && PANE_RE.test(zp ?? '')) return { mux: 'zellij', session: name, pane: zp, tab: null, attachable };
+    if (zs && PANE_RE.test(zp ?? '')) return { mux: 'zellij', session: attachable ? zs : displayName(zs), pane: zp, tab: null, attachable };
     return null;
   }
   if (env.HERDR_PANE_ID !== undefined) return PANE_RE.test(env.HERDR_PANE_ID) ? { mux: 'herdr', session: null, pane: env.HERDR_PANE_ID, tab: null } : null;
@@ -113,9 +117,12 @@ export function whereText(w, short = false) {
   if (!w) return '';
   if (w.mux === 'zellij') {
     // 원격 값도 거치므로 그릴 때 한 번 더 다듬는다 (한 줄 글).
-    const name = displayName(w.session);
+    // 원래 이름이 검사를 못 넘은 세션은 뒤에 '?' 를 붙여 같은 모양의 진짜 세션과 구별한다 ('prod' 와 'prod\x1b').
+    const mark = w.attachable === false ? '?' : '';
+    const raw = displayName(w.session);
+    const name = raw ? raw + mark : '?';
     const tab = displayName(w.tab ?? '', TAB_MAX);
-    if (short) return `zellij ${truncate(name, 14)}/${displayName(w.pane)}`;
+    if (short) return `zellij ${raw ? truncate(raw, 14) + mark : '?'}/${displayName(w.pane)}`;
     return `zellij ${name} · pane ${displayName(w.pane)}${tab ? ` · ${tab}` : ''}`;
   }
   return `${w.mux} ${displayName(w.pane)}`;
