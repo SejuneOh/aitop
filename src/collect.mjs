@@ -7,6 +7,7 @@ import { collectLedger } from './sources/claude-ledger.mjs';
 import { createBudget } from './tail.mjs';
 import { loadLimits } from './limits.mjs';
 import { timed } from './prof.mjs';
+import { attachWhere } from './where.mjs';
 
 const RANK = { waiting: 0, busy: 1, shell: 2, live: 3, idle: 4, ended: 5 };
 
@@ -26,13 +27,14 @@ export function bySession(a, b) {
 // budgetBytes·budgetMs: 이번 갱신에서 세션 기록을 읽을 최대 바이트와 시간. 실시간 화면은 작게 잡아 큰 기록을 여러 번에 나눠 읽는다.
 // 돌려주는 more 가 true 면 한도 때문에 덜 읽은 기록이 있다.
 // 도구마다, 그리고 날짜별 사용량 장부에 한도를 따로 줘서 서로의 읽기를 막지 않게 한다.
+// tabs: 참이면 Zellij 탭 이름을 뒤에서 비동기로 갱신한다 (#420, where.mjs).
 // prof: AITOP_PROF (#372) 가 켜졌을 때만 참. 수집원별 읽은 바이트·남은 한도를 data.prof 로 붙인다 (수집원에는 넘기지 않는다).
 // now: 이번 수집의 기준 시각(ms). 상태 판정·최근 범위·장부 날짜를 모두 이 시각으로 정한다 (#394).
 //   data.at 은 now 를 줬으면 그 값, 아니면 예전처럼 수집을 마친 시각이다 (읽은 기록의 시각보다 앞서지 않게).
 //   읽기 한도의 마감과 목록 캐시의 유효 시간은 벽시계 그대로다 (결과 값이 아니라 언제 다시 읽을지를 정한다).
 // 결과는 평범한 데이터다 (structuredClone 가능). 다만 행의 events·turns·activity 는 수집원 내부 배열을 그대로 가리키므로
 // 다음 collect() 가 그 배열을 바꾼다. 결과는 다음 수집 전까지만 그대로라고 보고, 오래 둘 값이면 복사해서 쓴다.
-export function collect({ budgetBytes = Infinity, budgetMs = Infinity, prof = false, now: given, ...opts } = {}) {
+export function collect({ budgetBytes = Infinity, budgetMs = Infinity, prof = false, now: given, tabs = false, ...opts } = {}) {
   const now = given ?? Date.now();
   const t0 = prof ? performance.now() : 0;
   // 이름별 읽기 한도. 'usage' 는 장부, 나머지는 도구별 세션 기록이다.
@@ -59,6 +61,8 @@ export function collect({ budgetBytes = Infinity, budgetMs = Infinity, prof = fa
   }
   if (prof) endedAt.usage = Date.now();
   sessions.sort(bySession);
+  // 터미널 위치 (#420, /proc 읽기라 측정은 procs 에 넣는다). tabs: 실시간 화면만 Zellij 탭 이름을 뒤에서 갱신한다 (한 번 출력은 명령을 띄우지 않는다).
+  timed('procs', () => attachWhere(sessions, { tabs }));
   // --statusline 이 저장한 Claude 한도 (#332). 작은 파일 하나라 갱신마다 읽는다. 만료 검사는 보이는 쪽(freshLimits)이 한다.
   const limits = timed('limits', () => loadLimits({ now }));
   // sessionsMore: 세션 기록(장부 빼고)만 덜 읽었는지. 시작할 때의 준비 완료는 이 값으로 정한다 (7일 장부는 헤더 진행 줄로만 보인다).
