@@ -127,17 +127,35 @@ export function parseVmRss(text) {
   return m ? Number(m[1]) * 1024 : 0;
 }
 
-// 하위 프로세스 이름: 실행 파일 이름 + 첫 인자. 첫 인자가 경로면 마지막 이름만 둔다. 명령줄 전체는 담지 않는다.
+// 첫 인자를 보여도 되는 실행 파일 (허용 목록). 이런 실행기의 첫 인자는 대개 하위 명령(npm test)이나 스크립트 이름(node build.js)이다.
+// 그 밖의 실행 파일(curl, sshpass, mysql, runas …)은 첫 인자가 주소·비밀번호·계정일 수 있어 이름만 보인다.
+const RUNNERS = new Set([
+  'node', 'npm', 'npx', 'pnpm', 'yarn', 'bun', 'bunx', 'deno', 'python', 'python3', 'py', 'pip', 'pip3', 'uv', 'uvx', 'pytest',
+  'cargo', 'go', 'make', 'gradle', 'gradlew', 'mvn', 'dotnet', 'java', 'ruby', 'bundle', 'rake', 'php', 'composer', 'git',
+  'docker', 'tsc', 'vite', 'jest', 'vitest', 'sh', 'bash', 'zsh',
+]);
+const WORD = /^[A-Za-z0-9][A-Za-z0-9._-]*$/;
+
+// 허용 목록 실행기의 첫 인자 중 보여도 되는 부분. 안 되면 null.
+// - 로 시작(옵션), win32 에서 / 로 시작(/user:x), = · @ · :// · : 가 든 것은 보이지 않는다.
+// 경로(구분자 포함)는 마지막 이름만, 그 이름도 평범한 낱말이어야 한다. 드라이브 문자(C:\)는 마지막 이름만 남겨 사라진다.
+function safeArg(arg, plat) {
+  if (typeof arg !== 'string' || !arg || arg.startsWith('-')) return null;
+  if (plat === 'win32' && arg.startsWith('/')) return null;
+  if (/[=@]|:\/\//.test(arg)) return null;
+  const sep = plat === 'win32' ? /[\\/]/ : /\//;
+  const word = sep.test(arg) ? arg.replace(/[\\/]+$/, '').split(sep).pop() : arg;
+  return word.length <= NAME_MAX && WORD.test(word) ? word : null;
+}
+
+// 하위 프로세스 이름: 실행 파일 이름, 허용 목록 실행기면 첫 인자(safeArg)까지. 명령줄 전체는 담지 않는다.
 export function procName(argv, plat = process.platform) {
   const a = Array.isArray(argv) ? argv : [];
   if (!a.length) return '?';
   let name = exeName(a[0], plat) || '?';
-  const arg = a[1];
-  // 옵션(-pSECRET, --token=x 처럼 - 로 시작)이나 = 가 든 인자는 비밀번호·토큰일 수 있어 보이지 않는다. 그때는 실행 파일 이름만.
-  if (arg != null && arg !== '' && !arg.startsWith('-') && !arg.includes('=')) {
-    const isPath = /[\\/]/.test(arg);
-    name += ' ' + (isPath ? arg.replace(/[\\/]+$/, '').split(plat === 'win32' ? /[\\/]/ : /\//).pop() : arg);
-  }
+  const runner = name.replace(/\.[^.]*$/, '').toLowerCase();
+  const arg = RUNNERS.has(runner) || RUNNERS.has(name.toLowerCase()) ? safeArg(a[1], plat) : null;
+  if (arg) name += ' ' + arg;
   return name.length > NAME_MAX ? name.slice(0, NAME_MAX - 1) + '…' : name;
 }
 

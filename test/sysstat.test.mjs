@@ -78,6 +78,26 @@ test('procName: 실행 파일 이름 + 첫 인자까지만, 경로는 마지막 
   assert.equal(procName(['/usr/bin/mysql', '-pSECRET', 'db'], 'linux'), 'mysql');
   assert.equal(procName(['curl', '--token=SECRET'], 'linux'), 'curl');
   assert.equal(procName(['env', 'API_KEY=SECRET', 'node'], 'linux'), 'env');
+});
+
+test('procName: 허용 목록 실행기만 첫 인자를 보이고, 주소·계정·비밀번호는 보이지 않는다', () => {
+  // 허용 목록 밖 실행기는 이름만
+  assert.equal(procName(['/usr/bin/curl', 'https://user:pw@host/x'], 'linux'), 'curl');
+  assert.equal(procName(['psql', 'postgres://u:pw@db:5432/app'], 'linux'), 'psql');
+  assert.equal(procName(['sshpass', 'hunter2', 'ssh', 'h'], 'linux'), 'sshpass');
+  assert.equal(procName(['C:\\Windows\\System32\\runas.exe', '/user:admin', 'cmd'], 'win32'), 'runas');
+  // 허용 목록 실행기라도 주소·계정 꼴 인자는 보이지 않는다
+  assert.equal(procName(['git', 'https://u:pw@github.com/x.git'], 'linux'), 'git');
+  assert.equal(procName(['node', 'user@host'], 'linux'), 'node');
+  assert.equal(procName(['node', 'a:b'], 'linux'), 'node');
+  assert.equal(procName(['node.exe', '/flag'], 'win32'), 'node');
+  // 보이는 경우
+  assert.equal(procName(['npm', 'test'], 'linux'), 'npm test');
+  assert.equal(procName(['node', '/w/scripts/build.js'], 'linux'), 'node build.js');
+  assert.equal(procName(['python', 'manage.py', 'runserver'], 'linux'), 'python manage.py');
+  assert.equal(procName(['bash', '-c', 'echo hi'], 'linux'), 'bash');
+  assert.equal(procName(['cargo', 'build'], 'linux'), 'cargo build');
+  assert.equal(procName(['C:\\Program Files\\nodejs\\node.exe', 'C:\\w\\build.js'], 'win32'), 'node build.js');
   assert.ok(procName(['x', 'y'.repeat(100)], 'linux').length <= 40);
 });
 
