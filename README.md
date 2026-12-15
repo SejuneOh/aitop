@@ -346,6 +346,7 @@ Alerts when a session starts waiting, finishes a long turn or fills its context.
 - `waiting`: a session starts waiting for your approval or answer.
 - `done`: a session that was busy for over 3 minutes in one turn (config `doneMinutes`; time spent waiting for approval does not count) goes idle and stays idle for 5 seconds. Once per turn.
 - `context`: context use passes 90%, once. It re-arms after it drops below 85% (for example after compaction).
+- A `done` desktop notification is skipped while you are looking at that session: a client attached to its Zellij session has that very pane focused (`zellij action list-clients`, asked only when a `done` alert is due). Local Zellij sessions only. If the check fails, takes over 1 second or the session can't be checked (remote, odd name, no zellij), the alert shows. `waiting` and `context` are never skipped, and the `--on-waiting` hook still runs. Turn it off with `--no-skip-focused` or `"skipFocused": false`.
 
 <details>
 <summary>Details: <code>done</code> exceptions, hook, config file</summary>
@@ -366,6 +367,7 @@ Alerts when a session starts waiting, finishes a long turn or fills its context.
 - `"notify": true` or `"notify": ["waiting", "done", "context"]`.
 - `"onWaiting": "..."` (the file must be `chmod 600`; on Windows it must be under your profile instead, see [Install](#install)).
 - `"doneMinutes": 5`.
+- `"skipFocused": false` (or `--no-skip-focused`; `--skip-focused` turns it back on) always shows `done` desktop notifications.
 - Plain `--notify` keeps the kinds from the config `notify` list (waiting only when there is none).
 - `--no-notify` turns off only the desktop notification: the hook still follows those kinds.
 - `--bell` stays waiting only.
@@ -610,7 +612,8 @@ The detail panel shows where the agent runs, for example `zellij sincere-magpie 
 - Read from the session process's `/proc/<pid>/environ`, only `ZELLIJ_SESSION_NAME`, `ZELLIJ_PANE_ID`, `HERDR_PANE_ID`, `TMUX` and `TMUX_PANE`, once per process.
 - Linux and WSL (Linux agents) only. Empty on macOS and Windows, for ended sessions and for tools without a pid.
 - With Zellij 0.44 or later installed, the tab name is added (`zellij action list-panes`, cached 10 s, 1 s time limit).
-- `o` shows the location in a toast and, for a Zellij session, copies `zellij attach <session>` with OSC 52. It runs nothing and does not move focus.
+- `o` shows the location in a toast and, for a Zellij session, copies `zellij attach <session>` with OSC 52.
+- With Zellij 0.44.1 or later, `o` on a local Zellij session moves focus to that pane instead (`zellij action focus-pane-id terminal_<N>`). Just before, it checks that the pane still exists (`list-panes`) and that a client is attached (`list-clients`). One press runs one attempt, 1 s limit per command; presses while it runs are ignored. With no attached client, or when focusing fails, it copies `zellij attach <session>` instead. Nothing is typed into the agent. Remote sessions, odd session names and older Zellij keep the toast and copy above.
 - Desktop alerts, `AITOP_WHERE` for `--on-waiting` and `where` in `--json` (`{ mux, session, pane, tab }`, `null` if unknown) carry the same location.
 
 ## Remote hosts and WSL distros

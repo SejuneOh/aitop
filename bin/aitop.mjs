@@ -43,7 +43,7 @@ const { cli, budget, line, report, remote: remoteOpt, theme, args, helpAll, flag
 const userNoColor = Boolean(process.env.NO_COLOR);
 
 // 옵션 > 환경 변수 > 설정 파일 > 기본값. 잘못된 --theme 값은 아래에서 모르는 옵션으로 알린다.
-const config = resolveConfig({ flags: { theme: THEME_VALUES.includes(theme) ? theme : undefined, colorBlind: flag('color-blind'), bell: flag('bell'), showRequests: flag('show-requests'), all: flag('all'), debug: flag('debug'), notify: notifyFlag, onWaiting: onWaitingFlag, budgetDay: budget.value, lang: langOpt.value, remotes: remoteOpt.value }, file: cfgFile });
+const config = resolveConfig({ flags: { theme: THEME_VALUES.includes(theme) ? theme : undefined, colorBlind: flag('color-blind'), bell: flag('bell'), showRequests: flag('show-requests'), all: flag('all'), debug: flag('debug'), skipFocused: flag('skip-focused'), notify: notifyFlag, onWaiting: onWaitingFlag, budgetDay: budget.value, lang: langOpt.value, remotes: remoteOpt.value }, file: cfgFile });
 const opt = Object.fromEntries(Object.entries(config.values).map(([k, v]) => [k, v.value]));
 // 알림은 설정 파일 값(onWaiting 은 권한 검사를 통과한 것만)을 깔고 명령줄 옵션이 덮는다.
 const fromFile = (k) => (config.values[k].source === 'file' ? config.values[k].value : undefined);
@@ -154,11 +154,11 @@ const { flushCache } = await import('../src/cache.mjs');
 const { toJson } = await import('../src/json.mjs');
 const { createSummaryWriter, summarize, writeSummary } = await import('../src/summary.mjs');
 const { createAttention, updateAttention, markSeen, markUnseen, nextAttention, windowTitle, createWaitWatch, takeNewlyWaiting, attentionCounts, createEventWatch, takeEvents } = await import('../src/attention.mjs');
-const { applyNotifyToggle, createNotifier, createNotifyToggle, notifyExplicitOff, notifyHintDue } = await import('../src/notify.mjs');
+const { applyNotifyToggle, createNotifier, createNotifyToggle, fireKind, notifyExplicitOff, notifyHintDue } = await import('../src/notify.mjs');
 const { onKey, fixFocus } = await import('../src/keys.mjs');
 const { admit, createLoading, latchReady } = await import('../src/loading.mjs');
 const { osc52, resumeCmd } = await import('../src/resume.mjs');
-const { whereAction } = await import('../src/where.mjs');
+const { whereAction, focusAction, keepAlerts } = await import('../src/where.mjs');
 const { firstRunDue, markFirstRun } = await import('../src/hints.mjs');
 const { finishProf, noteDraw, prof, profPath, recordTick, startProf, timed } = await import('../src/prof.mjs');
 
@@ -175,7 +175,7 @@ if (opt.remotes?.length) {
 // 요청 전체 보기는 기본으로 꺼 둔다. 켜지 않으면 상세 패널에도 --json 에도 나가지 않는다.
 const showRequests = opt.showRequests;
 // settings: 도움말(?)에 보이는 지금 설정 값.
-const settings = { budgetDay: opt.budgetDay, notify: Boolean(alerts.notify), events: alerts.events, onWaiting: Boolean(alerts.onWaiting), debug: log.on, configPath: config.path };
+const settings = { budgetDay: opt.budgetDay, notify: Boolean(alerts.notify), events: alerts.events, onWaiting: Boolean(alerts.onWaiting), skipFocused: opt.skipFocused, debug: log.on, configPath: config.path };
 const view = { showRequests, budgetDay: opt.budgetDay, hideIdleTools: opt.hideIdleTools, settings, data: null, selectedId: null, showDetail: 'auto', detailBy: { narrow: null, normal: null, wide: null }, showEnded: opt.all, frame: 0, filter: '', searching: false, help: false, period: false, focus: null, filePath: null, diffScroll: 0, tab: 'now', costMode: 'api', sort: 'default', group: 'none', pins: [] };
 const once = mode === 'once';
 // ready: 시작할 때 세션 기록을 다 읽었는지 (loading.mjs). 그 전에는 비용·컨텍스트 정렬과 ▲ 를 고정한다. 한 번에 다 읽는 --once·--json 은 처음부터 준비 완료다.
@@ -238,7 +238,8 @@ function refreshNow({ throttle = false } = {}) {
   if (!once && loading.ready && notifyHintDue(notifyToggle, data.sessions, { visible: !view.help && !view.period && !view.searching && !firstRunShowing() })) toast('foot.notifyHint', HINT_MS);
   if (eventWatch) {
     const evs = takeEvents(eventWatch, data.sessions, { ready: loading.ready });
-    for (const kind of eventKinds) notifier.fire(evs.filter((e) => e.kind === kind).map((e) => e.session), kind);
+    // 끝남은 보고 있는 Zellij pane 이면 데스크톱 알림만 뺀다 (#428). 훅은 그대로 돈다.
+    for (const kind of eventKinds) fireKind(notifier, evs.filter((e) => e.kind === kind).map((e) => e.session), kind, { skipFocused: settings.skipFocused, keep: keepAlerts });
   }
   lastMore = data.more;
   if (!once) {
@@ -488,11 +489,20 @@ function copy(s) {
 }
 
 // o: 고른 세션의 터미널 위치를 토스트로 보인다 (#420). 이 기기의 Zellij 세션이면 'zellij attach <세션>' 을 OSC 52 로 복사한다.
-// 명령을 실행하지 않고, 에이전트·창에는 아무것도 보내지 않는다. 원격 세션은 토스트만.
+// Zellij 0.44.1 이상이고 이 기기의 attachable 세션이면 그 pane 으로 포커스만 옮긴다 (#427). 에이전트에는 아무것도 보내지 않는다.
+// 앞의 누름이 진행 중이면 무시한다. 원격 세션은 토스트만.
 function where(s) {
-  const { key, vars, copy } = whereAction(s, { tty: out.isTTY });
-  if (copy) out.write(osc52(copy));
-  toast(key, TOAST_MS, vars);
+  const show = ({ key, vars, copy }) => {
+    if (copy) out.write(osc52(copy));
+    toast(key, TOAST_MS, vars);
+  };
+  const p = focusAction(s, { tty: out.isTTY });
+  if (p === 'busy') return;
+  if (!p) return show(whereAction(s, { tty: out.isTTY }));
+  p.then((r) => {
+    show(r);
+    draw();
+  });
 }
 
 // a: 데스크톱 알림을 이번 실행에만 켜고 끈다. 설정 파일은 바꾸지 않는다 (#294).

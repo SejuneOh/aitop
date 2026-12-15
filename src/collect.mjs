@@ -6,8 +6,19 @@ import { collectCowork } from './sources/cowork.mjs';
 import { collectLedger } from './sources/claude-ledger.mjs';
 import { createBudget } from './tail.mjs';
 import { loadLimits } from './limits.mjs';
-import { timed } from './prof.mjs';
+import { perfNow, timed } from './prof.mjs';
 import { attachWhere } from './where.mjs';
+
+// 벽시계. now 를 주지 않았을 때의 기준 시각과 data.at 에 쓴다. 시험에서 _setWallClock 으로 바꿔 끼운다.
+const realWall = () => Date.now();
+let wall = realWall;
+
+// 시험용: 벽시계를 바꾸고 이전 것을 돌려준다. 인자가 없으면 실제 시계로 되돌린다.
+export function _setWallClock(fn) {
+  const prev = wall;
+  wall = fn ?? realWall;
+  return prev;
+}
 
 const RANK = { waiting: 0, busy: 1, shell: 2, live: 3, idle: 4, ended: 5 };
 
@@ -35,8 +46,8 @@ export function bySession(a, b) {
 // 결과는 평범한 데이터다 (structuredClone 가능). 다만 행의 events·turns·activity 는 수집원 내부 배열을 그대로 가리키므로
 // 다음 collect() 가 그 배열을 바꾼다. 결과는 다음 수집 전까지만 그대로라고 보고, 오래 둘 값이면 복사해서 쓴다.
 export function collect({ budgetBytes = Infinity, budgetMs = Infinity, prof = false, now: given, tabs = false, ...opts } = {}) {
-  const now = given ?? Date.now();
-  const t0 = prof ? performance.now() : 0;
+  const now = given ?? wall();
+  const t0 = prof ? perfNow() : 0;
   // 이름별 읽기 한도. 'usage' 는 장부, 나머지는 도구별 세션 기록이다.
   const budgets = {};
   const budgetOf = (name, bytes, ms) => (budgets[name] = createBudget(bytes, ms));
@@ -66,11 +77,11 @@ export function collect({ budgetBytes = Infinity, budgetMs = Infinity, prof = fa
   // --statusline 이 저장한 Claude 한도 (#332). 작은 파일 하나라 갱신마다 읽는다. 만료 검사는 보이는 쪽(freshLimits)이 한다.
   const limits = timed('limits', () => loadLimits({ now }));
   // sessionsMore: 세션 기록(장부 빼고)만 덜 읽었는지. 시작할 때의 준비 완료는 이 값으로 정한다 (7일 장부는 헤더 진행 줄로만 보인다).
-  const data = { sessions, usage, limits, errors, at: given ?? Date.now(), more: Object.values(budgets).some((b) => b.exhausted), sessionsMore: Object.entries(budgets).some(([name, b]) => name !== 'usage' && b.exhausted) };
+  const data = { sessions, usage, limits, errors, at: given ?? wall(), more: Object.values(budgets).some((b) => b.exhausted), sessionsMore: Object.entries(budgets).some(([name, b]) => name !== 'usage' && b.exhausted) };
   if (prof) {
     const out = {};
     for (const [name, b] of Object.entries(budgets)) out[name] = { read: b.read, left: b.left, deadline: b.deadline, exhausted: b.exhausted, endedAt: endedAt[name] ?? data.at };
-    data.prof = { ms: performance.now() - t0, budgets: out };
+    data.prof = { ms: perfNow() - t0, budgets: out };
   }
   return data;
 }

@@ -98,6 +98,8 @@ const HELP_KO = {
                    기다리면 한 번. context: 컨텍스트가 90% 를 넘으면 한 번 (85% 아래로 내려가면 다시)`,
   'hall.onWaiting': `  aitop --on-waiting <명령>  알릴 일이 생기면 /bin/sh -c (Windows 는 cmd.exe /c) 로 명령을 실행한다 (내 권한으로 실행, 10초 제한). 종류는 --notify 를 따른다 (--no-notify 여도)
                    세션 정보는 환경변수로만: AITOP_EVENT(waiting|done|context) AITOP_TOOL AITOP_PROJECT AITOP_SESSION_ID AITOP_CWD AITOP_WAITING_FOR AITOP_HOST(원격 세션만) AITOP_WHERE(터미널 위치)`,
+  'hall.skipFocused': `  aitop --no-skip-focused  끝남(done) 데스크톱 알림을 늘 띄운다. 기본(--skip-focused)은 그 세션의 Zellij pane 을 붙은 화면에서 보고 있으면 생략한다
+                   (이 기기의 Zellij 세션만, 확인이 실패하거나 1초 넘으면 알린다, 설정 파일 skipFocused). 응답 대기·컨텍스트 알림과 --on-waiting 명령은 생략하지 않는다`,
   'hall.showRequests': `  aitop --show-requests  응답 대기 요청 전체를 상세 패널·--json 에 보인다 (AITOP_SHOW_REQUESTS=1). 비밀값 가림은 최선일 뿐이라 명령 속 비밀값이 보일 수 있다`,
   'hall.budgetDay': `  aitop --budget-day <달러>  하루 예산. 헤더에 오늘 $12.30/$50 처럼 보이고, 오늘 끝 예상 비용(오늘 + 최근 속도 × 자정까지, 늘 API 환산)이
                    80% 를 넘으면 '예상 $45', 100% 를 넘으면 '예상 $60!' 로 알린다 (AITOP_BUDGET_DAY, 설정 파일 budgetDay)`,
@@ -105,7 +107,7 @@ const HELP_KO = {
                    auto(기본)는 COLORFGBG 로 dark·light 를 고른다 (AITOP_THEME, 설정 파일 theme). contrast 는 흰 배경에서 글자가 안 보인다`,
   'hall.colorBlind': `  aitop --color-blind  적록 색약용 색. 응답 대기·돈·경고·diff 를 노랑·파랑 계열로 가른다 (AITOP_COLOR_BLIND=1, 설정 파일 colorBlind). --theme 과 함께 쓴다`,
   'hall.lang': `  aitop --lang ko|en  화면·--help·--doctor·오류 문구의 언어 (AITOP_LANG, 설정 파일 lang, 없으면 LC_ALL·LC_MESSAGES·LANG 이 ko 로 시작할 때 한국어)`,
-  'hall.noFlags': `  aitop --no-bell · --no-all · --no-show-requests · --no-notify · --no-on-waiting · --no-budget-day · --no-debug · --no-color-blind · --no-remote  설정 파일에서 켠 값을 이번 실행만 끈다`,
+  'hall.noFlags': `  aitop --no-bell · --no-all · --no-show-requests · --no-notify · --no-on-waiting · --no-budget-day · --no-debug · --no-color-blind · --no-remote · --no-skip-focused  설정 파일에서 켠 값을 이번 실행만 끈다`,
   'hall.debug': `  aitop --debug    디버그 로그를 남긴다 (AITOP_DEBUG=1, 설정 파일 debug). 기록 형식이 바뀌어 값이 빌 때 원인 확인용
                    {logPath} (1MB 넘으면 .1 로 하나만 남김, 오류 이름·파일 이름만 쓰고 비밀값은 가림)`,
   'hall.printConfig': `  aitop --print-config  설정 값마다 값과 출처(flag/env/file/default), 설정 파일 위치를 보인다 (--json 과 함께 쓸 수 있다)`,
@@ -117,6 +119,7 @@ const HELP_KO = {
   'hall.config': `  설정 파일: {configPath}
     예) { "theme": "light", "icons": "plain", "bell": true, "notify": true, "onWaiting": "say 대기", "budgetDay": 50, "ambiguous": "wide", "hideIdleTools": false }
     notify 에 ["waiting", "done", "context"] 처럼 종류를 주면 그 종류만 알린다. doneMinutes: done 알림 기준 작업 시간(분, 기본 3)
+    skipFocused: 보고 있는 Zellij pane 의 done 데스크톱 알림을 생략한다 (기본 true, false 면 늘 알린다)
     hideIdleTools: 실행 중 세션이 없고 7일 동안 쓰지 않은 도구를 헤더 아래 도구 줄에서 숨긴다 (기본 true, false 면 늘 셋 다)
     claudeDirs, codexHomes: 읽을 Claude 설정 폴더·Codex 홈 목록 (예: ["~/.claude", "~/.claude-work"], 기본 ~/.claude, ~/.codex).
       AITOP_CLAUDE_DIRS, AITOP_CODEX_HOMES 에 경로를 : (Windows 는 ;) 로 이어 주면 설정 파일보다 먼저 쓴다.
@@ -173,6 +176,8 @@ const HELP_EN = {
                    over 3 minutes (config doneMinutes, approval waits not counted) waits for its next instruction. context: once when context passes 90% (again after it drops below 85%)`,
   'hall.onWaiting': `  aitop --on-waiting <cmd>  run a command with /bin/sh -c (cmd.exe /c on Windows) when there is something to notify (runs as you, 10 second limit). Follows the --notify kinds (even with --no-notify)
                    Session info is passed only in env vars: AITOP_EVENT(waiting|done|context) AITOP_TOOL AITOP_PROJECT AITOP_SESSION_ID AITOP_CWD AITOP_WAITING_FOR AITOP_HOST(remote sessions only) AITOP_WHERE(terminal location)`,
+  'hall.skipFocused': `  aitop --no-skip-focused  always show the done desktop notification. By default (--skip-focused) it is skipped while an attached client is looking at that session's Zellij pane
+                   (local Zellij sessions only; shown when the check fails or takes over 1 second; config skipFocused). Waiting and context alerts and the --on-waiting command are never skipped`,
   'hall.showRequests': `  aitop --show-requests  show full waiting requests in the detail panel and --json (AITOP_SHOW_REQUESTS=1). Secret masking is best effort, so secrets in commands may show`,
   'hall.budgetDay': `  aitop --budget-day <usd>  daily budget. The header shows today $12.30/$50, and it warns when the projected end-of-day cost (today + recent rate until midnight, always API cost)
                    passes 80%, and in the warning color with ! past 100% (AITOP_BUDGET_DAY, config budgetDay)`,
@@ -180,7 +185,7 @@ const HELP_EN = {
                    (text at 7:1 or more, color blind safe). auto (default) picks dark or light from COLORFGBG (AITOP_THEME, config theme). contrast is unreadable on a white background`,
   'hall.colorBlind': `  aitop --color-blind  red-green color blind palette. Waiting, money, warnings and diffs use yellow and blue (AITOP_COLOR_BLIND=1, config colorBlind). Works with --theme`,
   'hall.lang': `  aitop --lang ko|en  language for the screen, --help, --doctor and error messages (AITOP_LANG, config lang, else Korean when LC_ALL, LC_MESSAGES or LANG starts with ko)`,
-  'hall.noFlags': `  aitop --no-bell · --no-all · --no-show-requests · --no-notify · --no-on-waiting · --no-budget-day · --no-debug · --no-color-blind · --no-remote  turn off a config file setting for this run`,
+  'hall.noFlags': `  aitop --no-bell · --no-all · --no-show-requests · --no-notify · --no-on-waiting · --no-budget-day · --no-debug · --no-color-blind · --no-remote · --no-skip-focused  turn off a config file setting for this run`,
   'hall.debug': `  aitop --debug    write a debug log (AITOP_DEBUG=1, config debug). Useful when a log format changes and values go blank
                    {logPath} (keeps one .1 file past 1MB, writes only error and file names, masks secrets)`,
   'hall.printConfig': `  aitop --print-config  show each setting with its value, source (flag/env/file/default) and the config file path (works with --json)`,
@@ -192,6 +197,7 @@ const HELP_EN = {
   'hall.config': `  Config file: {configPath}
     e.g. { "theme": "light", "icons": "plain", "bell": true, "notify": true, "onWaiting": "say waiting", "budgetDay": 50, "ambiguous": "wide", "hideIdleTools": false, "lang": "en" }
     notify can also be a list like ["waiting", "done", "context"] to pick the kinds. doneMinutes: busy time (minutes, default 3) before a done notice
+    skipFocused: skip the done desktop notification for a Zellij pane you are looking at (default true, false always notifies)
     hideIdleTools: hide tools with no running session and no use in 7 days from the tool line under the header (default true, false always shows all)
     claudeDirs, codexHomes: Claude config folders and Codex homes to read (e.g. ["~/.claude", "~/.claude-work"], default ~/.claude, ~/.codex).
       AITOP_CLAUDE_DIRS and AITOP_CODEX_HOMES take paths joined with : (; on Windows) and win over the config file.
@@ -643,6 +649,10 @@ export const STRINGS = {
     'foot.where': '{where}',
     'foot.whereCopied': "{where} · 'zellij attach' 명령을 클립보드로 보냄 (OSC 52)",
     'foot.whereNone': '이 세션의 터미널 위치를 모른다',
+    'foot.focused': '{where} 로 옮김',
+    'foot.focusGone': '{where} 는 이제 없다 (pane 닫힘)',
+    'foot.focusDetached': '{where} 에 붙은 화면이 없다 · attach 명령을 복사함',
+    'foot.focusFail': '{where} 로 옮기지 못함 · attach 명령을 복사함',
     'foot.remoteNoSource': '원격 세션은 아티팩트 원본을 열 수 없다 (링크만)',
     'foot.tooSmall': '화면이 작아 상세를 열 수 없음 (60x12 이상)',
     'foot.periodTooSmall': '화면이 작아 기간 보기를 열 수 없음 (60x12 이상)',
@@ -723,7 +733,7 @@ export const STRINGS = {
     'hk.table.costMode': '비용 기준: API 환산 ↔ 캐시 제외. 표·헤더·상세가 같이 바뀐다 (예산은 늘 API 환산)',
     'hk.table.notify': '응답 대기 데스크톱 알림 켜기·끄기. 이번 실행에만, 설정 파일은 그대로',
     'hk.table.pin': '고른 세션을 맨 위(응답 대기 아래)에 고정·해제. 여러 개는 고정한 순서, 이번 실행에만',
-    'hk.table.where': '위치 보기·attach 복사',
+    'hk.table.where': '위치 보기·pane 포커스·attach 복사',
     'hk.table.files': '고른 세션의 변경 파일 목록으로',
     'hk.table.detail': '상세 패널 열기·닫기. 화면 크기마다 따로 기억 (좁은 화면은 접힌 채 시작)',
     'hk.table.period': '기간 보기(최근 7일) 열기: 날짜별 비용·토큰과 도구별 몫. 메모리의 장부만 쓴다 (상세·목록에서도)',
@@ -743,7 +753,7 @@ export const STRINGS = {
     'hk.detail.files': '변경 파일 목록으로',
     'hk.detail.close': '상세 패널 닫기',
     'hk.detail.copy': '이어 여는 명령을 클립보드로 복사 (OSC 52, 지원하지 않는 터미널은 조용히 무시)',
-    'hk.detail.where': '위치 보기·attach 복사 (Zellij 세션이면 zellij attach 명령, OSC 52)',
+    'hk.detail.where': '위치 보기·attach 복사 (Zellij 세션이면 zellij attach 명령, OSC 52). Zellij 0.44.1 이상이면 그 pane 으로 포커스',
     'hk.files.pick': '파일 고르기',
     'hk.files.tabs': '지시 탭: 이번 지시 · 편집이 있던 이전 지시 T번호 · 전체',
     'hk.files.diff': '고른 파일의 diff 보기',
@@ -1304,6 +1314,10 @@ export const STRINGS = {
     'foot.where': '{where}',
     'foot.whereCopied': "{where} · 'zellij attach' sent to clipboard (OSC 52)",
     'foot.whereNone': 'terminal location unknown for this session',
+    'foot.focused': 'focused {where}',
+    'foot.focusGone': '{where} no longer exists',
+    'foot.focusDetached': 'no client attached to {where} · attach command copied',
+    'foot.focusFail': 'could not focus {where} · attach command copied',
     'foot.remoteNoSource': 'remote sessions cannot open artifact sources (link only)',
     'foot.tooSmall': 'too small for the detail (needs 60x12)',
     'foot.periodTooSmall': 'too small for the period view (needs 60x12)',
@@ -1381,7 +1395,7 @@ export const STRINGS = {
     'hk.table.costMode': 'Cost basis: API cost or no cache',
     'hk.table.notify': 'Turn waiting alerts on or off (this run only)',
     'hk.table.pin': 'Pin on top, below waiting (this run only)',
-    'hk.table.where': 'Show location / copy attach',
+    'hk.table.where': 'Show location / focus pane / copy attach',
     'hk.table.files': 'Changed files of the session',
     'hk.table.detail': 'Show or hide the detail panel, remembered per screen size (narrow starts folded)',
     'hk.table.period': 'Open the period view (last 7 days): cost and tokens by date, share by tool. Uses the ledger in memory (also from the detail and lists)',
@@ -1401,7 +1415,7 @@ export const STRINGS = {
     'hk.detail.files': 'Open the changed files',
     'hk.detail.close': 'Close the detail panel',
     'hk.detail.copy': 'Copy the resume command to the clipboard (OSC 52, terminals without it ignore it silently)',
-    'hk.detail.where': 'Show location / copy attach (zellij attach for Zellij sessions, OSC 52)',
+    'hk.detail.where': 'Show location / copy attach (zellij attach for Zellij sessions, OSC 52). Focuses that pane on Zellij 0.44.1+',
     'hk.files.pick': 'Pick a file',
     'hk.files.tabs': 'Prompt tabs: latest, earlier (T number), all',
     'hk.files.diff': 'View the diff of the file',

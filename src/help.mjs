@@ -227,7 +227,7 @@ export function keysText(lang = getLang()) {
 // aitop --help all · --help 의 짜임 (#386). 묶음마다 블록(i18n 키)을 줄바꿈으로 잇고, 묶음 사이는 빈 줄 하나.
 // 옵션마다 어느 블록이 설명하는지는 cli/options.mjs 표의 help·summary 에 있다.
 export const HELP_ALL = [
-  ['hall.head', 'hall.once', 'hall.all', 'hall.line', 'hall.statusline', 'hall.json', 'hall.remote', 'hall.report', 'hall.doctor', 'hall.bell', 'hall.notify', 'hall.onWaiting', 'hall.showRequests', 'hall.budgetDay', 'hall.theme', 'hall.colorBlind', 'hall.lang', 'hall.noFlags', 'hall.debug', 'hall.printConfig', 'hall.version'],
+  ['hall.head', 'hall.once', 'hall.all', 'hall.line', 'hall.statusline', 'hall.json', 'hall.remote', 'hall.report', 'hall.doctor', 'hall.bell', 'hall.notify', 'hall.onWaiting', 'hall.skipFocused', 'hall.showRequests', 'hall.budgetDay', 'hall.theme', 'hall.colorBlind', 'hall.lang', 'hall.noFlags', 'hall.debug', 'hall.printConfig', 'hall.version'],
   ['hall.env'],
   ['hall.config'],
   ['hall.keys'],

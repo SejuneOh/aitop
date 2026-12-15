@@ -3,13 +3,14 @@
 // 가짜 Claude 홈(fixture.mjs)만 읽는다. 실제 사용자 폴더는 보지 않는다.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { utimesSync } from 'node:fs';
 import { makeClaudeHome, assistant, user, usage } from './fixture.mjs';
 
 const fx = makeClaudeHome();
 // 수집과 그리기에 같은 시각을 넘긴다 (Date.now 를 바꿔치기하지 않는다).
 const AT = Date.now();
 
-const { collect } = await import('../src/collect.mjs');
+const { collect, _setWallClock } = await import('../src/collect.mjs');
 const { render } = await import('../src/ui.mjs');
 const { toJson } = await import('../src/json.mjs');
 
@@ -84,12 +85,27 @@ test('화면 상태는 view 에 따로 두고 그릴 때 덧씌운다 (수집 �
 
 // now 를 주지 않으면 data.at 은 예전처럼 수집을 마친 시각이다. 읽은 기록의 마지막 시각보다 앞서지 않는다
 // (캐시가 빈 첫 --once --json 에서 at 이 세션의 lastActivityAt 보다 앞서지 않게).
+// 벽시계는 고정 시각으로 바꿔 낀다. WSL2 처럼 부하 중에 벽시계가 뒤로 수십 ms 물러나면 먼저 쓴 파일의 mtime 이
+// 나중에 읽은 Date.now 보다 커져 흔들렸다 (#429). 수집 중에 기록이 쓰인 것처럼 mtime 을 시작 시각 뒤로 둔다.
 test('now 를 주지 않으면 data.at 은 수집을 마친 시각이라 읽은 기록 시각보다 앞서지 않는다', () => {
-  fx.append(fx.transcript('aaaaaaaa-1', [user('작업 시작')]), [assistant('m9', [{ type: 'text', text: '끝' }], usage(1, 1))]);
-  const t0 = Date.now();
-  const data = collect({ showEnded: true });
-  assert.ok(data.at >= t0);
+  const path = fx.transcript('aaaaaaaa-1', [user('작업 시작')]);
+  fx.append(path, [assistant('m9', [{ type: 'text', text: '끝' }], usage(1, 1))]);
+  // utimes 는 초 단위 소수라 ms 가 어긋날 수 있다. 시각을 초에 맞춘다.
+  const T = Math.floor(AT / 1000) * 1000 + 60_000;
+  utimesSync(path, (T + 5_000) / 1000, (T + 5_000) / 1000);
+  // 첫 호출(수집 시작)은 T, 그 뒤(수집 끝)는 T + 10초.
+  let reads = 0;
+  const prev = _setWallClock(() => (reads++ ? T + 10_000 : T));
+  let data;
+  try {
+    data = collect({ showEnded: true });
+  } finally {
+    _setWallClock(prev);
+  }
+  assert.equal(reads, 2, '시작과 끝에 한 번씩 읽는다');
+  assert.equal(data.at, T + 10_000, '수집을 마친 시각');
   const latest = Math.max(...data.sessions.flatMap((s) => [s.updatedAt ?? 0, ...(s.members ?? []).map((m) => m.lastActivityAt ?? 0), ...(s.events ?? []).map((e) => e.at ?? 0)]));
+  assert.equal(latest, T + 5_000, '수집 중에 쓰인 기록 시각');
   assert.ok(data.at >= latest, `at ${data.at} >= 기록 ${latest}`);
   assert.equal(collect({ showEnded: true, now: AT }).at, AT, 'now 를 주면 그 값');
 });

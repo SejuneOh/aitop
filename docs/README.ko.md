@@ -589,6 +589,10 @@ Claude Code 세션 하나를 지시 → 도구 호출 → 서브에이전트(그
 | `done` | 한 작업에서 작업 중이던 시간의 합(응답 대기 시간은 뺀다)이 3분(설정 파일 `doneMinutes`) 이상인 세션이 다음 지시 대기가 되고, 그 대기가 5초 이어질 때 한 번 |
 | `context` | 컨텍스트 사용률이 90% 를 넘을 때 한 번. 85% 아래로 내려가면(압축 등) 다시 알린다 |
 
+- `done` 데스크톱 알림은 그 세션을 보고 있으면 생략한다: 그 Zellij 세션에 붙은 화면 중 하나가 바로 그 pane 에 포커스되어 있을 때 (`zellij action list-clients`, `done` 알림을 낼 때만 묻는다). 이 기기의 Zellij 세션만.
+- 확인이 실패하거나 1초를 넘거나 확인할 수 없는 세션(원격, 이상한 이름, zellij 없음)이면 알린다. `waiting`·`context` 는 생략하지 않고, `--on-waiting` 명령은 그대로 돈다.
+- 끄려면 `--no-skip-focused` 또는 설정 파일 `"skipFocused": false` (`--skip-focused` 로 다시 켠다).
+
 <details>
 <summary>세부: 알리지 않는 경우, 종류 고르는 순서</summary>
 
@@ -934,7 +938,8 @@ Claude Desktop 의 에이전트 모드(Cowork) 세션도 표에 보인다. TOOL 
 - 세션 프로세스의 `/proc/<pid>/environ` 에서 `ZELLIJ_SESSION_NAME`·`ZELLIJ_PANE_ID`·`HERDR_PANE_ID`·`TMUX`·`TMUX_PANE` 만 읽는다. 프로세스마다 한 번만 읽는다.
 - Linux·WSL(리눅스 에이전트)만. macOS·Windows·원격 세션의 이 기기 쪽·끝난 세션·pid 를 모르는 도구는 비운다.
 - Zellij 0.44 이상이 설치돼 있으면 탭 이름을 덧붙인다 (`zellij action list-panes`, 10초 캐시, 1초 제한).
-- `o` 는 위치를 토스트로 보이고, Zellij 세션이면 `zellij attach <세션>` 을 클립보드로 복사한다 (OSC 52). 명령을 실행하지 않고, 창 포커스도 바꾸지 않는다.
+- `o` 는 위치를 토스트로 보이고, Zellij 세션이면 `zellij attach <세션>` 을 클립보드로 복사한다 (OSC 52).
+- Zellij 0.44.1 이상이면 이 기기의 Zellij 세션에서 `o` 가 그 pane 으로 포커스를 옮긴다 (`zellij action focus-pane-id terminal_<N>`). 옮기기 직전에 pane 이 아직 있는지(`list-panes`), 붙은 화면이 있는지(`list-clients`) 본다. 한 번 누르면 한 번만, 명령마다 1초 제한, 진행 중 다시 누르면 무시한다. 붙은 화면이 없거나 옮기지 못하면 `zellij attach <세션>` 을 복사한다. 에이전트에 키·글은 보내지 않는다. 원격 세션·검사를 못 넘은 이름·낮은 버전은 위처럼 토스트와 복사만.
 - 데스크톱 알림 본문, `--on-waiting` 의 `AITOP_WHERE`, `--json` 의 `where` (`{ mux, session, pane, tab }`, 모르면 `null`) 에 같은 위치가 들어간다.
 
 ## 원격 호스트와 WSL 배포판
@@ -1142,6 +1147,7 @@ Claude Desktop 의 에이전트 모드(Cowork) 세션도 표에 보인다. TOOL 
 | `notify` | true · false · 종류 배열 (`["waiting", "done", "context"]`) | `--notify` · `--notify=<종류>` · `--no-notify` |
 | `doneMinutes` | 0 보다 큰 수 (분, 기본 3) | 없음. `done` 알림을 띄우려면 작업 중이 이만큼 이어져야 한다 |
 | `onWaiting` | 명령 문자열 | `--on-waiting` · `--no-on-waiting` |
+| `skipFocused` | true (기본) · false | `--skip-focused` · `--no-skip-focused`. 보고 있는 Zellij pane 의 `done` 데스크톱 알림을 생략한다 |
 | `debug` | true · false | `--debug` · `--no-debug`, `AITOP_DEBUG=1`·`0` |
 | `budgetDay` | 0 보다 큰 수 (달러) | `--budget-day <usd>` · `--budget-day=<usd>` · `--no-budget-day`, `AITOP_BUDGET_DAY` |
 | `hideIdleTools` | true (기본) · false | 없음. 실행 중 세션이 없고 7일 동안 쓰지 않은 도구를 도구 줄에서 숨긴다 |

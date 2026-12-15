@@ -156,13 +156,32 @@ export function _setRunner(fn, finder = find) {
   find = finder;
   zellijBin = undefined;
   versionOk = undefined;
+  zver = undefined;
+  helpOk = undefined;
+  helpTries = 0;
+  helpRetryAt = 0;
+  focusBusy = false;
   versionAsked = false;
   versionTries = 0;
   versionRetryAt = 0;
   panesFails = 0;
   tabCache.clear();
   inflight.clear();
+  clientsInflight.clear();
   return prev;
+}
+
+// zellij --version 출력 → { maj, min, patch }. 모르는 모양이면 null.
+export function parseVersion(text) {
+  const m = /(\d+)\.(\d+)\.(\d+)/.exec(String(text ?? ''));
+  return m ? { maj: Number(m[1]), min: Number(m[2]), patch: Number(m[3]) } : null;
+}
+
+// pane id 로 포커스(focus-pane-id)는 0.44.1 부터 (#427).
+export function focusSupported(text) {
+  const v = parseVersion(text);
+  if (!v) return false;
+  return v.maj > 0 || v.min > 44 || (v.min === 44 && v.patch >= 1);
 }
 
 // zellij --version 출력 'zellij 0.44.1' → 0.44 이상인지.
@@ -198,6 +217,7 @@ export function parsePanes(text) {
 
 let zellijBin; // undefined: 아직 안 찾음, null: 없음
 let versionOk; // undefined: 모름(확인 중), true/false
+let zver; // undefined: 모름, 아니면 --version 원문 (focusSupported 로 본다)
 let versionAsked = false;
 let versionTries = 0;
 let versionRetryAt = 0;
@@ -214,7 +234,10 @@ function refreshTabs(names, now = Date.now()) {
     versionAsked = true;
     versionTries++;
     runner(zellijBin, ['--version'])
-      .then((v) => (versionOk = tabsSupported(v)))
+      .then((v) => {
+        zver = String(v);
+        versionOk = tabsSupported(v);
+      })
       .catch(() => {
         // 실패·시간 초과는 잠깐의 일일 수 있어 조금 뒤에 다시 묻는다. 여러 번 실패하면 그만둔다.
         if (versionTries >= VERSION_TRIES) versionOk = false;
@@ -242,6 +265,193 @@ function refreshTabs(names, now = Date.now()) {
       })
       .finally(() => inflight.delete(name));
   }
+}
+
+// --- 보고 있는 pane (#428, #427 도 쓴다) ---
+
+// list-clients 출력 → 붙은 클라이언트가 포커스한 pane 번호 Set ('18'). 머리가 다르면 null (모르는 모양), 머리만 있으면 빈 Set.
+// 셋째 열(RUNNING_COMMAND)은 공백이 섞일 수 있어 보지 않는다. terminal_ 이 아닌 pane(plugin_N)은 뺀다.
+export function parseClients(text) {
+  const lines = String(text ?? '').split('\n').map((l) => l.trim()).filter(Boolean);
+  if (!lines.length || !/^CLIENT_ID\s+ZELLIJ_PANE_ID\b/.test(lines[0])) return null;
+  const out = new Set();
+  for (const line of lines.slice(1)) {
+    const m = /^terminal_(\d+)$/.exec(line.split(/\s+/)[1] ?? '');
+    if (m) out.add(m[1]);
+  }
+  return out;
+}
+
+// 같은 세션을 동시에 물으면 하나의 promise 를 나눠 쓴다.
+const clientsInflight = new Map();
+
+// 세션에 붙은 클라이언트들이 포커스한 pane 번호. 모르면(이름 무효, zellij 없음, 실패, 시간 초과, 모르는 출력) null. reject 하지 않는다.
+// 끝남 알림을 낼 때만 부른다 (매 틱 아님). 버전 조건은 없다 (0.43.1 에서 확인).
+export function focusedPanes(session, { timeoutMs = RUN_TIMEOUT_MS } = {}) {
+  if (!validSession(session)) return Promise.resolve(null);
+  if (zellijBin === undefined) zellijBin = find() ?? null;
+  if (!zellijBin) return Promise.resolve(null);
+  const hit = clientsInflight.get(session);
+  if (hit) return hit;
+  let timer;
+  // execFile 의 timeout 과 별개로 한 번 더 막는다 (runner 가 끝나지 않아도 알림이 늦지 않게).
+  // unref 하지 않는다: 다른 일이 없으면 이벤트 루프가 먼저 비어 promise 가 끝나지 않는다. 끝나면 finally 에서 지운다.
+  const late = new Promise((resolve) => {
+    timer = setTimeout(() => resolve(null), timeoutMs);
+  });
+  const ask = runner(zellijBin, ['--session', session, 'action', 'list-clients']).then(parseClients, () => null);
+  const p = Promise.race([ask, late]).finally(() => {
+    clearTimeout(timer);
+    clientsInflight.delete(session);
+  });
+  clientsInflight.set(session, p);
+  return p;
+}
+
+// 끝남 알림을 낼 세션 중 지금 보고 있는 pane 의 세션을 뺀다 (#428). lookup(session) → Promise<Set|null>.
+// 이 기기(host 없음)의 attachable Zellij 세션이고, 그 pane 이 붙은 클라이언트의 포커스일 때만 뺀다. 나머지는 모두 남긴다.
+// Zellij 세션마다 lookup 은 한 번. null·reject 는 모르는 것으로 보고 알린다.
+export async function keepAlerts(list, lookup = focusedPanes) {
+  const target = (s) => {
+    const w = s?.where;
+    return !s?.host && w?.mux === 'zellij' && w.attachable === true && validSession(w.session) && PANE_RE.test(String(w.pane ?? '')) ? w : null;
+  };
+  const names = [...new Set(list.map(target).filter(Boolean).map((w) => w.session))];
+  if (!names.length) return list;
+  const seen = new Map(
+    await Promise.all(
+      names.map(async (name) => {
+        try {
+          return [name, await lookup(name)];
+        } catch {
+          return [name, null];
+        }
+      }),
+    ),
+  );
+  return list.filter((s) => {
+    const w = target(s);
+    const set = w ? seen.get(w.session) : null;
+    return !(set instanceof Set && set.has(String(w.pane)));
+  });
+}
+
+// --- o 키로 pane 포커스 (#427, Zellij 0.44.1 이상) ---
+
+let helpOk; // undefined: 아직 모름, true/false: focus-pane-id --help 결과
+// --help 가 실패·시간 초과면 VERSION_RETRY_MS 뒤에 다시 묻고, VERSION_TRIES 번 실패하면 이번 실행에는 그만둔다 (#420 버전 확인과 같게).
+let helpTries = 0;
+let helpRetryAt = 0;
+// 하위 명령을 모른다는 뜻이 분명한 실패는 바로 그만둔다.
+const UNKNOWN_SUB = /unrecognized subcommand|invalid subcommand|unexpected argument|Found argument .* which wasn't expected/i;
+let focusBusy = false;
+
+// list-panes --json 출력 → 플러그인이 아닌 pane 번호 Set. 모르는 모양이면 null.
+// 필드 이름(id, is_plugin)은 실제 0.44.1 출력으로 확인하지 못했다 (docs.rs cli.rs·zellij.dev 문서 기준).
+export function parsePaneIds(text) {
+  let json;
+  try {
+    json = JSON.parse(text);
+  } catch {
+    return null;
+  }
+  const list = Array.isArray(json) ? json : Array.isArray(json?.panes) ? json.panes : null;
+  if (!list) return null;
+  const out = new Set();
+  for (const p of list) {
+    if (!p || typeof p !== 'object' || p.is_plugin === true) continue;
+    const id = String(p.id ?? p.pane_id ?? '');
+    if (PANE_RE.test(id)) out.add(id);
+  }
+  return out;
+}
+
+// 명령 하나를 1초 안에. 시간 초과도 reject (runner 가 끝나지 않아도 o 가 막히지 않게).
+function runLimited(args, timeoutMs) {
+  let timer;
+  const late = new Promise((_, reject) => {
+    // unref 하지 않는다: 끝나지 않는 runner 를 기다리는 동안 이벤트 루프가 비어 promise 가 끝나지 않는다 (#428 과 같다). finally 에서 지운다.
+    timer = setTimeout(() => reject(new Error('timeout')), timeoutMs);
+  });
+  return Promise.race([runner(zellijBin, args), late]).finally(() => clearTimeout(timer));
+}
+
+// 포커스를 시도할 위치: 이 기기(host 없음)의 attachable Zellij 세션, 이름·pane 검사 통과.
+function focusTarget(s) {
+  const w = s?.where;
+  if (s?.host || w?.mux !== 'zellij' || w.attachable !== true) return null;
+  return validSession(w.session) && PANE_RE.test(String(w.pane ?? '')) ? w : null;
+}
+
+// o 키 (#427): Zellij 0.44.1 이상이면 고른 세션의 pane 으로 포커스한다. 에이전트에 키·글은 보내지 않는다.
+// 반환: null 이면 해당 없음(기존 whereAction), 'busy' 면 앞의 누름이 아직 진행 중(무시),
+// 아니면 Promise<{ key, vars, copy }>. 0.44.1 미만·--help 실패면 whereAction 결과로 끝난다. reject 하지 않는다.
+export function focusAction(s, { tty = true, timeoutMs = RUN_TIMEOUT_MS, now = Date.now() } = {}) {
+  const w = focusTarget(s);
+  if (!w) return null;
+  if (focusBusy) return 'busy';
+  if (zellijBin === undefined) zellijBin = find() ?? null;
+  if (!zellijBin) return null;
+  // 이미 안 되는 것을 알면 바로 기존 동작.
+  // 다시 물을 때가 아니면 누를 때마다 묻지 않는다.
+  if ((zver !== undefined && !focusSupported(zver)) || helpOk === false || (helpOk === undefined && now < helpRetryAt)) return null;
+  // 버전을 아직 모르면 #420 버전 확인과 같은 간격·횟수를 따른다 (그만뒀거나 기다리는 중이면 묻지 않는다).
+  if (zver === undefined && (versionOk === false || now < versionRetryAt)) return null;
+  focusBusy = true;
+  return runFocus(s, w, tty, timeoutMs, now)
+    .catch(() => whereAction(s, { tty }))
+    .finally(() => (focusBusy = false));
+}
+
+async function runFocus(s, w, tty, timeoutMs, now) {
+  const vars = { where: whereText(w) };
+  const copy = tty ? attachCmd(w) : null;
+  const fail = (key) => ({ key, vars, copy });
+  if (zver === undefined) {
+    try {
+      const v = String(await runLimited(['--version'], timeoutMs));
+      zver = v;
+      if (versionOk === undefined) versionOk = tabsSupported(v);
+    } catch {
+      // 버전을 모르면 이번에는 기존 동작. 60초 뒤 다시 묻고, 여러 번 실패하면 이번 실행에는 그만둔다.
+      versionTries++;
+      if (versionTries >= VERSION_TRIES) versionOk = false;
+      else versionRetryAt = now + VERSION_RETRY_MS;
+      return whereAction(s, { tty });
+    }
+  }
+  if (!focusSupported(zver)) return whereAction(s, { tty });
+  if (helpOk === undefined) {
+    try {
+      await runLimited(['action', 'focus-pane-id', '--help'], timeoutMs);
+      helpOk = true;
+    } catch (err) {
+      helpTries++;
+      const text = `${err?.message ?? ''}\n${err?.stderr ?? ''}`;
+      if (UNKNOWN_SUB.test(text) || helpTries >= VERSION_TRIES) helpOk = false;
+      else helpRetryAt = now + VERSION_RETRY_MS;
+    }
+  }
+  if (!helpOk) return whereAction(s, { tty });
+  // 누르기 직전에 pane 이 아직 있는지 다시 본다.
+  let ids;
+  try {
+    ids = parsePaneIds(await runLimited(['--session', w.session, 'action', 'list-panes', '--json'], timeoutMs));
+  } catch {
+    return fail('foot.focusFail');
+  }
+  if (!ids) return fail('foot.focusFail');
+  if (!ids.has(String(w.pane))) return { key: 'foot.focusGone', vars, copy: null };
+  // 붙은 화면이 없으면 포커스해도 보이지 않으므로 attach 명령을 복사한다.
+  const seen = await focusedPanes(w.session, { timeoutMs });
+  if (!(seen instanceof Set)) return fail('foot.focusFail');
+  if (!seen.size) return fail('foot.focusDetached');
+  try {
+    await runLimited(['--session', w.session, 'action', 'focus-pane-id', `terminal_${w.pane}`], timeoutMs);
+  } catch {
+    return fail('foot.focusFail');
+  }
+  return { key: 'foot.focused', vars, copy: null };
 }
 
 // 시험용: 뒤에서 돈 명령이 끝나기를 기다린다.
