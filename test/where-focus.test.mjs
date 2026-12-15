@@ -3,6 +3,7 @@
 // list-panes --json 모양은 docs.rs zellij-utils 0.44.1 cli.rs·zellij.dev 문서 기준, list-clients 는 0.43.1 실측 모양.
 import { test, afterEach } from 'node:test';
 import assert from 'node:assert/strict';
+import { execFileSync } from 'node:child_process';
 import { _setRunner, focusAction, focusSupported, parsePaneIds, whereAction, VERSION_RETRY_MS } from '../src/where.mjs';
 
 const BIN = '/usr/bin/zellij';
@@ -248,4 +249,18 @@ test('진행 중에 다시 누르면 무시하고 명령은 한 번만', async (
   assert.equal(calls.filter((c) => c === ARGV.focus).length, 1);
   // 끝나면 다시 누를 수 있다.
   assert.notEqual(focusAction(sess()), 'busy');
+});
+
+// 다른 handle 이 없는 따로 된 node 에서, 끝나지 않는 runner 도 시간 제한 뒤 focusFail 로 끝난다 (타이머가 이벤트 루프를 붙잡는다).
+test('끝나지 않는 runner: 따로 실행해도 시간 제한 뒤 focusFail', () => {
+  const url = new URL('../src/where.mjs', import.meta.url).href;
+  const code = `
+    const { _setRunner, focusAction } = await import(${JSON.stringify(url)});
+    _setRunner(async (f, a) => (a[0] === '--version' ? 'zellij 0.44.1' : a.includes('--help') ? 'ok' : new Promise(() => {})), () => '/usr/bin/zellij');
+    const w = { mux: 'zellij', session: 'sincere-magpie', pane: '18', tab: null, attachable: true };
+    const r = await focusAction({ id: 'a', where: w }, { timeoutMs: 50 });
+    process.stdout.write(r.key);
+  `;
+  const out = execFileSync(process.execPath, ['--input-type=module', '-e', code], { encoding: 'utf8', timeout: 10_000 });
+  assert.equal(out, 'foot.focusFail');
 });

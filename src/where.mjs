@@ -370,8 +370,8 @@ export function parsePaneIds(text) {
 function runLimited(args, timeoutMs) {
   let timer;
   const late = new Promise((_, reject) => {
+    // unref 하지 않는다: 끝나지 않는 runner 를 기다리는 동안 이벤트 루프가 비어 promise 가 끝나지 않는다 (#428 과 같다). finally 에서 지운다.
     timer = setTimeout(() => reject(new Error('timeout')), timeoutMs);
-    timer.unref?.();
   });
   return Promise.race([runner(zellijBin, args), late]).finally(() => clearTimeout(timer));
 }
