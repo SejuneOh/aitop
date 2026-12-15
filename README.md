@@ -17,6 +17,7 @@
 - **See who needs you.**
   - A waiting session jumps to the top and `n` takes you there.
   - Add `--notify=waiting,done,context` for desktop alerts, or `aitop --line` for a tmux status line.
+  - `o` shows which terminal a session runs in and, with Zellij 0.44.1 or later, moves focus to its pane. A `done` alert is skipped for the Zellij pane you are already looking at.
 - **Know which session is which.**
   - Every row shows the session name (your `/rename` or the tool's title).
   - `y` copies a resume command, and `--report sessions` prints yesterday's sessions with cost for your standup.
@@ -33,7 +34,7 @@
 - [Features](#features)
 - [Subagents](#subagents) · [Daily and monthly reports](#daily-and-monthly-reports) · [Session report](#session-report) · [Call tree](#call-tree)
 - [Notifications](#notifications) · [tmux status line](#tmux-status-line) · [Several Claude or Codex profiles](#several-claude-or-codex-profiles)
-- [Resume a session elsewhere](#resume-a-session-elsewhere) · [Remote hosts and WSL distros](#remote-hosts-and-wsl-distros) · [JSON output](#json-output) · [Language](#language) · [Measuring refresh time](#measuring-refresh-time)
+- [Resume a session elsewhere](#resume-a-session-elsewhere) · [Find a session's terminal](#find-a-sessions-terminal) · [Remote hosts and WSL distros](#remote-hosts-and-wsl-distros) · [JSON output](#json-output) · [Language](#language) · [Measuring refresh time](#measuring-refresh-time)
 - [What aitop can't see](#what-aitop-cant-see) · [How it differs from similar tools](#how-it-differs-from-similar-tools) · [Install](#install) · [License](#license)
 
 ## Quick start
@@ -75,7 +76,7 @@
 **Keys on the live screen**
 
 - `↑↓` select · `n` next session to check · `/` search · `s` sort · `g` group
-- `p` pin · `f` changed files · `v` artifacts (Enter views the source) · `a` waiting alerts on/off · `t` theme · `?` keys · `q` quit
+- `p` pin · `f` changed files · `v` artifacts (Enter views the source) · `o` where it runs (Zellij 0.44.1+: focus the pane) · `a` waiting alerts on/off · `t` theme · `?` keys · `q` quit
 - The key bar keeps its order at any width. When it runs short the less used keys drop out first (alerts, copy, cost, ended, pin, …, then `d`, `g`, `s`); `? keys` and `q quit` always stay, and every hidden key is listed under `?`. `⏎ detail` stays too, except on narrow screens where the preview line above already shows it. A non-default sort or group shows its value on the chip (`s sort:cost`, just `cost` when narrow).
 - On the first live run a one-line hint (`Tip: ⏎ detail · n next to check · ? keys`) shows in the key bar for 10 seconds. It does not block the screen and is remembered in `hints.json` in the cache folder, so it shows once.
 - The same keys work everywhere. `Enter` or `l` goes one level in (table → detail → list → diff or source), `Esc` or `h` one level out. `Esc` never quits; on the table it only clears the search. `↑↓ j k` moves one line, `PgUp PgDn space` one page, `Home End` to the first or last, in the table, lists, diff, source and help alike. On the table `Tab` moves to the detail pane when it is shown (nothing when folded or too small); in the detail it switches between changed files and artifacts. `←→` only changes the prompt tab in the file list.
@@ -107,6 +108,7 @@
 - **Prompt cache countdown** for Claude sessions waiting on you or idle: `cache 3:12` after the status text.
 - **Tool run time** while a session runs a tool: `Tool · Bash · 4m12s`.
 - **Waiting alerts**: blocked sessions jump to the top, with optional bell, desktop notification or hook command.
+- **Find the terminal**: the detail panel shows where a session runs (`zellij sincere-magpie · pane 18`), and `o` focuses that pane on Zellij 0.44.1 or later ([details](#find-a-sessions-terminal)).
 - **Tokens and cost** per session and for today / last 7 days, estimated at public API list prices. This is not your bill.
 - **Changed files and diffs** per session and per prompt.
 - **Artifacts** a Claude or Cowork session (or its subagents) published with the Artifact tool, with clickable links.
