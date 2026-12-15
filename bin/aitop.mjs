@@ -333,7 +333,7 @@ const out = process.stdout;
 const stdin = process.stdin;
 // 모니터 m (#441): 실시간 화면에서만. 닫혀 있으면 갱신마다 시스템 CPU·RAM 만 쌓고, 열려 있을 때만 프로세스·네트워크를 재고 초당 4번 그린다.
 const { createSysStat } = await import('../src/sysstat.mjs');
-const { createMonitorSampler, monitorTimer } = await import('../src/monitor.mjs');
+const { createMonitorSampler, fastRedraw, monitorTimer } = await import('../src/monitor.mjs');
 const sampler = createMonitorSampler({ stat: createSysStat() });
 view.monitorKey = true;
 if (process.platform === 'linux') {
@@ -360,7 +360,8 @@ const frames = frameTimer({
 
 function draw() {
   frames.sync();
-  monTimer.sync(Boolean(view.monitor));
+  // 모니터 위에 도움말(?)이 열려 있으면 빠른 타이머를 멈추고, 닫히면 다시 켠다.
+  monTimer.sync(fastRedraw(view));
   if (view.monitor) view.sys = sampler.view();
   // 키 처리가 지금 배치(layout.mjs)를 알 수 있게 마지막으로 그린 화면 크기를 남긴다.
   view.rows = out.rows;

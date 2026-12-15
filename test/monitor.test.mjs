@@ -13,7 +13,8 @@ makeClaudeHome();
 const { render } = await import('../src/ui.mjs');
 const { monitorScreen, monitorRows, sessionUsage, beatsPerMin, allBeats, beatSize, fmtBytes, fmtRate, monitorColumns } = await import('../src/ui/monitor.mjs');
 const { onKey, KEY } = await import('../src/keys.mjs');
-const { createMonitorSampler, monitorTimer } = await import('../src/monitor.mjs');
+const { createMonitorSampler, fastRedraw, monitorTimer } = await import('../src/monitor.mjs');
+const { filterSessions } = await import('../src/ui/table.mjs');
 const { helpContext, keysText, BAR_BY_ID } = await import('../src/help.mjs');
 const { tableChips } = await import('../src/ui/chrome.mjs');
 const { setLang, STRINGS } = await import('../src/i18n.mjs');
@@ -347,4 +348,104 @@ test('Codex: 답변·도구 호출·도구 결과마다 박동, token_count 의 
   codex.applyLine(st, { type: 'event_msg', timestamp: ts(3), payload: { type: 'agent_message', message: 'done' } });
   assert.deepEqual(st.beats.map((b) => [b.at - NOW, b.out]), [[1000, 40], [2000, 0], [3000, 0]]);
   assert.ok(!('beats' in codex.snapshot(st)));
+});
+
+// ---- 리뷰 1차 (#441) ----
+
+// bin 의 갱신 길(refreshNow → keepSelectionVisible)을 그대로 따른다: 검색어가 있으면 고른 세션이 검색 결과에 없을 때 첫 세션으로 바꾼다.
+function refreshPath(v) {
+  if (!v.filter) return;
+  const list = filterSessions(v.data.sessions, v.filter);
+  if (list.length && !list.some((s) => s.id === v.selectedId)) v.selectedId = list[0].id;
+}
+
+test('검색어가 걸려 있어도 모니터 Enter 는 고른 세션 상세에 남는다 (가려지면 검색어를 지운다)', () => {
+  const v = { ...keyView(), filter: 'api' };
+  const { act } = recorder();
+  act.select = (id) => (v.selectedId = id);
+  onKey(v, 'm', act);
+  render(v, 120, 40, NOW);
+  assert.ok(v.monitorIds.includes('c'), '모니터는 검색어와 상관없이 모든 세션');
+  v.monitorSel = 'c';
+  onKey(v, KEY.enter, act);
+  refreshPath(v);
+  assert.equal(v.selectedId, 'c', '다음 갱신 뒤에도 고른 세션');
+  assert.equal(v.focus, 'detail');
+  assert.equal(v.filter, '', '가린 검색어는 지운다');
+  // 검색어에 드는 세션이면 검색어는 남긴다.
+  const w = { ...keyView(), filter: 'api' };
+  const r2 = recorder();
+  r2.act.select = (id) => (w.selectedId = id);
+  onKey(w, 'm', r2.act);
+  render(w, 120, 40, NOW);
+  w.monitorSel = 'b';
+  onKey(w, KEY.enter, r2.act);
+  refreshPath(w);
+  assert.equal(w.selectedId, 'b');
+  assert.equal(w.filter, 'api');
+});
+
+test('표가 보이지 않는 크기(60x12, 59x11)에서는 Enter·↑↓ 가 아무 일도 하지 않고 한 쪽 줄 수도 지운다', () => {
+  for (const [W, H] of [[60, 12], [59, 11]]) {
+    const v = keyView();
+    const { calls, act } = recorder();
+    onKey(v, 'm', act);
+    render(v, 120, 40, NOW);
+    assert.ok(v.monitorPage > 1);
+    v.cols = W;
+    v.rows = H;
+    render(v, W, H, NOW);
+    assert.ok(!screen(v, W, H).some((l) => /상태 +세션/.test(l)), `${W}x${H} 표 없음`);
+    assert.deepEqual(v.monitorIds, []);
+    assert.equal(v.monitorPage, undefined);
+    onKey(v, KEY.down, act);
+    onKey(v, KEY.enter, act);
+    assert.equal(v.monitor, true, `${W}x${H}: Enter 로 닫히지 않는다`);
+    assert.ok(!calls.some((c) => c[0] === 'select'));
+  }
+});
+
+test('도움말이 모니터 위에 열리면 빠른 다시 그리기를 멈추고, 닫으면 다시 켠다', () => {
+  const v = keyView();
+  const { act } = recorder();
+  const live = new Set();
+  let n = 0;
+  const timer = monitorTimer({ onFrame: () => {}, setTimer: () => (live.add(++n), n), clearTimer: (id) => live.delete(id) });
+  const draw = () => timer.sync(fastRedraw(v));
+  onKey(v, 'm', act);
+  draw();
+  assert.equal(live.size, 1);
+  onKey(v, '?', act);
+  draw();
+  assert.equal(live.size, 0, '도움말 위에서는 멈춘다');
+  onKey(v, '?', act);
+  draw();
+  assert.equal(live.size, 1, '도움말을 닫으면 다시');
+  onKey(v, 'm', act);
+  draw();
+  assert.equal(live.size, 0);
+});
+
+test('닫았다가 2초 안에 다시 열어도 연 순간은 detail 로 잰다', () => {
+  let t = 0;
+  const stat = fakeStat();
+  const s = createMonitorSampler({ stat, now: () => t });
+  const view = { data: { sessions: sessions() }, monitor: true };
+  s.tick(view, { force: true });
+  assert.equal(stat.calls.at(-1).detail, true);
+  // 닫는다: bin 은 다음 갱신(간격 안)에서 tick 을 부르지만 재지는 않는다.
+  view.monitor = false;
+  t = 300;
+  assert.equal(s.tick(view), false);
+  // 다시 연다: bin 의 act.monitor(true) 가 force 로 부른다.
+  view.monitor = true;
+  t = 600;
+  assert.equal(s.tick(view, { force: true }), true);
+  assert.equal(stat.calls.at(-1).detail, true, '다시 연 순간도 detail');
+  // 갱신 사이에 tick 없이 닫고 바로 다시 열어도 (force) detail.
+  view.monitor = false;
+  view.monitor = true;
+  t = 900;
+  s.tick(view, { force: true });
+  assert.equal(stat.calls.at(-1).detail, true);
 });

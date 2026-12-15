@@ -261,7 +261,9 @@ export function monitorScreen(view, W, H, now = Date.now()) {
   const out = [];
   if (lay === 'min') {
     out.push(line(numbersLine(n, view), W));
-    view.monitorIds = monitorRows(n.sessions, n.sys).map((r) => r.s.id);
+    // 표가 없으니 고르기·Enter 가 할 일이 없다 (keys.mjs monitorKey).
+    view.monitorIds = [];
+    view.monitorPage = undefined;
     while (out.length < H) out.push(line([], W));
     return out.slice(0, H);
   }
@@ -273,7 +275,9 @@ export function monitorScreen(view, W, H, now = Date.now()) {
   out.push(...graphs(n, W, gh, now));
   const room = H - out.length;
   const rows = monitorRows(n.sessions, n.sys);
-  view.monitorIds = rows.map((r) => r.s.id);
+  // 표가 들어가지 않으면(60x12 등) 고를 행이 없다: 순서를 비우고 지난 한 쪽 줄 수도 지운다.
+  view.monitorIds = room >= TABLE_MIN ? rows.map((r) => r.s.id) : [];
+  view.monitorPage = undefined;
   if (room >= TABLE_MIN) {
     const c = monitorColumns(W, lay);
     out.push(line(rule(label(t('mon.sessions', { n: rows.length }), null, PALETTE.text), t('mon.cpuBasis'), W), W));

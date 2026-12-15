@@ -18,13 +18,15 @@ export function createMonitorSampler({ stat, now = Date.now, gapMs = SAMPLE_GAP_
   let wasOpen = false;
   return {
     // 갱신마다 부른다. force: 모니터를 연 순간처럼 간격과 상관없이 한 번 잰다. 잰 경우 true.
+    // 열림·닫힘은 재지 않고 넘어가는 호출에서도 기억한다. 그래서 닫았다 2초 안에 다시 열어도 연 순간으로 보고 detail 을 잰다.
     tick(view, { force = false } = {}) {
       const t = now();
       const open = Boolean(view.monitor);
-      // 열린 순간은 간격을 기다리지 않는다 (프로세스 숫자가 빨리 차게).
-      if (!force && !(open && !wasOpen) && t - last < gapMs) return false;
-      const opened = open && !wasOpen;
+      // force 는 bin 이 모니터를 연 순간에만 준다: 늘 detail 로 잰다.
+      const opened = open && (!wasOpen || force);
       wasOpen = open;
+      // 열린 순간은 간격을 기다리지 않는다 (프로세스 숫자가 빨리 차게).
+      if (!force && !opened && t - last < gapMs) return false;
       last = t;
       if (!open || (!opened && t - lastDetail < detailGapMs)) {
         stat.sample({ detail: false });
@@ -39,6 +41,9 @@ export function createMonitorSampler({ stat, now = Date.now, gapMs = SAMPLE_GAP_
     view: () => ({ latest: stat.latest(), series: stat.series(), procs: stat.procs() }),
   };
 }
+
+// 빠른 다시 그리기가 필요한지: 모니터가 열려 있고 그 위에 도움말(?)이 덮이지 않았을 때만.
+export const fastRedraw = (view) => Boolean(view.monitor) && !view.help;
 
 // 모니터가 열려 있는 동안만 도는 다시 그리기 타이머. sync(open) 을 그릴 때마다 부른다.
 // 타이머는 unref 하지 않는다 (시험이 기다리는 타이머를 unref 하면 macOS·Windows CI 에서 먼저 끝난다).

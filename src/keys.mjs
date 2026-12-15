@@ -8,6 +8,7 @@ import { turnTabs, visibleFiles } from './turns.mjs';
 import { sectionOf, viewDetailOpen, viewLayout } from './ui/layout.mjs';
 import { nextGroup, nextSort, togglePin } from './order.mjs';
 import { openArtifactSource } from './sources/artifact-source.mjs';
+import { filterSessions } from './ui/table.mjs';
 
 export const KEY = { up: '\x1b[A', down: '\x1b[B', right: '\x1b[C', left: '\x1b[D', pageUp: '\x1b[5~', pageDown: '\x1b[6~', home: '\x1b[H', end: '\x1b[F', esc: '\x1b', enter: '\r', tab: '\t', ctrlC: '\x03', backspace: '\x7f' };
 
@@ -336,6 +337,9 @@ function closeMonitor(view, act) {
 
 // 모니터에서 고르기·상세·닫기. 순서와 한 쪽 줄 수는 마지막으로 그린 모니터가 남긴다 (view.monitorIds, view.monitorPage).
 // Enter 는 모니터를 닫고 그 세션을 표에서 고른 뒤 상세로 들어간다 (기존 상세 화면 그대로).
+// 모니터는 검색어와 상관없이 PC 전체를 보이므로, 고른 세션이 검색어에 가려지면 표의 Esc 처럼 검색어를 지운다
+// (그러지 않으면 다음 갱신의 keepSelectionVisible 이 검색 결과 첫 세션으로 바꿔 다른 상세가 보인다).
+// 표가 보이지 않는 크기(view.monitorIds 가 빔)에서는 아무 일도 하지 않는다.
 function monitorKey(view, key, act) {
   if (key === 'm' || key === KEY.esc) return closeMonitor(view, act);
   const ids = view.monitorIds ?? [];
@@ -349,6 +353,7 @@ function monitorKey(view, key, act) {
   if (isEnter(key)) {
     const id = ids.includes(view.monitorSel) ? view.monitorSel : ids[0];
     if (id == null) return;
+    if (view.filter && !filterSessions(view.data?.sessions ?? [], view.filter).some((s) => s.id === id)) view.filter = '';
     closeMonitor(view, act);
     if (act?.select) act.select(id);
     else view.selectedId = id;
