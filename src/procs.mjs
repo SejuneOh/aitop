@@ -73,11 +73,18 @@ export function joinPaths(tokens, exists = existsSync) {
 }
 
 // ps -axo pid=,command= 출력을 { pid, argv } 목록으로. withPpid 면 pid 다음 칸을 부모 pid 로 읽는다 (-o pid=,ppid=,command=).
-export function parsePs(text, exists = existsSync, withPpid = false) {
+// withUsage 면 부모 pid 다음 두 칸을 %cpu·rss 로 읽는다 (-o pid=,ppid=,%cpu=,rss=,command=, 모니터 #439).
+//   cpu: ps 의 %cpu 그대로 (한 코어 = 100, macOS 는 최근 1분쯤의 감쇠 평균). rss: 바이트 (ps 는 KB 로 준다).
+export function parsePs(text, exists = existsSync, withPpid = false, withUsage = false) {
   const out = [];
+  const re = withUsage ? /^\s*(\d+)\s+(\d+)\s+([\d.,]+)\s+(\d+)\s+(.+)$/ : withPpid ? /^\s*(\d+)\s+(\d+)\s+(.+)$/ : /^\s*(\d+)\s+(.+)$/;
   for (const line of String(text).split('\n')) {
-    const m = withPpid ? /^\s*(\d+)\s+(\d+)\s+(.+)$/.exec(line) : /^\s*(\d+)\s+(.+)$/.exec(line);
+    const m = re.exec(line);
     if (!m) continue;
+    if (withUsage) {
+      out.push({ pid: Number(m[1]), ppid: Number(m[2]), argv: joinPaths(m[5].trim().split(/\s+/), exists), cpu: Number(m[3].replace(",", ".")), rss: Number(m[4]) * 1024 });
+      continue;
+    }
     const cmd = withPpid ? m[3] : m[2];
     out.push({ pid: Number(m[1]), ...(withPpid ? { ppid: Number(m[2]) } : {}), argv: joinPaths(cmd.trim().split(/\s+/), exists) });
   }
@@ -112,7 +119,8 @@ function listProc() {
 function listPs() {
   try {
     // 부모 pid 도 같은 호출로 받는다 (claude -p 실행의 부모 세션 찾기, parentPid). 프로세스 호출 수는 그대로다.
-    return parsePs(run('ps', ['-axww', '-o', 'pid=,ppid=,command=']), existsSync, true);
+    // %cpu·rss 도 같은 호출로 받는다 (모니터의 세션별 CPU·RAM, #439). command 는 마지막 칸이어야 공백을 품을 수 있다.
+    return parsePs(run('ps', ['-axww', '-o', 'pid=,ppid=,%cpu=,rss=,command=']), existsSync, true, true);
   } catch {
     return [];
   }
@@ -152,6 +160,15 @@ function cwdOf(pid) {
   // 실패(lsof 없음, 시간 초과)는 기억하지 않고 다음 갱신에 다시 묻는다.
   if (cwd) cwdCache.set(pid, cwd);
   return cwd;
+}
+
+// 모니터(#439)용: 지금 프로세스 목록을 새로 훑지 않고 이미 받는 목록(scanAll, 같은 TTL)으로 준다.
+// kind: 'proc'(Linux·WSL, 항목은 { pid, argv }), 'ps'(macOS, ppid·cpu·rss 포함), 'cim'(Windows, ppid·start·cpuMs·rss 포함), 그 밖은 null.
+// at: 그 목록을 받은 시각(ms). Windows 는 CPU 시간 차이를 이 시각 차이로 나눈다.
+export function processTable() {
+  if (win) return { kind: 'cim', list: scanAll(), at: win.at?.() ?? null };
+  const list = scanAll();
+  return { kind: HAS_PROC ? 'proc' : OS === 'darwin' ? 'ps' : null, list, at: scan.at };
 }
 
 // 작업 폴더는 일치한 프로세스만 읽는다.
@@ -418,8 +435,8 @@ export const WIN_FAIL_LIMIT = 3;
 export const CIM_SCRIPT = [
   "$ErrorActionPreference = 'Stop'",
   "$e = [datetime]'1970-01-01'",
-  '$l = @(Get-CimInstance Win32_Process -Property ProcessId,ParentProcessId,Name,CommandLine,CreationDate | ForEach-Object {',
-  '  [pscustomobject]@{ p = $_.ProcessId; q = $_.ParentProcessId; n = $_.Name; c = $_.CommandLine; s = if ($_.CreationDate) { [long]($_.CreationDate.ToUniversalTime() - $e).TotalMilliseconds } else { $null } }',
+  '$l = @(Get-CimInstance Win32_Process -Property ProcessId,ParentProcessId,Name,CommandLine,CreationDate,KernelModeTime,UserModeTime,WorkingSetSize | ForEach-Object {',
+  '  [pscustomobject]@{ p = $_.ProcessId; q = $_.ParentProcessId; n = $_.Name; c = $_.CommandLine; s = if ($_.CreationDate) { [long]($_.CreationDate.ToUniversalTime() - $e).TotalMilliseconds } else { $null }; t = [long](([double]$_.KernelModeTime + [double]$_.UserModeTime) / 10000); w = [long]$_.WorkingSetSize }',
   '})',
   '[Convert]::ToBase64String([Text.Encoding]::UTF8.GetBytes((ConvertTo-Json -InputObject $l -Compress -Depth 2)))',
 ].join('\n');
@@ -480,6 +497,7 @@ export function splitCommandLine(line) {
 }
 
 // CIM 출력(base64 로 감싼 JSON, 또는 JSON 그대로)을 { pid, ppid, name, argv, start } 목록으로.
+// 모니터(#439)용 칸이 있으면 cpuMs(커널+사용자 CPU 시간, ms. CIM 은 100ns 단위라 스크립트에서 나눈다)·rss(WorkingSetSize, 바이트)를 더한다.
 // 명령줄을 읽을 수 없는 프로세스(다른 사용자, 보호된 프로세스)는 이름만 argv 로 둔다.
 export function parseCim(text) {
   let raw = String(text ?? '').trim();
@@ -492,7 +510,15 @@ export function parseCim(text) {
     if (!Number.isInteger(pid) || pid <= 0) continue;
     const argv = x.c ? splitCommandLine(x.c) : x.n ? [String(x.n)] : [];
     if (!argv.length) continue;
-    out.push({ pid, ppid: Number.isInteger(x.q) ? x.q : null, name: x.n ?? null, argv, start: Number.isFinite(x.s) ? x.s : null });
+    out.push({
+      pid,
+      ppid: Number.isInteger(x.q) ? x.q : null,
+      name: x.n ?? null,
+      argv,
+      start: Number.isFinite(x.s) ? x.s : null,
+      ...(Number.isFinite(x.t) ? { cpuMs: x.t } : {}),
+      ...(Number.isFinite(x.w) ? { rss: x.w } : {}),
+    });
   }
   return out;
 }
@@ -581,6 +607,8 @@ export function createWinScanner({ runSync = runCimSync, runAsync = runCimAsync,
       return st.ok;
     },
     ms: () => st?.ms ?? null,
+    // 지금 목록을 받은 시각(ms). 모니터가 CPU 시간 차이를 나눌 때 쓴다 (#439). 아직 없으면 null.
+    at: () => st?.at ?? null,
     // 마지막으로 목록을 버린 이유: 'timeout' · 'error', 성공했으면 null.
     error: () => st?.error ?? null,
     startOf(pid) {
