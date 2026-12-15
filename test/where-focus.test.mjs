@@ -182,11 +182,43 @@ test('터미널이 아니면 실패해도 복사하지 않는다', async () => {
   assert.equal((await focusAction(sess(), { tty: false })).copy, null);
 });
 
-test('버전 확인이 실패하면 이번은 기존 동작, 다음 누름에 다시 묻는다', async () => {
-  const calls = fake({ version: new Error('timeout') });
-  assert.deepEqual(await focusAction(sess()), whereAction(sess()));
-  await focusAction(sess());
-  assert.deepEqual(calls, [ARGV.version, ARGV.version]);
+test('버전 확인이 실패하면 기존 동작이고, 60초 뒤 다시 묻고, 세 번 실패하면 이번 실행에는 그만둔다', async () => {
+  const calls = fake({ version: 'hang' });
+  const vers = () => calls.filter((c) => c === ARGV.version).length;
+  let now = 1_000_000;
+  assert.deepEqual(await focusAction(sess(), { now, timeoutMs: 20 }), whereAction(sess()));
+  assert.equal(vers(), 1);
+  // 60초 안의 누름은 명령 0, 기존 동작(null).
+  assert.equal(focusAction(sess(), { now: now + VERSION_RETRY_MS - 1 }), null);
+  assert.equal(calls.length, 1);
+  now += VERSION_RETRY_MS;
+  await focusAction(sess(), { now, timeoutMs: 20 });
+  now += VERSION_RETRY_MS;
+  await focusAction(sess(), { now, timeoutMs: 20 });
+  assert.equal(vers(), 3);
+  assert.equal(focusAction(sess(), { now: now + VERSION_RETRY_MS * 10 }), null);
+  assert.equal(calls.length, 3);
+});
+
+test('버전 확인이 한 번 실패해도 60초 뒤 성공하면 포커스한다', async () => {
+  let fail = true;
+  const calls = fake();
+  _setRunner(async (file, args) => {
+    const line = args.join(' ');
+    calls.push(line);
+    if (line === ARGV.version) {
+      if (fail) throw new Error('timeout');
+      return 'zellij 0.44.1';
+    }
+    if (line === ARGV.panes) return PANES;
+    if (line === ARGV.clients) return CLIENTS_ONE;
+    return '';
+  }, () => BIN);
+  const now = 1_000_000;
+  assert.deepEqual(await focusAction(sess(), { now }), whereAction(sess()));
+  fail = false;
+  assert.equal((await focusAction(sess(), { now: now + VERSION_RETRY_MS })).key, 'foot.focused');
+  assert.equal(calls.filter((c) => c === ARGV.version).length, 2);
 });
 
 test('무효 이름·attachable false·원격·pane 이상·zellij 없음·위치 없음이면 해당 없음(null), 명령 0', () => {

@@ -395,6 +395,8 @@ export function focusAction(s, { tty = true, timeoutMs = RUN_TIMEOUT_MS, now = D
   // 이미 안 되는 것을 알면 바로 기존 동작.
   // 다시 물을 때가 아니면 누를 때마다 묻지 않는다.
   if ((zver !== undefined && !focusSupported(zver)) || helpOk === false || (helpOk === undefined && now < helpRetryAt)) return null;
+  // 버전을 아직 모르면 #420 버전 확인과 같은 간격·횟수를 따른다 (그만뒀거나 기다리는 중이면 묻지 않는다).
+  if (zver === undefined && (versionOk === false || now < versionRetryAt)) return null;
   focusBusy = true;
   return runFocus(s, w, tty, timeoutMs, now)
     .catch(() => whereAction(s, { tty }))
@@ -411,7 +413,10 @@ async function runFocus(s, w, tty, timeoutMs, now) {
       zver = v;
       if (versionOk === undefined) versionOk = tabsSupported(v);
     } catch {
-      // 버전을 모르면 이번에는 기존 동작 (다음 누름에 다시 묻는다).
+      // 버전을 모르면 이번에는 기존 동작. 60초 뒤 다시 묻고, 여러 번 실패하면 이번 실행에는 그만둔다.
+      versionTries++;
+      if (versionTries >= VERSION_TRIES) versionOk = false;
+      else versionRetryAt = now + VERSION_RETRY_MS;
       return whereAction(s, { tty });
     }
   }
