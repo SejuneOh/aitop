@@ -589,6 +589,10 @@ Claude Code 세션 하나를 지시 → 도구 호출 → 서브에이전트(그
 | `done` | 한 작업에서 작업 중이던 시간의 합(응답 대기 시간은 뺀다)이 3분(설정 파일 `doneMinutes`) 이상인 세션이 다음 지시 대기가 되고, 그 대기가 5초 이어질 때 한 번 |
 | `context` | 컨텍스트 사용률이 90% 를 넘을 때 한 번. 85% 아래로 내려가면(압축 등) 다시 알린다 |
 
+- `done` 데스크톱 알림은 그 세션을 보고 있으면 생략한다: 그 Zellij 세션에 붙은 화면 중 하나가 바로 그 pane 에 포커스되어 있을 때 (`zellij action list-clients`, `done` 알림을 낼 때만 묻는다). 이 기기의 Zellij 세션만.
+- 확인이 실패하거나 1초를 넘거나 확인할 수 없는 세션(원격, 이상한 이름, zellij 없음)이면 알린다. `waiting`·`context` 는 생략하지 않고, `--on-waiting` 명령은 그대로 돈다.
+- 끄려면 `--no-skip-focused` 또는 설정 파일 `"skipFocused": false` (`--skip-focused` 로 다시 켠다).
+
 <details>
 <summary>세부: 알리지 않는 경우, 종류 고르는 순서</summary>
 
@@ -1142,6 +1146,7 @@ Claude Desktop 의 에이전트 모드(Cowork) 세션도 표에 보인다. TOOL 
 | `notify` | true · false · 종류 배열 (`["waiting", "done", "context"]`) | `--notify` · `--notify=<종류>` · `--no-notify` |
 | `doneMinutes` | 0 보다 큰 수 (분, 기본 3) | 없음. `done` 알림을 띄우려면 작업 중이 이만큼 이어져야 한다 |
 | `onWaiting` | 명령 문자열 | `--on-waiting` · `--no-on-waiting` |
+| `skipFocused` | true (기본) · false | `--skip-focused` · `--no-skip-focused`. 보고 있는 Zellij pane 의 `done` 데스크톱 알림을 생략한다 |
 | `debug` | true · false | `--debug` · `--no-debug`, `AITOP_DEBUG=1`·`0` |
 | `budgetDay` | 0 보다 큰 수 (달러) | `--budget-day <usd>` · `--budget-day=<usd>` · `--no-budget-day`, `AITOP_BUDGET_DAY` |
 | `hideIdleTools` | true (기본) · false | 없음. 실행 중 세션이 없고 7일 동안 쓰지 않은 도구를 도구 줄에서 숨긴다 |

@@ -98,6 +98,8 @@ const HELP_KO = {
                    기다리면 한 번. context: 컨텍스트가 90% 를 넘으면 한 번 (85% 아래로 내려가면 다시)`,
   'hall.onWaiting': `  aitop --on-waiting <명령>  알릴 일이 생기면 /bin/sh -c (Windows 는 cmd.exe /c) 로 명령을 실행한다 (내 권한으로 실행, 10초 제한). 종류는 --notify 를 따른다 (--no-notify 여도)
                    세션 정보는 환경변수로만: AITOP_EVENT(waiting|done|context) AITOP_TOOL AITOP_PROJECT AITOP_SESSION_ID AITOP_CWD AITOP_WAITING_FOR AITOP_HOST(원격 세션만) AITOP_WHERE(터미널 위치)`,
+  'hall.skipFocused': `  aitop --no-skip-focused  끝남(done) 데스크톱 알림을 늘 띄운다. 기본(--skip-focused)은 그 세션의 Zellij pane 을 붙은 화면에서 보고 있으면 생략한다
+                   (이 기기의 Zellij 세션만, 확인이 실패하거나 1초 넘으면 알린다, 설정 파일 skipFocused). 응답 대기·컨텍스트 알림과 --on-waiting 명령은 생략하지 않는다`,
   'hall.showRequests': `  aitop --show-requests  응답 대기 요청 전체를 상세 패널·--json 에 보인다 (AITOP_SHOW_REQUESTS=1). 비밀값 가림은 최선일 뿐이라 명령 속 비밀값이 보일 수 있다`,
   'hall.budgetDay': `  aitop --budget-day <달러>  하루 예산. 헤더에 오늘 $12.30/$50 처럼 보이고, 오늘 끝 예상 비용(오늘 + 최근 속도 × 자정까지, 늘 API 환산)이
                    80% 를 넘으면 '예상 $45', 100% 를 넘으면 '예상 $60!' 로 알린다 (AITOP_BUDGET_DAY, 설정 파일 budgetDay)`,
@@ -105,7 +107,7 @@ const HELP_KO = {
                    auto(기본)는 COLORFGBG 로 dark·light 를 고른다 (AITOP_THEME, 설정 파일 theme). contrast 는 흰 배경에서 글자가 안 보인다`,
   'hall.colorBlind': `  aitop --color-blind  적록 색약용 색. 응답 대기·돈·경고·diff 를 노랑·파랑 계열로 가른다 (AITOP_COLOR_BLIND=1, 설정 파일 colorBlind). --theme 과 함께 쓴다`,
   'hall.lang': `  aitop --lang ko|en  화면·--help·--doctor·오류 문구의 언어 (AITOP_LANG, 설정 파일 lang, 없으면 LC_ALL·LC_MESSAGES·LANG 이 ko 로 시작할 때 한국어)`,
-  'hall.noFlags': `  aitop --no-bell · --no-all · --no-show-requests · --no-notify · --no-on-waiting · --no-budget-day · --no-debug · --no-color-blind · --no-remote  설정 파일에서 켠 값을 이번 실행만 끈다`,
+  'hall.noFlags': `  aitop --no-bell · --no-all · --no-show-requests · --no-notify · --no-on-waiting · --no-budget-day · --no-debug · --no-color-blind · --no-remote · --no-skip-focused  설정 파일에서 켠 값을 이번 실행만 끈다`,
   'hall.debug': `  aitop --debug    디버그 로그를 남긴다 (AITOP_DEBUG=1, 설정 파일 debug). 기록 형식이 바뀌어 값이 빌 때 원인 확인용
                    {logPath} (1MB 넘으면 .1 로 하나만 남김, 오류 이름·파일 이름만 쓰고 비밀값은 가림)`,
   'hall.printConfig': `  aitop --print-config  설정 값마다 값과 출처(flag/env/file/default), 설정 파일 위치를 보인다 (--json 과 함께 쓸 수 있다)`,
@@ -117,6 +119,7 @@ const HELP_KO = {
   'hall.config': `  설정 파일: {configPath}
     예) { "theme": "light", "icons": "plain", "bell": true, "notify": true, "onWaiting": "say 대기", "budgetDay": 50, "ambiguous": "wide", "hideIdleTools": false }
     notify 에 ["waiting", "done", "context"] 처럼 종류를 주면 그 종류만 알린다. doneMinutes: done 알림 기준 작업 시간(분, 기본 3)
+    skipFocused: 보고 있는 Zellij pane 의 done 데스크톱 알림을 생략한다 (기본 true, false 면 늘 알린다)
     hideIdleTools: 실행 중 세션이 없고 7일 동안 쓰지 않은 도구를 헤더 아래 도구 줄에서 숨긴다 (기본 true, false 면 늘 셋 다)
     claudeDirs, codexHomes: 읽을 Claude 설정 폴더·Codex 홈 목록 (예: ["~/.claude", "~/.claude-work"], 기본 ~/.claude, ~/.codex).
       AITOP_CLAUDE_DIRS, AITOP_CODEX_HOMES 에 경로를 : (Windows 는 ;) 로 이어 주면 설정 파일보다 먼저 쓴다.
@@ -173,6 +176,8 @@ const HELP_EN = {
                    over 3 minutes (config doneMinutes, approval waits not counted) waits for its next instruction. context: once when context passes 90% (again after it drops below 85%)`,
   'hall.onWaiting': `  aitop --on-waiting <cmd>  run a command with /bin/sh -c (cmd.exe /c on Windows) when there is something to notify (runs as you, 10 second limit). Follows the --notify kinds (even with --no-notify)
                    Session info is passed only in env vars: AITOP_EVENT(waiting|done|context) AITOP_TOOL AITOP_PROJECT AITOP_SESSION_ID AITOP_CWD AITOP_WAITING_FOR AITOP_HOST(remote sessions only) AITOP_WHERE(terminal location)`,
+  'hall.skipFocused': `  aitop --no-skip-focused  always show the done desktop notification. By default (--skip-focused) it is skipped while an attached client is looking at that session's Zellij pane
+                   (local Zellij sessions only; shown when the check fails or takes over 1 second; config skipFocused). Waiting and context alerts and the --on-waiting command are never skipped`,
   'hall.showRequests': `  aitop --show-requests  show full waiting requests in the detail panel and --json (AITOP_SHOW_REQUESTS=1). Secret masking is best effort, so secrets in commands may show`,
   'hall.budgetDay': `  aitop --budget-day <usd>  daily budget. The header shows today $12.30/$50, and it warns when the projected end-of-day cost (today + recent rate until midnight, always API cost)
                    passes 80%, and in the warning color with ! past 100% (AITOP_BUDGET_DAY, config budgetDay)`,
@@ -180,7 +185,7 @@ const HELP_EN = {
                    (text at 7:1 or more, color blind safe). auto (default) picks dark or light from COLORFGBG (AITOP_THEME, config theme). contrast is unreadable on a white background`,
   'hall.colorBlind': `  aitop --color-blind  red-green color blind palette. Waiting, money, warnings and diffs use yellow and blue (AITOP_COLOR_BLIND=1, config colorBlind). Works with --theme`,
   'hall.lang': `  aitop --lang ko|en  language for the screen, --help, --doctor and error messages (AITOP_LANG, config lang, else Korean when LC_ALL, LC_MESSAGES or LANG starts with ko)`,
-  'hall.noFlags': `  aitop --no-bell · --no-all · --no-show-requests · --no-notify · --no-on-waiting · --no-budget-day · --no-debug · --no-color-blind · --no-remote  turn off a config file setting for this run`,
+  'hall.noFlags': `  aitop --no-bell · --no-all · --no-show-requests · --no-notify · --no-on-waiting · --no-budget-day · --no-debug · --no-color-blind · --no-remote · --no-skip-focused  turn off a config file setting for this run`,
   'hall.debug': `  aitop --debug    write a debug log (AITOP_DEBUG=1, config debug). Useful when a log format changes and values go blank
                    {logPath} (keeps one .1 file past 1MB, writes only error and file names, masks secrets)`,
   'hall.printConfig': `  aitop --print-config  show each setting with its value, source (flag/env/file/default) and the config file path (works with --json)`,
@@ -192,6 +197,7 @@ const HELP_EN = {
   'hall.config': `  Config file: {configPath}
     e.g. { "theme": "light", "icons": "plain", "bell": true, "notify": true, "onWaiting": "say waiting", "budgetDay": 50, "ambiguous": "wide", "hideIdleTools": false, "lang": "en" }
     notify can also be a list like ["waiting", "done", "context"] to pick the kinds. doneMinutes: busy time (minutes, default 3) before a done notice
+    skipFocused: skip the done desktop notification for a Zellij pane you are looking at (default true, false always notifies)
     hideIdleTools: hide tools with no running session and no use in 7 days from the tool line under the header (default true, false always shows all)
     claudeDirs, codexHomes: Claude config folders and Codex homes to read (e.g. ["~/.claude", "~/.claude-work"], default ~/.claude, ~/.codex).
       AITOP_CLAUDE_DIRS and AITOP_CODEX_HOMES take paths joined with : (; on Windows) and win over the config file.

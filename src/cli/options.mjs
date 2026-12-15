@@ -48,6 +48,8 @@ export const OPTION_TABLE = [
   { name: '--remote', value: 'required', by: 'remote', group: 'remote', help: 'hall.remote', summary: 'hsum.remote' },
   { name: '--no-remote', value: null, by: 'remote', group: 'off', help: 'hall.noFlags', summary: null },
   { name: '--statusline', value: null, by: 'statusline', group: 'line', help: 'hall.statusline', summary: null },
+  { name: '--skip-focused', value: null, by: 'bin', group: 'alert', help: 'hall.skipFocused', summary: null },
+  { name: '--no-skip-focused', value: null, by: 'bin', group: 'off', help: 'hall.noFlags', summary: null },
 ];
 
 // bin 이 Set 으로 바로 보는 값 없는 옵션 (짧은 이름 포함). 다른 모듈이 먼저 꺼내는 옵션은 들어가지 않는다.

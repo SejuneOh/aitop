@@ -121,6 +121,8 @@ export const KEYS = {
   // done 알림을 띄우려면 작업 중이 이어져야 하는 시간(분).
   doneMinutes: { ok: (v) => typeof v === 'number' && Number.isFinite(v) && v > 0, expect: 'cfg.positive', def: 3 },
   onWaiting: { ok: (v) => typeof v === 'string' && v.trim() !== '', expect: 'cfg.command', def: null },
+  // 끝남(done) 데스크톱 알림을, 그 세션의 Zellij pane 을 지금 보고 있으면 생략한다 (#428). --on-waiting 명령은 그대로 돈다.
+  skipFocused: { ok: bool, expect: BOOL, def: true },
   debug: { ok: bool, expect: BOOL, def: false, env: ['AITOP_DEBUG', (v) => (v === '1' ? true : v === '0' ? false : undefined)], envProblem: true, envExpect: ['1', '0'] },
   budgetDay: { ok: (v) => typeof v === 'number' && Number.isFinite(v) && v > 0, expect: 'cfg.positive', def: null, env: ['AITOP_BUDGET_DAY', (v) => usd(v) ?? undefined], envProblem: true },
   // colorBlind 는 적록 색약 팔레트(ui/theme.mjs)를 고른다. theme(밝기)과 따로 정한다.
