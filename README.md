@@ -612,7 +612,8 @@ The detail panel shows where the agent runs, for example `zellij sincere-magpie 
 - Read from the session process's `/proc/<pid>/environ`, only `ZELLIJ_SESSION_NAME`, `ZELLIJ_PANE_ID`, `HERDR_PANE_ID`, `TMUX` and `TMUX_PANE`, once per process.
 - Linux and WSL (Linux agents) only. Empty on macOS and Windows, for ended sessions and for tools without a pid.
 - With Zellij 0.44 or later installed, the tab name is added (`zellij action list-panes`, cached 10 s, 1 s time limit).
-- `o` shows the location in a toast and, for a Zellij session, copies `zellij attach <session>` with OSC 52. It runs nothing and does not move focus.
+- `o` shows the location in a toast and, for a Zellij session, copies `zellij attach <session>` with OSC 52.
+- With Zellij 0.44.1 or later, `o` on a local Zellij session moves focus to that pane instead (`zellij action focus-pane-id terminal_<N>`). Just before, it checks that the pane still exists (`list-panes`) and that a client is attached (`list-clients`). One press runs one attempt, 1 s limit per command; presses while it runs are ignored. With no attached client, or when focusing fails, it copies `zellij attach <session>` instead. Nothing is typed into the agent. Remote sessions, odd session names and older Zellij keep the toast and copy above.
 - Desktop alerts, `AITOP_WHERE` for `--on-waiting` and `where` in `--json` (`{ mux, session, pane, tab }`, `null` if unknown) carry the same location.
 
 ## Remote hosts and WSL distros
