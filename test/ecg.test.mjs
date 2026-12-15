@@ -148,6 +148,15 @@ test('경계: 폭 1·높이 1, 값 없음, 0 크기, 창이 값 간격보다 작
   assert.deepEqual(ecgSeries({ samples: shuffled, now: NOW, windowMs: WIN, width: 10, height: 2 }), ecgSeries({ samples: ramp, now: NOW, windowMs: WIN, width: 10, height: 2 }));
 });
 
+test('null·배열 아닌 입력은 값 없음으로 본다', () => {
+  for (const bad of [null, 5, 'x', {}]) {
+    const a = ecgSeries({ samples: bad, now: NOW, windowMs: WIN, width: 7, height: 3 });
+    shapeOk(a, 7, 3);
+    assert.deepEqual(text(a), ['       ', '       ', '       ']);
+    shapeOk(ecgBeats({ beats: bad, now: NOW, windowMs: WIN, width: 7, height: 3 }), 7, 3);
+  }
+});
+
 test('5개 팔레트: 선 focus, 주의 caution, 박동 work 를 지금 팔레트에서 읽는다', () => {
   const before = THEME;
   try {
