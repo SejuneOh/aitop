@@ -17,9 +17,12 @@ import { suggest } from '../src/suggest.mjs';
 const OLD_KNOWN = ['-h', '--help', '-v', '--version', '--once', '--all', '--json', '--doctor', '--bell', '--show-requests', '--print-config', '--no-bell', '--no-all', '--no-show-requests', '--debug', '--no-debug', '--color-blind', '--no-color-blind'];
 const OLD_OPTIONS = [...OLD_KNOWN.filter((o) => o.startsWith('--')), '--theme', '--lang', '--notify', '--no-notify', '--on-waiting', '--no-on-waiting', '--budget-day', '--no-budget-day', '--line', '--line-width', '--report', '--by', '--days', '--months', '--since', '--plan', '--md', '--show-prompts', '--remote', '--no-remote', '--statusline'];
 
+// 표로 옮긴 뒤 끝에 더한 옵션 (#428). 예전 순서는 그대로 앞에 둔다.
+const ADDED = ['--skip-focused', '--no-skip-focused'];
+
 test('표에서 만든 KNOWN 과 제안 후보가 예전 배열과 같다 (순서 포함)', () => {
-  assert.deepEqual([...KNOWN], OLD_KNOWN);
-  assert.deepEqual(SUGGEST, OLD_OPTIONS);
+  assert.deepEqual([...KNOWN], [...OLD_KNOWN, ...ADDED]);
+  assert.deepEqual(SUGGEST, [...OLD_OPTIONS, ...ADDED]);
 });
 
 test('표의 행: 이름은 겹치지 않고, 값·꺼내는 곳은 정해진 값만', () => {

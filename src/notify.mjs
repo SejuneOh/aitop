@@ -427,6 +427,17 @@ export function createNotifier({ notify = false, onWaiting = null, platform = pr
   let deskOn = notify;
   let searched = notify;
   const [shell, shellArgs, shellOpts] = onWaiting ? hookCommand(onWaiting, { platform, env }) : [];
+  // 데스크톱 알림만. 보고 있는 pane 의 끝남 알림은 이것만 거른다 (#428).
+  const fireDesk = (fresh, kind = 'waiting') => {
+    if (!fresh.length || !desk || !deskOn) return;
+    const { title, body } = notifyText(fresh, getLang(), kind);
+    const [file, args] = notifierCommand(notifier, title, body);
+    desk.run({ file, args, env });
+  };
+  // --on-waiting 명령만. 거르지 않는다.
+  const fireHook = (fresh, kind = 'waiting') => {
+    if (hook) for (const s of fresh) hook.run({ file: shell, args: shellArgs, opts: shellOpts, env: { ...env, ...waitingEnv(s), AITOP_EVENT: kind } });
+  };
   return {
     hook,
     get desk() {
@@ -447,16 +458,32 @@ export function createNotifier({ notify = false, onWaiting = null, platform = pr
       hook?.killAll();
       desk?.killAll();
     },
-    fire(fresh, kind = 'waiting') {
-      if (!fresh.length) return;
-      if (desk && deskOn) {
-        const { title, body } = notifyText(fresh, getLang(), kind);
-        const [file, args] = notifierCommand(notifier, title, body);
-        desk.run({ file, args, env });
-      }
-      if (hook) for (const s of fresh) hook.run({ file: shell, args: shellArgs, opts: shellOpts, env: { ...env, ...waitingEnv(s), AITOP_EVENT: kind } });
+    // 데스크톱 알림이 지금 뜰 수 있는지 (도구가 있고 켜져 있음). 끝남 알림 앞 pane 확인을 건너뛸 때 쓴다 (#428).
+    get deskLive() {
+      return Boolean(desk && deskOn);
     },
+    fire(fresh, kind = 'waiting') {
+      fireDesk(fresh, kind);
+      fireHook(fresh, kind);
+    },
+    fireDesk,
+    fireHook,
   };
+}
+
+// 종류 하나의 알림을 낸다. 끝남(done)이고 skipFocused 이고 데스크톱 알림이 뜰 수 있을 때만 keep(list) 로 보고 있는 pane 을 거른다 (#428).
+// 훅은 거르지 않고 바로 돈다. 데스크톱 알림은 keep 이 끝난 뒤 그때의 켜짐 상태로 낸다. keep 이 실패하면 모두 알린다.
+// 돌려주는 promise 는 시험용 (데스크톱 알림까지 끝남).
+export function fireKind(notifier, list, kind, { skipFocused = false, keep = null } = {}) {
+  if (!notifier || !list.length) return Promise.resolve();
+  if (kind !== 'done' || !skipFocused || !keep || !notifier.deskLive) return (notifier.fire(list, kind), Promise.resolve());
+  notifier.fireHook(list, kind);
+  return Promise.resolve()
+    .then(() => keep(list))
+    .then(
+      (kept) => notifier.fireDesk(kept, kind),
+      () => notifier.fireDesk(list, kind),
+    );
 }
 
 // 실행 중 알림 켜기·끄기 상태 (#294). 이번 실행에만 쓰고 설정 파일은 바꾸지 않는다.

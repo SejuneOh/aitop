@@ -162,6 +162,7 @@ export function _setRunner(fn, finder = find) {
   panesFails = 0;
   tabCache.clear();
   inflight.clear();
+  clientsInflight.clear();
   return prev;
 }
 
@@ -242,6 +243,75 @@ function refreshTabs(names, now = Date.now()) {
       })
       .finally(() => inflight.delete(name));
   }
+}
+
+// --- 보고 있는 pane (#428, #427 도 쓴다) ---
+
+// list-clients 출력 → 붙은 클라이언트가 포커스한 pane 번호 Set ('18'). 머리가 다르면 null (모르는 모양), 머리만 있으면 빈 Set.
+// 셋째 열(RUNNING_COMMAND)은 공백이 섞일 수 있어 보지 않는다. terminal_ 이 아닌 pane(plugin_N)은 뺀다.
+export function parseClients(text) {
+  const lines = String(text ?? '').split('\n').map((l) => l.trim()).filter(Boolean);
+  if (!lines.length || !/^CLIENT_ID\s+ZELLIJ_PANE_ID\b/.test(lines[0])) return null;
+  const out = new Set();
+  for (const line of lines.slice(1)) {
+    const m = /^terminal_(\d+)$/.exec(line.split(/\s+/)[1] ?? '');
+    if (m) out.add(m[1]);
+  }
+  return out;
+}
+
+// 같은 세션을 동시에 물으면 하나의 promise 를 나눠 쓴다.
+const clientsInflight = new Map();
+
+// 세션에 붙은 클라이언트들이 포커스한 pane 번호. 모르면(이름 무효, zellij 없음, 실패, 시간 초과, 모르는 출력) null. reject 하지 않는다.
+// 끝남 알림을 낼 때만 부른다 (매 틱 아님). 버전 조건은 없다 (0.43.1 에서 확인).
+export function focusedPanes(session, { timeoutMs = RUN_TIMEOUT_MS } = {}) {
+  if (!validSession(session)) return Promise.resolve(null);
+  if (zellijBin === undefined) zellijBin = find() ?? null;
+  if (!zellijBin) return Promise.resolve(null);
+  const hit = clientsInflight.get(session);
+  if (hit) return hit;
+  let timer;
+  // execFile 의 timeout 과 별개로 한 번 더 막는다 (runner 가 끝나지 않아도 알림이 늦지 않게).
+  const late = new Promise((resolve) => {
+    timer = setTimeout(() => resolve(null), timeoutMs);
+    timer.unref?.();
+  });
+  const ask = runner(zellijBin, ['--session', session, 'action', 'list-clients']).then(parseClients, () => null);
+  const p = Promise.race([ask, late]).finally(() => {
+    clearTimeout(timer);
+    clientsInflight.delete(session);
+  });
+  clientsInflight.set(session, p);
+  return p;
+}
+
+// 끝남 알림을 낼 세션 중 지금 보고 있는 pane 의 세션을 뺀다 (#428). lookup(session) → Promise<Set|null>.
+// 이 기기(host 없음)의 attachable Zellij 세션이고, 그 pane 이 붙은 클라이언트의 포커스일 때만 뺀다. 나머지는 모두 남긴다.
+// Zellij 세션마다 lookup 은 한 번. null·reject 는 모르는 것으로 보고 알린다.
+export async function keepAlerts(list, lookup = focusedPanes) {
+  const target = (s) => {
+    const w = s?.where;
+    return !s?.host && w?.mux === 'zellij' && w.attachable === true && validSession(w.session) && PANE_RE.test(String(w.pane ?? '')) ? w : null;
+  };
+  const names = [...new Set(list.map(target).filter(Boolean).map((w) => w.session))];
+  if (!names.length) return list;
+  const seen = new Map(
+    await Promise.all(
+      names.map(async (name) => {
+        try {
+          return [name, await lookup(name)];
+        } catch {
+          return [name, null];
+        }
+      }),
+    ),
+  );
+  return list.filter((s) => {
+    const w = target(s);
+    const set = w ? seen.get(w.session) : null;
+    return !(set instanceof Set && set.has(String(w.pane)));
+  });
 }
 
 // 시험용: 뒤에서 돈 명령이 끝나기를 기다린다.
