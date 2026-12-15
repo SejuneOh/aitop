@@ -259,10 +259,11 @@ test('runRemote: 성공하면 세션을 정리해 돌려주고 시각을 남긴�
   assert.deepEqual(r.sessions.map((s) => s.id), ['wsl:Ubuntu:abc']);
 });
 
-test('폴러: 앞 호출이 끝나지 않은 원격은 건너뛰고, stop 은 돌고 있는 자식을 죽인다', async () => {
+test('폴러: 앞 호출이 끝나지 않은 원격은 건너뛰고, stop 은 돌고 있는 자식을 죽인다', { timeout: 5000 }, async () => {
   const { exec, calls } = fakeExec((args) => (args.includes('fast') ? { stdout: JSON.stringify({ schema: 1, sessions: [raw()] }) } : null));
   const run = (r, o) => runRemote(r, { ...o, exec, fake: '' });
   // fast 의 결과가 반영될 때를 onUpdate 로 기다린다. 20ms 잠들기는 부하 중에 setImmediate 보다 타이머가 먼저 깨 흔들렸다 (#429).
+  // 반영되지 않으면 걸려 있지 않고 시험 제한 시간(5초)에 실패한다.
   let updated;
   const firstUpdate = new Promise((r) => (updated = r));
   const p = createRemotePoller(remoteTargets(['slow', 'fast', 'bad;name']), { run, timeoutMs: 60_000, onUpdate: () => updated() });
