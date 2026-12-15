@@ -31,6 +31,7 @@ export const VIEWS = {
       k('table.files', 'f', 'files'),
       k('table.detail', 'd', 'panel'),
       k('table.period', 'r', 'period'),
+      k('table.monitor', 'm', 'monitor'),
       k('table.ended', 'e', 'ended'),
       k('table.back', 'Esc h', 'clearSearch'),
     ],
@@ -122,6 +123,16 @@ export const VIEWS = {
       k('period.ends', 'Home End', 'ends', 'Home/End'),
     ],
   },
+  // 모니터(#441)는 표·상세·목록 위에 덮이는 전체 화면이다. m 으로 열고 m·Esc 로 닫는다.
+  monitor: {
+    name: 'monitor',
+    title: ko('view.monitor'),
+    keys: [
+      k('monitor.close', 'm Esc', 'close', 'm/Esc'),
+      k('monitor.select', '↑↓ j k', 'select', '↑↓/jk'),
+      k('monitor.enter', 'Enter l', 'detail'),
+    ],
+  },
   // 검색어를 입력하는 동안은 ? 도 검색어로 들어가므로 도움말에서는 '다른 화면' 과 --help 에만 나온다.
   search: {
     name: 'search',
@@ -167,6 +178,8 @@ export const BAR = [
   { id: 'copy', key: 'y', label: 'key.copy', word: 'key.copy', prio: 10 },
   { id: 'notify', key: 'a', label: 'foot.notify', word: 'key.notify', prio: 11 },
   { id: 'theme', key: 't', label: 'foot.theme', word: 'key.theme', prio: 12 },
+  // 모니터 m (#441): 어느 칩보다 먼저 빠진다 (prio 14). 실시간 화면에서만 보이고, 빠져도 ? 목록에 남는다.
+  { id: 'monitor', key: 'm', label: 'foot.monitor', word: 'key.monitor', prio: 14 },
   { id: 'help', key: '?', label: 'foot.help', word: 'key.help', prio: 0 },
   { id: 'quit', key: 'q', label: 'key.quit', word: 'key.quit', prio: 0 },
 ];
@@ -200,6 +213,7 @@ export const OPTIONS = options('ko');
 export function helpContext(view) {
   // 기간 보기는 어느 깊이 위에나 덮이는 모달이라 포커스보다 먼저 본다.
   if (view.period) return 'period';
+  if (view.monitor) return 'monitor';
   if (['detail', 'diff', 'files', 'artifacts', 'artifact'].includes(view.focus)) return view.focus;
   return 'table';
 }
@@ -221,7 +235,7 @@ export function viewText(v, lang = getLang()) {
 // aitop --help 끝의 키 안내. 지금 언어(bin 이 정한다)로 쓴다.
 export function keysText(lang = getLang()) {
   const title = (n) => t(`view.${n}`, null, { lang });
-  return [`${t('help.keys', null, { lang })}: ${keysLine('table', lang)} · ${keysLine('common', lang)}`, ...['detail', 'files', 'diff', 'artifacts', 'artifact', 'period', 'filtered', 'search'].map((n) => `  ${title(n)}: ${keysLine(n, lang)}`)].join('\n');
+  return [`${t('help.keys', null, { lang })}: ${keysLine('table', lang)} · ${keysLine('common', lang)}`, ...['detail', 'files', 'diff', 'artifacts', 'artifact', 'period', 'monitor', 'filtered', 'search'].map((n) => `  ${title(n)}: ${keysLine(n, lang)}`)].join('\n');
 }
 
 // aitop --help all · --help 의 짜임 (#386). 묶음마다 블록(i18n 키)을 줄바꿈으로 잇고, 묶음 사이는 빈 줄 하나.

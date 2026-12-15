@@ -34,7 +34,7 @@
 - [Features](#features)
 - [Subagents](#subagents) · [Daily and monthly reports](#daily-and-monthly-reports) · [Session report](#session-report) · [Call tree](#call-tree)
 - [Notifications](#notifications) · [tmux status line](#tmux-status-line) · [Several Claude or Codex profiles](#several-claude-or-codex-profiles)
-- [Resume a session elsewhere](#resume-a-session-elsewhere) · [Find a session's terminal](#find-a-sessions-terminal) · [Remote hosts and WSL distros](#remote-hosts-and-wsl-distros) · [JSON output](#json-output) · [Language](#language) · [Measuring refresh time](#measuring-refresh-time)
+- [Resume a session elsewhere](#resume-a-session-elsewhere) · [Find a session's terminal](#find-a-sessions-terminal) · [Monitor](#monitor) · [Remote hosts and WSL distros](#remote-hosts-and-wsl-distros) · [JSON output](#json-output) · [Language](#language) · [Measuring refresh time](#measuring-refresh-time)
 - [What aitop can't see](#what-aitop-cant-see) · [How it differs from similar tools](#how-it-differs-from-similar-tools) · [Install](#install) · [License](#license)
 
 ## Quick start
@@ -76,8 +76,8 @@
 **Keys on the live screen**
 
 - `↑↓` select · `n` next session to check · `/` search · `s` sort · `g` group
-- `p` pin · `f` changed files · `v` artifacts (Enter views the source) · `o` where it runs (Zellij 0.44.1+: focus the pane) · `a` waiting alerts on/off · `t` theme · `?` keys · `q` quit
-- The key bar keeps its order at any width. When it runs short the less used keys drop out first (alerts, copy, cost, ended, pin, …, then `d`, `g`, `s`); `? keys` and `q quit` always stay, and every hidden key is listed under `?`. `⏎ detail` stays too, except on narrow screens where the preview line above already shows it. A non-default sort or group shows its value on the chip (`s sort:cost`, just `cost` when narrow).
+- `p` pin · `f` changed files · `v` artifacts (Enter views the source) · `o` where it runs (Zellij 0.44.1+: focus the pane) · `a` waiting alerts on/off · `t` theme · `m` [monitor](#monitor) · `?` keys · `q` quit
+- The key bar keeps its order at any width. When it runs short the less used keys drop out first (monitor `m` first, then alerts, copy, cost, ended, pin, …, then `d`, `g`, `s`); `? keys` and `q quit` always stay, and every hidden key is listed under `?`. `⏎ detail` stays too, except on narrow screens where the preview line above already shows it. A non-default sort or group shows its value on the chip (`s sort:cost`, just `cost` when narrow).
 - On the first live run a one-line hint (`Tip: ⏎ detail · n next to check · ? keys`) shows in the key bar for 10 seconds. It does not block the screen and is remembered in `hints.json` in the cache folder, so it shows once.
 - The same keys work everywhere. `Enter` or `l` goes one level in (table → detail → list → diff or source), `Esc` or `h` one level out. `Esc` never quits; on the table it only clears the search. `↑↓ j k` moves one line, `PgUp PgDn space` one page, `Home End` to the first or last, in the table, lists, diff, source and help alike. On the table `Tab` moves to the detail pane when it is shown (nothing when folded or too small); in the detail it switches between changed files and artifacts. `←→` only changes the prompt tab in the file list.
 - The diff and the artifact source open full screen in the same frame. Table keys (`c e y d s g p n /`) are ignored there.
@@ -111,6 +111,7 @@
 - **Find the terminal**: the detail panel shows where a session runs (`zellij sincere-magpie · pane 18`), and `o` focuses that pane on Zellij 0.44.1 or later ([details](#find-a-sessions-terminal)).
 - **Tokens and cost** per session and for today / last 7 days, estimated at public API list prices. This is not your bill.
 - **Changed files and diffs** per session and per prompt.
+- **Monitor** (`m`): heartbeat-style lines for AI activity, CPU, RAM and network, and the CPU and RAM of each running session with its busiest subprocesses ([details](#monitor)).
 - **Artifacts** a Claude or Cowork session (or its subagents) published with the Artifact tool, with clickable links.
 - **Read-only**: no network, no ports, no dependencies. It only reads the session logs each CLI already writes, and writes only to its cache folder (`~/.cache/aitop`: read positions and totals, plus small files like `summary.json` and the first-run hint `hints.json`). The debug log (`--debug`) and the [`AITOP_PROF`](#measuring-refresh-time) file are written only when you turn them on. Only [`--remote`](#remote-hosts-and-wsl-distros), when you turn it on, uses the network (through your `ssh`).
 
@@ -617,6 +618,40 @@ The detail panel shows where the agent runs, for example `zellij sincere-magpie 
 - `o` shows the location in a toast and, for a Zellij session, copies `zellij attach <session>` with OSC 52.
 - With Zellij 0.44.1 or later, `o` on a local Zellij session moves focus to that pane instead (`zellij action focus-pane-id terminal_<N>`). Just before, it checks that the pane still exists (`list-panes`) and that a client is attached (`list-clients`). One press runs one attempt, 1 s limit per command; presses while it runs are ignored. With no attached client, or when focusing fails, it copies `zellij attach <session>` instead. Nothing is typed into the agent. Remote sessions, odd session names and older Zellij keep the toast and copy above.
 - Desktop alerts, `AITOP_WHERE` for `--on-waiting` and `where` in `--json` (`{ mux, session, pane, tab }`, `null` if unknown) carry the same location.
+
+## Monitor
+
+`m` opens a full-screen monitor; `m` or `Esc` closes it and you are back where you were. It answers "my PC is slow, which agent is it?".
+
+```
+ aitop · monitor · WSL                                                     ♥ 9/min · 2 AI working
+── AI heartbeat ♥ 9/min ───────────────────────────────────────────────────────────────────────
+  ⢸        ⡇       ⢸      ▌      ⡇
+ ⠓⠃⡷⠚⠓⠒⠒⠒⠚⢸⠖⠛⠒⠒⠒⠒⠚⢸⠖⠛⠒⠒⠒⠚⠂▌  ⠒⠒⠛⠚⢸⠖⠛⠒⠒
+── CPU 37% ─────────────────────────────────────────────────────────────────────────────────────
+── RAM 11.2 / 31.3 GB · 36% ────────────────────────────────────────────────────────────────────
+── Network ↓ 1.2 MB/s  ↑ 84 KB/s ───────────────────────────────────────────────────────────────
+── Running AI 4 ─────────────────────────────────────────────────── CPU is share of the whole PC ─
+ St Session            Tool       CPU      RAM  Subprocesses               Beat
+▌⠋  fix-login          claude     12%   420 MB  npm test 8% · node 3%      ⠦⠞⠲⠴⢧⠖⠒⠓
+ ○  desktop-task       cowork       -        -  -
+```
+
+- The lines sweep left to right like a hospital monitor. `▌` is the write head; just right of it is erased, and beyond that is the previous lap. One lap is one minute.
+- **AI heartbeat**: one beat per assistant message, tool call and tool result of the running sessions, placed at the record's own time. Its height follows the reply's output tokens (log scale). `♥ N/min` counts the last minute. Claude Code and Codex CLI only, from the lines aitop already reads each refresh (no extra reads); Antigravity, Gemini CLI and Cowork add no beats.
+- **CPU** and **RAM** are the whole PC (Node `os`). From 85% the label, line and session cell use the warning color, as on the context gauge. Under `NO_COLOR` the part above 85% is drawn thicker.
+- **Network**: receive (top) and send (bottom) bytes per second for the whole PC, scaled to the largest value in the lap. Linux and WSL read `/proc/net/dev`, macOS runs `netstat -ib` every 2 s while the monitor is open.
+- **Running AI**: local live sessions, highest CPU first. CPU and RAM are the agent process plus all its child processes; CPU is the share of the whole PC (on the same basis as the CPU line, so rows never add up to more than it). `-` means the session's pid is unknown (for example Cowork), `…` that the first measurement is not in yet. Subprocesses show the two busiest children by name (plus the first argument for known runners like `npm test`, never the full command line).
+- Layouts: below 60x12 a single numbers line; at 80x24 two-row lines and only status, session, CPU and RAM; from 100 columns the tool and subprocess columns; from 120 a small per-session heartbeat. Wider screens only add columns.
+- `↑↓ j k` pick a session, `Enter` closes the monitor and opens that session's detail, `?` keys, `q` quit. The `m` chip on the key bar is the first to drop when the bar runs short; `?` always lists it.
+- Cost: with the monitor closed aitop only samples whole-PC CPU and RAM once a second (so the lines are ready when you open it). Only while it is open does it read per-process numbers and the network (every 2 s) and redraw four times a second. Nothing is written to disk; the samples live in memory (last 3 minutes).
+
+**Limits**
+
+- No per-session network: the OS does not give per-process byte counts to normal users (Linux would need root or eBPF). The AI heartbeat stands in for per-session activity.
+- On WSL the numbers are the WSL virtual machine's, not Windows'. The title shows `WSL`.
+- On Windows per-process numbers update every 5 s (from the process scan aitop already runs), and the network shows `-`.
+- Remote hosts (`--remote`) and GPUs are not covered.
 
 ## Remote hosts and WSL distros
 

@@ -604,6 +604,8 @@ export function collectClaude({ showEnded, budget, selectedId, now = Date.now() 
       updatedAt: mtime,
       ...sessionTotals(t, sub),
       events: t?.events ?? [],
+      // 모니터 박동 (#441). 메모리에만 있다 (claude-tracker.mjs).
+      beats: t?.beats ?? [],
       members: status === 'ended' ? [] : members,
     });
   }
