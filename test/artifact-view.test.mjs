@@ -292,15 +292,16 @@ test('도움말·키 줄에 새 화면과 키가 있다', () => {
   assert.ok(segsWidth([{ t: keysLine('artifact') }]) > 0);
 });
 
-// 길이 n 과 8n 의 입력을 번갈아 3번씩 재고 각각 가장 짧은 시간의 비율을 본다 (#429).
+// 길이 n 과 8n 의 입력을 번갈아 3번씩 재고 각각 가장 짧은 한 번 부르기당 시간의 비율을 본다 (#429).
 // 벽시계 절대값(예전 1초)은 시험 여러 벌이 함께 도는 부하에서 흔들렸다. 벽시계 비율도 부하 중에는 긴 쪽이 더 자주 밀려나
 // 27~34 까지 튀어서, 비율은 이 프로세스의 CPU 시간(process.cpuUsage)으로 잰다. 다른 프로세스에 밀린 시간은 들지 않는다.
-// Windows 의 CPU 시간은 약 15.6ms 단위라, 작은 입력을 k 번 되풀이해 한 표본이 SAMPLE_MS 이상이 되게 하고 큰 입력도 같은 k 로 잰다.
-// 길이에 비례하면 약 8, 제곱이면 약 64 라 그 사이 24 를 기준으로 둔다. 너무 느린 경우는 한 번 부르기당 10초 상한으로 따로 잡는다.
+// Windows 의 CPU 시간은 약 15.6ms 단위라 표본이 작으면 크게 어긋난다 (15ms 표본에서 비율 27 이 나왔다).
+// 그래서 입력마다 되풀이 횟수를 따로 맞춰 작은 입력·큰 입력 모두 한 표본이 SAMPLE_MS 안팎이 되게 한다.
+// 길이에 비례하면 약 8~11, 제곱이면 50~66 이라 그 사이 32 를 기준으로 둔다. 너무 느린 경우는 한 번 부르기당 10초 상한으로 따로 잡는다.
 const GROW = 8;
-const RATIO_MAX = 24;
+const RATIO_MAX = 32;
 const CAP_MS = 10_000;
-const SAMPLE_MS = 50;
+const SAMPLE_MS = 200;
 const cpuMs = (c) => (c.user + c.system) / 1000;
 function growth(fn, small, big, label, rounds = 3) {
   // input 을 k 번 부른 CPU 시간. 벽시계로 한 번 부르기당 상한을 본다.
@@ -313,14 +314,19 @@ function growth(fn, small, big, label, rounds = 3) {
     assert.ok(per < CAP_MS, `${label} ${input.length}자 한 번에 ${per.toFixed(0)}ms (상한 ${CAP_MS}ms)`);
     return cpu;
   };
-  // 작은 입력의 표본이 SAMPLE_MS 이상이 될 때까지 k 를 두 배로 늘린다 (몸풀기를 겸한다).
-  let k = 1;
-  while (k < 4096 && sample(small, k) < SAMPLE_MS) k *= 2;
+  // 표본이 SAMPLE_MS / 4 를 넘을 때까지 k 를 두 배로 늘리고 (몸풀기를 겸한다), 그 값으로 SAMPLE_MS 에 맞는 k 를 정한다.
+  const reps = (input) => {
+    for (let k = 1; ; k *= 2) {
+      const cpu = sample(input, k);
+      if (cpu >= SAMPLE_MS / 4 || k >= 65_536) return Math.max(k, Math.ceil((k * SAMPLE_MS) / Math.max(cpu, 1)));
+    }
+  };
+  const ks = [reps(small), reps(big)];
   const best = [Infinity, Infinity];
   for (let round = 0; round < rounds; round++) {
-    for (const [i, input] of [small, big].entries()) best[i] = Math.min(best[i], sample(input, k));
+    for (const [i, input] of [small, big].entries()) best[i] = Math.min(best[i], sample(input, ks[i]) / ks[i]);
   }
-  return { ratio: best[1] / Math.max(best[0], 0.05), small: best[0] / k, big: best[1] / k, k };
+  return { ratio: best[1] / Math.max(best[0], 0.001), small: best[0], big: best[1], ks: ks.join('·') };
 }
 
 test('html → 글: 닫히지 않은 <b 가 많은 2MB 입력도 길이에 비례해 끝난다 (따옴표 안의 > 는 태그 끝이 아니다)', () => {
@@ -340,13 +346,12 @@ test('html → 글: 닫히지 않은 <b 가 많은 2MB 입력도 길이에 비�
     for (let i = 0; i < m; i++) for (let j = i; j < m; j++) x = (x + s.charCodeAt(j)) | 0;
     return x;
   };
-  // 제곱 함수의 큰 표본은 작은 표본의 약 64배라 한 번만 잰다 (비율이 기준과 멀어 한 번으로 충분하다).
-  const q = growth(quad, 'x'.repeat(N), 'x'.repeat(GROW * N), '제곱 함수', 1);
-  assert.ok(q.ratio > RATIO_MAX, `제곱 함수 비율 ${q.ratio.toFixed(1)} (${q.small.toFixed(1)}ms → ${q.big.toFixed(1)}ms, ${q.k}번씩) 가 ${RATIO_MAX} 를 넘어야 한다`);
+  const q = growth(quad, 'x'.repeat(N), 'x'.repeat(GROW * N), '제곱 함수');
+  assert.ok(q.ratio > RATIO_MAX, `제곱 함수 비율 ${q.ratio.toFixed(1)} (${q.small.toFixed(1)}ms → ${q.big.toFixed(1)}ms, ${q.ks}번씩) 가 ${RATIO_MAX} 를 넘어야 한다`);
   for (const mk of make) {
     const small = mk(N);
     const r = growth(htmlToBlocks, small, mk(GROW * N), small.slice(0, 4));
-    assert.ok(r.ratio < RATIO_MAX, `${small.slice(0, 4)}… ${N}자 ${r.small.toFixed(1)}ms → ${GROW}배 ${r.big.toFixed(1)}ms (CPU, ${r.k}번씩), 비율 ${r.ratio.toFixed(1)} (기준 ${RATIO_MAX})`);
+    assert.ok(r.ratio < RATIO_MAX, `${small.slice(0, 4)}… ${N}자 ${r.small.toFixed(1)}ms → ${GROW}배 ${r.big.toFixed(1)}ms (CPU, ${r.ks}번씩), 비율 ${r.ratio.toFixed(1)} (기준 ${RATIO_MAX})`);
   }
   const text = renderBlocks(htmlToBlocks('<p title="a>b">글</p><p>x <b 열린 태그 <i "끝').blocks, 40).map((l) => l.map((x) => x.t).join('')).join('\n');
   assert.match(text, /^글$/m);
