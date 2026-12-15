@@ -158,6 +158,8 @@ export function _setRunner(fn, finder = find) {
   versionOk = undefined;
   zver = undefined;
   helpOk = undefined;
+  helpTries = 0;
+  helpRetryAt = 0;
   focusBusy = false;
   versionAsked = false;
   versionTries = 0;
@@ -336,7 +338,12 @@ export async function keepAlerts(list, lookup = focusedPanes) {
 
 // --- o 키로 pane 포커스 (#427, Zellij 0.44.1 이상) ---
 
-let helpOk; // undefined: 아직 안 물음, true/false: focus-pane-id --help 결과 (한 번만 묻는다)
+let helpOk; // undefined: 아직 모름, true/false: focus-pane-id --help 결과
+// --help 가 실패·시간 초과면 VERSION_RETRY_MS 뒤에 다시 묻고, VERSION_TRIES 번 실패하면 이번 실행에는 그만둔다 (#420 버전 확인과 같게).
+let helpTries = 0;
+let helpRetryAt = 0;
+// 하위 명령을 모른다는 뜻이 분명한 실패는 바로 그만둔다.
+const UNKNOWN_SUB = /unrecognized subcommand|invalid subcommand|unexpected argument|Found argument .* which wasn't expected/i;
 let focusBusy = false;
 
 // list-panes --json 출력 → 플러그인이 아닌 pane 번호 Set. 모르는 모양이면 null.
@@ -379,21 +386,22 @@ function focusTarget(s) {
 // o 키 (#427): Zellij 0.44.1 이상이면 고른 세션의 pane 으로 포커스한다. 에이전트에 키·글은 보내지 않는다.
 // 반환: null 이면 해당 없음(기존 whereAction), 'busy' 면 앞의 누름이 아직 진행 중(무시),
 // 아니면 Promise<{ key, vars, copy }>. 0.44.1 미만·--help 실패면 whereAction 결과로 끝난다. reject 하지 않는다.
-export function focusAction(s, { tty = true, timeoutMs = RUN_TIMEOUT_MS } = {}) {
+export function focusAction(s, { tty = true, timeoutMs = RUN_TIMEOUT_MS, now = Date.now() } = {}) {
   const w = focusTarget(s);
   if (!w) return null;
   if (focusBusy) return 'busy';
   if (zellijBin === undefined) zellijBin = find() ?? null;
   if (!zellijBin) return null;
   // 이미 안 되는 것을 알면 바로 기존 동작.
-  if ((zver !== undefined && !focusSupported(zver)) || helpOk === false) return null;
+  // 다시 물을 때가 아니면 누를 때마다 묻지 않는다.
+  if ((zver !== undefined && !focusSupported(zver)) || helpOk === false || (helpOk === undefined && now < helpRetryAt)) return null;
   focusBusy = true;
-  return runFocus(s, w, tty, timeoutMs)
+  return runFocus(s, w, tty, timeoutMs, now)
     .catch(() => whereAction(s, { tty }))
     .finally(() => (focusBusy = false));
 }
 
-async function runFocus(s, w, tty, timeoutMs) {
+async function runFocus(s, w, tty, timeoutMs, now) {
   const vars = { where: whereText(w) };
   const copy = tty ? attachCmd(w) : null;
   const fail = (key) => ({ key, vars, copy });
@@ -412,8 +420,11 @@ async function runFocus(s, w, tty, timeoutMs) {
     try {
       await runLimited(['action', 'focus-pane-id', '--help'], timeoutMs);
       helpOk = true;
-    } catch {
-      helpOk = false;
+    } catch (err) {
+      helpTries++;
+      const text = `${err?.message ?? ''}\n${err?.stderr ?? ''}`;
+      if (UNKNOWN_SUB.test(text) || helpTries >= VERSION_TRIES) helpOk = false;
+      else helpRetryAt = now + VERSION_RETRY_MS;
     }
   }
   if (!helpOk) return whereAction(s, { tty });

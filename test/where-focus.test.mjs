@@ -3,7 +3,7 @@
 // list-panes --json 모양은 docs.rs zellij-utils 0.44.1 cli.rs·zellij.dev 문서 기준, list-clients 는 0.43.1 실측 모양.
 import { test, afterEach } from 'node:test';
 import assert from 'node:assert/strict';
-import { _setRunner, focusAction, focusSupported, parsePaneIds, whereAction } from '../src/where.mjs';
+import { _setRunner, focusAction, focusSupported, parsePaneIds, whereAction, VERSION_RETRY_MS } from '../src/where.mjs';
 
 const BIN = '/usr/bin/zellij';
 // list-panes-0.44.json (미검증, 문서 기준)
@@ -91,12 +91,55 @@ test('붙은 클라이언트가 둘이어도 포커스한다', async () => {
   assert.equal(calls.at(-1), ARGV.focus);
 });
 
-test('--help 가 실패하면 기존 동작(복사)이고, 다음부터 명령 0', async () => {
-  const calls = fake({ help: new Error('unrecognized subcommand') });
+test('--help 가 하위 명령을 모른다고 하면 기존 동작(복사)이고, 바로 그만둬 다음부터 명령 0', async () => {
+  const calls = fake({ help: new Error("error: unrecognized subcommand 'focus-pane-id'") });
   assert.deepEqual(await focusAction(sess()), { key: 'foot.whereCopied', vars: VARS, copy: COPY });
   assert.deepEqual(calls, [ARGV.version, ARGV.help]);
   assert.equal(focusAction(sess()), null);
+  assert.equal(focusAction(sess(), { now: Date.now() + VERSION_RETRY_MS * 10 }), null);
   assert.equal(calls.length, 2);
+});
+
+test('--help 실패·시간 초과는 60초 뒤 다시 묻고, 세 번 실패하면 이번 실행에는 그만둔다', async () => {
+  const calls = fake({ help: 'hang' });
+  const helps = () => calls.filter((c) => c === ARGV.help).length;
+  let now = 1_000_000;
+  assert.equal((await focusAction(sess(), { now, timeoutMs: 20 })).key, 'foot.whereCopied');
+  assert.equal(helps(), 1);
+  // 60초 안의 누름은 묻지 않고 기존 동작(null).
+  assert.equal(focusAction(sess(), { now: now + VERSION_RETRY_MS - 1 }), null);
+  assert.equal(helps(), 1);
+  now += VERSION_RETRY_MS;
+  await focusAction(sess(), { now, timeoutMs: 20 });
+  assert.equal(helps(), 2);
+  now += VERSION_RETRY_MS;
+  await focusAction(sess(), { now, timeoutMs: 20 });
+  assert.equal(helps(), 3);
+  // 세 번 실패하면 끝.
+  assert.equal(focusAction(sess(), { now: now + VERSION_RETRY_MS * 10 }), null);
+  assert.equal(helps(), 3);
+});
+
+test('--help 가 한 번 실패해도 60초 뒤 성공하면 포커스한다', async () => {
+  let fail = true;
+  const calls = fake({ help: undefined });
+  _setRunner(async (file, args) => {
+    const line = args.join(' ');
+    calls.push(line);
+    if (line === ARGV.version) return 'zellij 0.44.1';
+    if (line === ARGV.help) {
+      if (fail) throw new Error('timeout');
+      return 'ok';
+    }
+    if (line === ARGV.panes) return PANES;
+    if (line === ARGV.clients) return CLIENTS_ONE;
+    return '';
+  }, () => BIN);
+  const now = 1_000_000;
+  assert.equal((await focusAction(sess(), { now })).key, 'foot.whereCopied');
+  fail = false;
+  assert.equal((await focusAction(sess(), { now: now + VERSION_RETRY_MS })).key, 'foot.focused');
+  assert.equal(calls.filter((c) => c === ARGV.help).length, 2);
 });
 
 test('pane 이 사라졌거나 플러그인 번호면 포커스하지 않는다', async () => {
