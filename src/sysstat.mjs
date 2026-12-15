@@ -127,16 +127,35 @@ export function parseVmRss(text) {
   return m ? Number(m[1]) * 1024 : 0;
 }
 
-// 하위 프로세스 이름: 실행 파일 이름 + 첫 인자. 첫 인자가 경로면 마지막 이름만 둔다. 명령줄 전체는 담지 않는다.
+// 첫 인자를 보여도 되는 실행 파일 (허용 목록). 이런 실행기의 첫 인자는 대개 하위 명령(npm test)이나 스크립트 이름(node build.js)이다.
+// 그 밖의 실행 파일(curl, sshpass, mysql, runas …)은 첫 인자가 주소·비밀번호·계정일 수 있어 이름만 보인다.
+const RUNNERS = new Set([
+  'node', 'npm', 'npx', 'pnpm', 'yarn', 'bun', 'bunx', 'deno', 'python', 'python3', 'py', 'pip', 'pip3', 'uv', 'uvx', 'pytest',
+  'cargo', 'go', 'make', 'gradle', 'gradlew', 'mvn', 'dotnet', 'java', 'ruby', 'bundle', 'rake', 'php', 'composer', 'git',
+  'docker', 'tsc', 'vite', 'jest', 'vitest', 'sh', 'bash', 'zsh',
+]);
+const WORD = /^[A-Za-z0-9][A-Za-z0-9._-]*$/;
+
+// 허용 목록 실행기의 첫 인자 중 보여도 되는 부분. 안 되면 null.
+// - 로 시작(옵션), win32 에서 / 로 시작(/user:x), = · @ · :// · : 가 든 것은 보이지 않는다.
+// 경로(구분자 포함)는 마지막 이름만, 그 이름도 평범한 낱말이어야 한다. 드라이브 문자(C:\)는 마지막 이름만 남겨 사라진다.
+function safeArg(arg, plat) {
+  if (typeof arg !== 'string' || !arg || arg.startsWith('-')) return null;
+  if (plat === 'win32' && arg.startsWith('/')) return null;
+  if (/[=@]|:\/\//.test(arg)) return null;
+  const sep = plat === 'win32' ? /[\\/]/ : /\//;
+  const word = sep.test(arg) ? arg.replace(/[\\/]+$/, '').split(sep).pop() : arg;
+  return word.length <= NAME_MAX && WORD.test(word) ? word : null;
+}
+
+// 하위 프로세스 이름: 실행 파일 이름, 허용 목록 실행기면 첫 인자(safeArg)까지. 명령줄 전체는 담지 않는다.
 export function procName(argv, plat = process.platform) {
   const a = Array.isArray(argv) ? argv : [];
   if (!a.length) return '?';
   let name = exeName(a[0], plat) || '?';
-  const arg = a[1];
-  if (arg != null && arg !== '') {
-    const isPath = /[\\/]/.test(arg);
-    name += ' ' + (isPath ? arg.replace(/[\\/]+$/, '').split(plat === 'win32' ? /[\\/]/ : /\//).pop() : arg);
-  }
+  const runner = name.replace(/\.[^.]*$/, '').toLowerCase();
+  const arg = RUNNERS.has(runner) || RUNNERS.has(name.toLowerCase()) ? safeArg(a[1], plat) : null;
+  if (arg) name += ' ' + arg;
   return name.length > NAME_MAX ? name.slice(0, NAME_MAX - 1) + '…' : name;
 }
 
@@ -238,7 +257,7 @@ export function createSysStat({
   let netAskedAt = -Infinity;
   // 프로세스: 직전 CPU 시간 (키는 pid:시작 시각, pid 재사용을 거른다), 그 시각, 마지막 결과.
   let prevProc = null;
-  let lastList = null;
+  let lastAt = null;
   let lastNodes = new Map();
   let procOut = new Map();
   let procOk = true;
@@ -354,10 +373,13 @@ export function createSysStat({
     }
 
     if (tab.kind === 'cim') {
-      // Windows: 목록이 새로 받아졌을 때만 CPU 를 다시 낸다 (5초마다). 같은 목록이면 직전 숫자로 트리만 다시 묶는다.
-      if (tab.list !== lastList) {
-        lastList = tab.list;
-        const at = Number.isFinite(tab.at) ? tab.at : t;
+      // Windows: 목록을 새로 받았을 때(받은 시각 at 이 바뀌었을 때)만 CPU 를 다시 낸다 (5초마다).
+      // scanAll 은 부를 때마다 새 배열을 주므로 배열이 같은지로는 가리지 못한다. 받은 시각을 모르면 매번 새 목록으로 본다.
+      // 그 사이(와 목록기가 실패해 직전 목록을 그대로 둘 때)는 직전 숫자로 트리만 다시 묶는다.
+      // at 은 PowerShell 이 끝난 시각이라 실제 질의 시각과 조금 어긋난다 (두 목록 모두 같은 식이라 차이에는 영향이 작다).
+      const at = Number.isFinite(tab.at) ? tab.at : t;
+      if (!Number.isFinite(tab.at) || at !== lastAt) {
+        lastAt = at;
         lastNodes = new Map(tab.list.map((p) => [p.pid, { ppid: p.ppid, raw: Number.isFinite(p.cpuMs) ? p.cpuMs / 1000 : null, start: p.start, argv: p.argv, rss: p.rss ?? null, cpu: null }]));
         prevProc = rate(lastNodes, at, prevProc);
       }
