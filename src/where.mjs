@@ -273,9 +273,9 @@ export function focusedPanes(session, { timeoutMs = RUN_TIMEOUT_MS } = {}) {
   if (hit) return hit;
   let timer;
   // execFile 의 timeout 과 별개로 한 번 더 막는다 (runner 가 끝나지 않아도 알림이 늦지 않게).
+  // unref 하지 않는다: 다른 일이 없으면 이벤트 루프가 먼저 비어 promise 가 끝나지 않는다. 끝나면 finally 에서 지운다.
   const late = new Promise((resolve) => {
     timer = setTimeout(() => resolve(null), timeoutMs);
-    timer.unref?.();
   });
   const ask = runner(zellijBin, ['--session', session, 'action', 'list-clients']).then(parseClients, () => null);
   const p = Promise.race([ask, late]).finally(() => {
