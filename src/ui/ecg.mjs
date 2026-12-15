@@ -140,7 +140,8 @@ export function ecgSeries({ samples = [], now, windowMs, width, height, warnAt =
   const yOf = (v) => (1 - v) * (c.rows - 1);
   // 창 안의 값과, 창 앞 마지막 값 하나(선이 창 왼쪽 끝에서 끊기지 않게). now 뒤 값은 아직 오지 않은 것으로 본다.
   const pts = [];
-  for (const p of samples) {
+  // 배열이 아니면(null 등) 값 없음으로 본다.
+  for (const p of Array.isArray(samples) ? samples : []) {
     if (!p || !Number.isFinite(p.t) || p.t > now) continue;
     const v = p.v == null || !Number.isFinite(p.v) ? null : Math.min(1, Math.max(0, p.v));
     pts.push({ x: dotX(p.t, windowMs, c.cols), t: p.t, v });
@@ -205,7 +206,7 @@ export function ecgBeats({ beats = [], now, windowMs, width, height, gap } = {})
   // 점 열마다 기준선에서의 높이. 겹치면 기준선에서 더 먼 값을 남긴다.
   const span = c.cols;
   const off = new Float64Array(span);
-  for (const b of beats) {
+  for (const b of Array.isArray(beats) ? beats : []) {
     if (!b || !Number.isFinite(b.t) || b.t > now) continue;
     const x0 = dotX(b.t, windowMs, c.cols);
     if (x0 + BEAT_RIGHT < c.lo || x0 + BEAT_LEFT > c.xNow) continue;
