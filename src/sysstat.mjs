@@ -133,7 +133,8 @@ export function procName(argv, plat = process.platform) {
   if (!a.length) return '?';
   let name = exeName(a[0], plat) || '?';
   const arg = a[1];
-  if (arg != null && arg !== '') {
+  // 옵션(-pSECRET, --token=x 처럼 - 로 시작)이나 = 가 든 인자는 비밀번호·토큰일 수 있어 보이지 않는다. 그때는 실행 파일 이름만.
+  if (arg != null && arg !== '' && !arg.startsWith('-') && !arg.includes('=')) {
     const isPath = /[\\/]/.test(arg);
     name += ' ' + (isPath ? arg.replace(/[\\/]+$/, '').split(plat === 'win32' ? /[\\/]/ : /\//).pop() : arg);
   }
@@ -238,7 +239,7 @@ export function createSysStat({
   let netAskedAt = -Infinity;
   // 프로세스: 직전 CPU 시간 (키는 pid:시작 시각, pid 재사용을 거른다), 그 시각, 마지막 결과.
   let prevProc = null;
-  let lastList = null;
+  let lastAt = null;
   let lastNodes = new Map();
   let procOut = new Map();
   let procOk = true;
@@ -354,10 +355,13 @@ export function createSysStat({
     }
 
     if (tab.kind === 'cim') {
-      // Windows: 목록이 새로 받아졌을 때만 CPU 를 다시 낸다 (5초마다). 같은 목록이면 직전 숫자로 트리만 다시 묶는다.
-      if (tab.list !== lastList) {
-        lastList = tab.list;
-        const at = Number.isFinite(tab.at) ? tab.at : t;
+      // Windows: 목록을 새로 받았을 때(받은 시각 at 이 바뀌었을 때)만 CPU 를 다시 낸다 (5초마다).
+      // scanAll 은 부를 때마다 새 배열을 주므로 배열이 같은지로는 가리지 못한다. 받은 시각을 모르면 매번 새 목록으로 본다.
+      // 그 사이(와 목록기가 실패해 직전 목록을 그대로 둘 때)는 직전 숫자로 트리만 다시 묶는다.
+      // at 은 PowerShell 이 끝난 시각이라 실제 질의 시각과 조금 어긋난다 (두 목록 모두 같은 식이라 차이에는 영향이 작다).
+      const at = Number.isFinite(tab.at) ? tab.at : t;
+      if (!Number.isFinite(tab.at) || at !== lastAt) {
+        lastAt = at;
         lastNodes = new Map(tab.list.map((p) => [p.pid, { ppid: p.ppid, raw: Number.isFinite(p.cpuMs) ? p.cpuMs / 1000 : null, start: p.start, argv: p.argv, rss: p.rss ?? null, cpu: null }]));
         prevProc = rate(lastNodes, at, prevProc);
       }

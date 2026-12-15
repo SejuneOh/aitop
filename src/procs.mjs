@@ -565,7 +565,9 @@ export function createWinScanner({ runSync = runCimSync, runAsync = runCimAsync,
   let fails = 0;
   let byPid = new Map();
   const set = (list, ok, ms, error = null) => {
-    st = { at: now(), list, ok, ms, error };
+    // at: 다음에 새로 받을 때를 재는 시각 (실패해도 미룬다). listAt: 지금 목록을 실제로 받은 시각 (모니터 #439).
+    const t = now();
+    st = { at: t, listAt: t, list, ok, ms, error };
     byPid = new Map(list.map((p) => [p.pid, p]));
     if (ok) fails = 0;
   };
@@ -608,7 +610,8 @@ export function createWinScanner({ runSync = runCimSync, runAsync = runCimAsync,
     },
     ms: () => st?.ms ?? null,
     // 지금 목록을 받은 시각(ms). 모니터가 CPU 시간 차이를 나눌 때 쓴다 (#439). 아직 없으면 null.
-    at: () => st?.at ?? null,
+    // 한두 번 실패해 직전 목록을 그대로 둘 때는 바뀌지 않는다 (st.at 만 미룬다).
+    at: () => st?.listAt ?? null,
     // 마지막으로 목록을 버린 이유: 'timeout' · 'error', 성공했으면 null.
     error: () => st?.error ?? null,
     startOf(pid) {

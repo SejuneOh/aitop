@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import {
   createSysStat, cpuTimes, parseNetDev, parseNetstat, parseProcStat, parseVmRss, procName, sumTrees, WINDOW_MS, NET_EVERY_MS, PROC_GAP_MS,
 } from '../src/sysstat.mjs';
-import { parsePs, parseCim, CIM_SCRIPT, processTable, _setWinScanner } from '../src/procs.mjs';
+import { parsePs, parseCim, CIM_SCRIPT, processTable, _setWinScanner, createWinScanner } from '../src/procs.mjs';
 
 // 바꿔 끼우는 시계.
 function clock(t = 1_000_000) {
@@ -74,6 +74,10 @@ test('procName: 실행 파일 이름 + 첫 인자까지만, 경로는 마지막 
   assert.equal(procName(['/bin/sleep'], 'linux'), 'sleep');
   assert.equal(procName(['C:\\Program Files\\nodejs\\node.exe', 'C:\\w\\build.js', '--x'], 'win32'), 'node build.js');
   assert.equal(procName([], 'linux'), '?');
+  // 옵션·= 가 든 첫 인자는 비밀번호·토큰일 수 있어 실행 파일 이름만 보인다.
+  assert.equal(procName(['/usr/bin/mysql', '-pSECRET', 'db'], 'linux'), 'mysql');
+  assert.equal(procName(['curl', '--token=SECRET'], 'linux'), 'curl');
+  assert.equal(procName(['env', 'API_KEY=SECRET', 'node'], 'linux'), 'env');
   assert.ok(procName(['x', 'y'.repeat(100)], 'linux').length <= 40);
 });
 
@@ -92,7 +96,7 @@ test('sumTrees: 트리 합, 하위 2개, 없는 pid 는 null, 순환 방지', ()
   assert.ok(Math.abs(a.cpu - 1.6) < 1e-9);
   assert.equal(a.rss, 136);
   assert.equal(a.count, 5);
-  assert.deepEqual(a.top, [{ name: 'npm test', cpu: 0.8 }, { name: 'bash -c', cpu: 0.5 }]);
+  assert.deepEqual(a.top, [{ name: 'npm test', cpu: 0.8 }, { name: 'bash', cpu: 0.5 }]);
   assert.equal(out.get(99), null);
   assert.equal(out.get(20).count, 2);
   nodes.get(13).cpu = null;
@@ -218,7 +222,7 @@ test('Linux: 프로세스 트리 CPU·RSS 합과 하위 2개, 첫 표본은 CPU 
   st.sample({ detail: true, pids: [100] });
   const p = st.procs().get(100);
   assert.ok(Math.abs(p.cpu - (0.1 + 0.01 + 0.75)) < 1e-9);
-  assert.deepEqual(p.top.map((x) => x.name), ['node vitest', 'bash -c']);
+  assert.deepEqual(p.top.map((x) => x.name), ['node vitest', 'bash']);
   assert.ok(Math.abs(p.top[0].cpu - 0.75) < 1e-9);
   assert.equal(st.procs().has(999), false, '이번에 묻지 않은 pid 는 빠진다');
   // 결과에 명령줄 전체가 들지 않는다.
@@ -255,7 +259,7 @@ test('macOS: ps 의 %cpu·rss 칸을 그대로 합한다 (parsePs withUsage)', (
   const p = st.procs().get(500);
   assert.ok(Math.abs(p.cpu - 0.955) < 1e-9);
   assert.equal(p.rss, (204800 + 10240 + 4096) * 1024);
-  assert.deepEqual(p.top.map((x) => x.name), ['zsh -c', 'node jest.js']);
+  assert.deepEqual(p.top.map((x) => x.name), ['zsh', 'node jest.js']);
   return st.settle();
 });
 
@@ -350,6 +354,74 @@ test('processTable: Windows 목록기의 목록과 받은 시각을 준다', () 
     assert.equal(t.kind, 'cim');
     assert.equal(t.at, 4242);
     assert.deepEqual(t.list, list);
+  } finally {
+    _setWinScanner(prev);
+  }
+});
+
+// 실제 Windows 목록기(createWinScanner)를 끼운다. 매 초 sample 하고, 5초마다 뒤에서 새 목록을 받는다.
+// scanAll 은 부를 때마다 새 배열을 주므로, 배열이 바뀐 것으로 새 목록을 가리면 목록 사이 4초 동안 CPU 가 null 이 된다 (리뷰 1차).
+function winRig(asyncResults) {
+  const now = clock(0);
+  const b64 = (v) => Buffer.from(JSON.stringify(v), 'utf8').toString('base64');
+  // 목록마다 claude 의 누계 CPU 시간(ms)
+  const out = (ms) => b64([
+    { p: 40, q: 4, n: 'claude.exe', c: 'claude.exe', s: 1, t: ms, w: 100 },
+    { p: 41, q: 40, n: 'node.exe', c: 'node.exe x.js', s: 2, t: 0, w: 10 },
+  ]);
+  const queue = asyncResults.slice();
+  const scanner = createWinScanner({
+    now,
+    runSync: () => out(0),
+    runAsync: async () => {
+      const next = queue.shift();
+      if (next instanceof Error) throw next;
+      return out(next);
+    },
+  });
+  return { now, scanner };
+}
+
+test('Windows: 실제 목록기로 매 초 표본, 목록 사이에도 CPU 가 null 이 아니고 새 목록에서 바뀐다', async () => {
+  const { now, scanner } = winRig([1000, 3500, 4000]);
+  const prev = _setWinScanner(scanner);
+  try {
+    const st = createSysStat({ now, os: fakeOs(), platform: 'win32' });
+    const cpu = [];
+    for (let s = 0; s <= 16; s++) {
+      now.t = s * 1000;
+      st.sample({ detail: true, pids: [40] });
+      cpu.push(st.procs().get(40)?.cpu ?? null);
+      await scanner.settle();
+    }
+    // 0~5초: 첫 목록뿐이라 모름. 6초(5초에 받은 목록)부터는 늘 숫자다.
+    assert.deepEqual(cpu.slice(0, 6), [null, null, null, null, null, null]);
+    assert.ok(cpu.slice(6).every((v) => v != null), JSON.stringify(cpu));
+    // 1초 / 5초 = 0.2, 다음 목록 2.5초 / 5초 = 0.5, 그다음 0.5초 / 5초 = 0.1
+    assert.ok(cpu.slice(6, 11).every((v) => Math.abs(v - 0.2) < 1e-9), JSON.stringify(cpu));
+    assert.ok(cpu.slice(11, 16).every((v) => Math.abs(v - 0.5) < 1e-9), JSON.stringify(cpu));
+    assert.ok(Math.abs(cpu[16] - 0.1) < 1e-9, JSON.stringify(cpu));
+  } finally {
+    _setWinScanner(prev);
+  }
+});
+
+test('Windows: 목록기가 한 번 실패해 직전 목록을 둘 때 CPU 를 null·0 으로 바꾸지 않고 직전 숫자를 둔다', async () => {
+  const { now, scanner } = winRig([1000, new Error('timeout'), 3500]);
+  const prev = _setWinScanner(scanner);
+  try {
+    const st = createSysStat({ now, os: fakeOs(), platform: 'win32' });
+    const cpu = [];
+    for (let s = 0; s <= 16; s++) {
+      now.t = s * 1000;
+      st.sample({ detail: true, pids: [40] });
+      cpu.push(st.procs().get(40)?.cpu ?? null);
+      await scanner.settle();
+    }
+    // 10초의 실패 뒤에도 0.2 를 그대로 둔다. 15초에 받은 목록은 10초 사이 2.5초 → 0.25.
+    assert.ok(cpu.slice(6, 16).every((v) => Math.abs(v - 0.2) < 1e-9), JSON.stringify(cpu));
+    assert.ok(Math.abs(cpu[16] - 0.25) < 1e-9, JSON.stringify(cpu));
+    assert.equal(scanner.ok(), true);
   } finally {
     _setWinScanner(prev);
   }
