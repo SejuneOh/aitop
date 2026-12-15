@@ -15,7 +15,7 @@ const SID = 'prof0000-0000-4000-8000-000000000001';
 fx.session({ sessionId: SID, name: 'prof 세션', status: 'idle' });
 fx.transcript(SID, [user('안녕'), assistant('m1', [{ type: 'text', text: '네' }], usage(100, 20))]);
 
-const { prof, timed, takeTimes, bump, takeCounts, tickLine, eldMs, eldStats, startProf, recordTick, noteDraw, finishProf, resetProf, profPath, ELD_RES_MS, SRC_NAMES, MS_NAMES } = await import('../src/prof.mjs');
+const { prof, timed, _setClock, takeTimes, bump, takeCounts, tickLine, eldMs, eldStats, startProf, recordTick, noteDraw, finishProf, resetProf, profPath, ELD_RES_MS, SRC_NAMES, MS_NAMES } = await import('../src/prof.mjs');
 const { collect } = await import('../src/collect.mjs');
 const { render } = await import('../src/ui.mjs');
 const { t } = await import('../src/i18n.mjs');
@@ -311,14 +311,24 @@ test('갱신마다 150ms 를 막으면 요약 숫자에 막힘이 드러나고 �
   for (const l of m.parsed().filter((x) => x.type === 'tick')) assert.ok(l.syncMs >= 140, `syncMs ${l.syncMs}`);
 });
 
+// 실제 시계로 재면 부하 중에 측정 구간 밖(정렬, GC 등)의 시간이 커져 흔들렸다 (#429).
+// 읽을 때마다 1ms 씩 가는 가짜 시계를 끼우면, 측정 구간 밖의 시간은 맨 위 구간 사이의 시계 읽기 횟수만 남는다.
 test('collect: 수집원별 자기 시간의 합이 collectMs 와 맞는다', () => {
   prof.on = true;
-  for (let i = 0; i < 3; i++) {
-    const data = collect({ prof: true, showEnded: true });
-    const times = takeTimes();
-    const sum = [...SRC_NAMES, ...MS_NAMES].reduce((a, k) => a + (times[k] ?? 0), 0);
-    assert.ok(sum <= data.prof.ms + 0.01, `합 ${sum} > ${data.prof.ms}`);
-    assert.ok(data.prof.ms - sum < Math.max(3, data.prof.ms * 0.2), `합 ${sum}, collectMs ${data.prof.ms}`);
+  let tick = 0;
+  const prev = _setClock(() => ++tick);
+  try {
+    for (let i = 0; i < 3; i++) {
+      takeTimes();
+      const data = collect({ prof: true, showEnded: true });
+      const times = takeTimes();
+      const sum = [...SRC_NAMES, ...MS_NAMES].reduce((a, k) => a + (times[k] ?? 0), 0);
+      assert.ok(sum > 0, '수집원 시간이 잡힌다');
+      // 맨 위 구간: claude cowork codex gemini agy usage procs limits 8개. 그 앞뒤와 사이의 틈이 9번 (각 1ms).
+      assert.equal(data.prof.ms - sum, 9, `합 ${sum}, collectMs ${data.prof.ms}`);
+    }
+  } finally {
+    _setClock(prev);
   }
 });
 

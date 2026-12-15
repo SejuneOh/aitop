@@ -22,7 +22,17 @@ export const MS_NAMES = ['agyApp', 'procs', 'limits', 'tools', 'remote'];
 
 export const prof = { on: false };
 // 꺼 둔 상태에서 timed 를 부를 때마다 함수를 만들지 않게 모듈 상수로 둔다.
-const perfNow = () => performance.now();
+// 시계는 시험에서 _setClock 으로 바꿔 끼운다 (collect.mjs 의 collectMs 도 같은 시계를 쓴다).
+const realClock = () => performance.now();
+let clock = realClock;
+export const perfNow = () => clock();
+
+// 시험용: 측정 시계를 바꾸고 이전 시계를 돌려준다. 인자가 없으면 실제 시계로 되돌린다.
+export function _setClock(fn) {
+  const prev = clock;
+  clock = fn ?? realClock;
+  return prev;
+}
 
 // 이름별 자기 시간(ms)과 부른 횟수. 기록 한 줄을 만들 때 비운다.
 let acc = new Map();

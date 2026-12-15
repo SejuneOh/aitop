@@ -262,10 +262,13 @@ test('runRemote: 성공하면 세션을 정리해 돌려주고 시각을 남긴�
 test('폴러: 앞 호출이 끝나지 않은 원격은 건너뛰고, stop 은 돌고 있는 자식을 죽인다', async () => {
   const { exec, calls } = fakeExec((args) => (args.includes('fast') ? { stdout: JSON.stringify({ schema: 1, sessions: [raw()] }) } : null));
   const run = (r, o) => runRemote(r, { ...o, exec, fake: '' });
-  const p = createRemotePoller(remoteTargets(['slow', 'fast', 'bad;name']), { run, timeoutMs: 60_000 });
+  // fast 의 결과가 반영될 때를 onUpdate 로 기다린다. 20ms 잠들기는 부하 중에 setImmediate 보다 타이머가 먼저 깨 흔들렸다 (#429).
+  let updated;
+  const firstUpdate = new Promise((r) => (updated = r));
+  const p = createRemotePoller(remoteTargets(['slow', 'fast', 'bad;name']), { run, timeoutMs: 60_000, onUpdate: () => updated() });
   assert.deepEqual(p.snapshot().statuses.map((s) => [s.name, s.pending]), [['slow', true], ['fast', true]], '잘못된 이름은 빠진다');
   p.pollAll();
-  await new Promise((r) => setTimeout(r, 20));
+  await firstUpdate;
   p.pollAll();
   assert.equal(calls.filter((c) => c.args.includes('slow')).length, 1, '진행 중인 원격은 다시 부르지 않는다');
   assert.equal(calls.filter((c) => c.args.includes('fast')).length, 2);
@@ -278,6 +281,7 @@ test('폴러: 앞 호출이 끝나지 않은 원격은 건너뛰고, stop 은 �
 
 // ── 화면 ─────────────────────────────────────────────────
 
+// 상대 시각('10초 전')은 그리기에 같은 now 를 넘겨 고정한다. 벽시계로 그리면 부하 중에 '11초 전' 이 되어 흔들렸다 (#429).
 const now = Date.now();
 const sess = (id, extra = {}) => ({ tool: 'claude', id, name: id, project: 'p', cwd: '/w/p', status: 'idle', live: true, phase: { kind: 'idle' }, updatedAt: now, startedAt: now - 1000, tokens: { total: 1000 }, cost: 1, context: { used: 1000, window: 200_000 }, members: [], events: [], ...extra });
 const rsess = (host, id, extra = {}) => ({ ...cleanSession(raw({ id, name: `${host}-${id}`, files: [{ path: '/srv/a.mjs', edits: 2, writtenLines: 3, deletedLines: 1 }], artifacts: [{ title: 'doc', url: 'https://claude.ai/code/artifact/00000000-0000-4000-8000-000000000001' }] }), host), updatedAt: now, ...extra });
@@ -288,7 +292,7 @@ const statuses = [
 ];
 const data = () => ({ sessions: [sess('local1'), rsess('dev', 'r1'), rsess('dev', 'r2', { status: 'waiting', phase: { kind: 'waiting', args: { what: 'Bash' } } }), sess('local2', { status: 'waiting', phase: { kind: 'waiting', args: {} } })], remotes: statuses, usage: null, errors: [], at: now });
 const view = (extra = {}) => ({ data: data(), selectedId: 'local1', showDetail: false, frame: 0, costMode: 'api', sort: 'default', group: 'none', pins: [], ...extra });
-const draw = (v, W = 120, H = 30) => render(v, W, H).map(strip);
+const draw = (v, W = 120, H = 30) => render(v, W, H, now).map(strip);
 
 test('표: 로컬 세션이 맨 위, 그 아래 호스트별 구분 줄과 그 호스트 세션 (구획 안에서는 대기 우선)', () => {
   const lines = draw(view());
@@ -304,7 +308,7 @@ test('표: 로컬 세션이 맨 위, 그 아래 호스트별 구분 줄과 그 �
 
 test('표: 좁은 폭·한글 호스트 이름에서도 구분 줄이 폭을 넘지 않고 상태 글을 남긴다', () => {
   for (const W of [40, 60, 80, 140]) {
-    const lines = render(view(), W, 30);
+    const lines = render(view(), W, 30, now);
     for (const l of lines) assert.ok(width(strip(l)) <= W, `W=${W}: ${strip(l)}`);
     assert.ok(lines.map(strip).some((l) => /연결 안 됨 \(시간 초과\)/.test(l)), `W=${W}`);
   }
