@@ -395,6 +395,11 @@ export function createRunner({ timeoutMs = HOOK_TIMEOUT_MS, spawnFn = spawn, pla
   return {
     run(job) {
       if (child) {
+        // 우선순위(prio)가 낮은 일은 기다리는 높은 일을 밀어내지 않고 버려진다 (늦은 끝남 알림이 대기 알림을 지우지 않게, #428).
+        if (pending && (job.prio ?? 0) < (pending.prio ?? 0)) {
+          stats.dropped++;
+          return false;
+        }
         if (pending) stats.dropped++;
         pending = job;
         return false;
@@ -427,12 +432,14 @@ export function createNotifier({ notify = false, onWaiting = null, platform = pr
   let deskOn = notify;
   let searched = notify;
   const [shell, shellArgs, shellOpts] = onWaiting ? hookCommand(onWaiting, { platform, env }) : [];
+  // 데스크톱 알림의 우선순위: 응답 대기 > 컨텍스트 > 끝남. 실행 중일 때 기다리는 자리 하나를 두고 다툰다.
+  const DESK_PRIO = { waiting: 2, context: 1, done: 0 };
   // 데스크톱 알림만. 보고 있는 pane 의 끝남 알림은 이것만 거른다 (#428).
   const fireDesk = (fresh, kind = 'waiting') => {
     if (!fresh.length || !desk || !deskOn) return;
     const { title, body } = notifyText(fresh, getLang(), kind);
     const [file, args] = notifierCommand(notifier, title, body);
-    desk.run({ file, args, env });
+    desk.run({ file, args, env, prio: DESK_PRIO[kind] ?? 0 });
   };
   // --on-waiting 명령만. 거르지 않는다.
   const fireHook = (fresh, kind = 'waiting') => {

@@ -157,3 +157,56 @@ test('설정 skipFocused 는 기본 true, --no-skip-focused · --skip-focused �
   // notify 옵션 해석에는 끼지 않는다.
   assert.equal(notifyOptions(['--no-skip-focused']).error, null);
 });
+
+// 끝나기를 손으로 정하는 가짜 자식. exit() 로 끝낸다.
+function manual() {
+  const calls = [];
+  const kids = [];
+  const spawnFn = (file, args, o) => {
+    const h = {};
+    calls.push({ file, args, env: o.env });
+    const kid = { once: (ev, fn) => (h[ev] = fn), kill() {}, exit: () => h.exit?.() };
+    kids.push(kid);
+    return kid;
+  };
+  const n = createNotifier({ notify: true, env: { PATH: '/bin' }, platform: 'linux', notifier: { kind: 'notify-send', path: '/x/notify-send' }, spawnFn });
+  return { n, calls, kids };
+}
+const titleOf = (c) => c.args.at(-2);
+
+test('데스크톱 알림이 바쁠 때 늦은 끝남은 기다리는 응답 대기를 밀어내지 않는다', () => {
+  const m = manual();
+  m.n.fireDesk([sess('x', null, { state: 'waiting' })], 'waiting');
+  m.n.fireDesk([sess('w', null, { state: 'waiting' })], 'waiting');
+  m.n.fireDesk([sess('d', null)], 'done');
+  m.kids[0].exit();
+  assert.equal(m.calls.length, 2);
+  assert.match(titleOf(m.calls[1]), /응답|wait/i, '기다리던 응답 대기가 뜬다');
+  m.kids[1].exit();
+  assert.equal(m.calls.length, 2, '끝남은 버려진다');
+  assert.equal(m.n.desk.stats.dropped, 1);
+});
+
+test('기다리는 끝남은 새 응답 대기가 밀어낸다', () => {
+  const m = manual();
+  m.n.fireDesk([sess('x', null)], 'done');
+  m.n.fireDesk([sess('d', null)], 'done');
+  m.n.fireDesk([sess('w', null, { state: 'waiting' })], 'waiting');
+  m.kids[0].exit();
+  assert.equal(m.calls.length, 2);
+  assert.match(titleOf(m.calls[1]), /응답|wait/i);
+  assert.equal(m.n.desk.stats.dropped, 1);
+});
+
+test('pane 확인 중에 a 로 데스크톱 알림을 끄면 끝남 알림은 뜨지 않고 훅은 돈다', async () => {
+  const f = notifier();
+  let release;
+  const keep = (list) => new Promise((r) => (release = () => r(list)));
+  const done = fireKind(f.n, [sess('a', where('magpie', '7'))], 'done', { skipFocused: true, keep });
+  await Promise.resolve();
+  f.n.setNotify(false);
+  release();
+  await done;
+  assert.equal(f.desk().length, 0);
+  assert.equal(f.hook().length, 1);
+});
