@@ -323,7 +323,7 @@ function tableKey(view, key, act) {
 }
 
 // 모니터 m (#441): 표·상세·목록 위에 덮이는 전체 화면. 포커스(깊이)는 건드리지 않아 닫으면 있던 자리로 돌아간다.
-// 최소 배치에서도 연다 (숫자 한 줄). 수집 방식(detail)과 초당 4번 다시 그리기는 bin 이 view.monitor 를 보고 바꾼다.
+// 최소 배치에서도 연다 (숫자 한 줄). PC 숫자 재기와 1초 시계 다시 그리기는 bin 이 view.monitor 를 보고 켜고 끈다.
 function openMonitor(view, act) {
   view.monitor = true;
   view.monitorSel = view.selectedId;

@@ -111,7 +111,7 @@
 - **Find the terminal**: the detail panel shows where a session runs (`zellij sincere-magpie · pane 18`), and `o` focuses that pane on Zellij 0.44.1 or later ([details](#find-a-sessions-terminal)).
 - **Tokens and cost** per session and for today / last 7 days, estimated at public API list prices. This is not your bill.
 - **Changed files and diffs** per session and per prompt.
-- **Monitor** (`m`): heartbeat-style lines for AI activity, CPU, RAM and network, and the CPU and RAM of each running session with its busiest subprocesses ([details](#monitor)).
+- **Monitor** (`m`): a GitHub-style heatmap of each running session's tokens per hour over the last 24 hours, with whole-PC CPU, RAM and network on top ([details](#monitor)).
 - **Artifacts** a Claude or Cowork session (or its subagents) published with the Artifact tool, with clickable links.
 - **Read-only**: no network, no ports, no dependencies. It only reads the session logs each CLI already writes, and writes only to its cache folder (`~/.cache/aitop`: read positions and totals, plus small files like `summary.json` and the first-run hint `hints.json`). The debug log (`--debug`) and the [`AITOP_PROF`](#measuring-refresh-time) file are written only when you turn them on. Only [`--remote`](#remote-hosts-and-wsl-distros), when you turn it on, uses the network (through your `ssh`).
 
@@ -621,36 +621,39 @@ The detail panel shows where the agent runs, for example `zellij sincere-magpie 
 
 ## Monitor
 
-`m` opens a full-screen monitor; `m` or `Esc` closes it and you are back where you were. It answers "my PC is slow, which agent is it?".
+`m` opens a full-screen monitor; `m` or `Esc` closes it and you are back where you were. It shows, GitHub contribution graph style, how hard each running session worked hour by hour over the last 24 hours, with one line of whole-PC numbers on top.
 
 ```
- aitop · monitor · WSL                                                     ♥ 9/min · 2 AI working
-── AI heartbeat ♥ 9/min ───────────────────────────────────────────────────────────────────────
-  ⢸        ⡇       ⢸      ▌      ⡇
- ⠓⠃⡷⠚⠓⠒⠒⠒⠚⢸⠖⠛⠒⠒⠒⠒⠚⢸⠖⠛⠒⠒⠒⠚⠂▌  ⠒⠒⠛⠚⢸⠖⠛⠒⠒
-── CPU 37% ─────────────────────────────────────────────────────────────────────────────────────
-── RAM 11.2 / 31.3 GB · 36% ────────────────────────────────────────────────────────────────────
-── Network ↓ 1.2 MB/s  ↑ 84 KB/s ───────────────────────────────────────────────────────────────
-── Running AI 4 ─────────────────────────────────────────────────── CPU is share of the whole PC ─
- St Session            Tool       CPU      RAM  Subprocesses               Beat
-▌⠋  fix-login          claude     12%   420 MB  npm test 8% · node 3%      ⠦⠞⠲⠴⢧⠖⠒⠓
- ○  desktop-task       cowork       -        -  -
+ aitop · monitor · WSL                              ◆ waiting 1  ⠿ working 2  ○ idle 2  ·  03:00:42
+ CPU ▕██░░░░▏ 37%   RAM ▕██░░░░▏ 41% 12.7/31.0G   ↓ 1.2MB/s  ↑ 84KB/s   today $5.38 · 3.6M tokens
+
+ ── Activity per session ─────────────────────────────── last 24 hours · 1 cell = 1 hour · tokens ─
+                                 06    09    12    15    18    21    00    03h  today tokens · cost
+ ◆ docs-cleanup      claude  ■ ■ ■ ■ ■ ■ ■ ■ ■ ■ ■ ■ ■ ■ ■ ■ ■ ■ ■ ■ ■ ■ ■ ■  60.0k   $0.06
+▌⠋ fix-login         claude  ■ ■ ■ ■ ■ ■ ■ ■ ■ ■ ■ ■ ■ ■ ■ ■ ■ ■ ■ ■ ■ ■ ■ ■   144k   $1.44
+ ○ desktop-task      cowork  ■ ■ ■ ■ ■ ■ ■ ■ ■ ■ ■ ■ ■ ■ ■ ■ ■ ■ ■ ■ ■ ■ ■ ■      0       -
+
+                             less ■ ■ ■ ■ ■ more      ◆ waiting  ⠿ working  ○ idle
+
+ ── fix-login ──────────────────────────────────────────────────────────────────── picked session ─
+   Running tool · Bash $ npm test   today 144k tokens · $1.44 · busiest 01-02h (82.0k)
 ```
 
-- The lines sweep left to right like a hospital monitor. `▌` is the write head; just right of it is erased, and beyond that is the previous lap. One lap is one minute.
-- **AI heartbeat**: one beat per content block of the running sessions (each answer text block and each tool call) and per tool result, placed at the record's own time. Its height follows the reply's output tokens (log scale). `♥ N/min` counts the last minute. Claude Code and Codex CLI only, from the lines aitop already reads each refresh (no extra reads); Antigravity, Gemini CLI and Cowork add no beats.
-- **CPU** and **RAM** are the whole PC (Node `os`). From 85% the label, line and session cell use the warning color, as on the context gauge. Under `NO_COLOR` the part above 85% is drawn thicker.
-- **Network**: receive (top) and send (bottom) bytes per second for the whole PC, scaled to the largest value in the lap. Linux and WSL read `/proc/net/dev`, macOS runs `netstat -ib` every 2 s while the monitor is open.
-- **Running AI**: local live sessions, highest CPU first. CPU and RAM are the agent process plus all its child processes; CPU is the share of the whole PC (on the same basis as the CPU line, so rows never add up to more than it). `-` means the session's pid is unknown (for example Cowork), `…` that the first measurement is not in yet. Subprocesses show the two busiest children by name (plus the first argument for known runners like `npm test`, never the full command line).
-- Layouts: below 60x12 a single numbers line; at 80x24 two-row lines and only status, session, CPU and RAM; from 100 columns the tool and subprocess columns; from 120 a small per-session heartbeat. Wider screens only add columns.
+- **Header**: how many sessions wait for you, work, or rest, and the clock.
+- **PC line**: whole-PC CPU and RAM (Node `os`), RAM used/total, network receive and send per second, and today's cost and tokens (the same numbers as the main header). From 85% the CPU and RAM numbers use the warning color.
+- **Heatmap**: one row per local live session (remote and ended sessions are left out), in the main table's order. Each cell is one hour; the rightmost cell is the current hour, and the labels above mark every third local hour. The data is the hourly token log each Claude Code, Codex and Antigravity session already keeps for the detail panel's "recent activity 24 h" bar; nothing new is collected. Subagent tokens are already in their parent's log, so subagents get no row of their own. Tools without a token log (Gemini CLI) show empty cells and `-`.
+- **Shades**: an empty cell means no tokens that hour. Other cells take one of four shades relative to the largest cell on the screen, so rows can be compared with each other. Each palette has its own ramp (green on dark and light, blue on the color blind and contrast palettes, lighter or darker step by step). Under `NO_COLOR` the shade is the glyph: `· ░ ▒ ▓ █`, and with `AITOP_AMBIGUOUS=wide` `. : + * #`.
+- **Today tokens and cost**: the session's tokens in cells since local midnight. The cost is the session's cost times today's share of its tokens (an estimate: there is no per-hour cost log). It follows the `c` cost basis.
+- **Picked session**: its state and how long it has been in it, today's tokens and cost, and its busiest hour in the window.
+- Layouts: below 60x12 a single numbers line. When the screen is narrow the cost column goes first, then the tool column, then the heatmap shows only the last 12 hours. Wider screens only widen the name column. Every line is exactly the terminal width.
 - `↑↓ j k` pick a session, `Enter` closes the monitor and opens that session's detail, `?` keys, `q` quit. The `m` chip on the key bar is the first to drop when the bar runs short; `?` always lists it.
-- Cost: with the monitor closed aitop only samples whole-PC CPU and RAM once a second (so the lines are ready when you open it). Only while it is open does it read per-process numbers and the network (every 2 s) and redraw four times a second. Nothing is written to disk; the samples live in memory (last 3 minutes).
+- Cost: aitop reads the PC numbers (once a second, the network every 2 s on macOS) only while the monitor is open, and redraws once a second for the clock (spinners turn like on the main table). Nothing is written to disk.
 
 **Limits**
 
-- No per-session network: the OS does not give per-process byte counts to normal users (Linux would need root or eBPF). The AI heartbeat stands in for per-session activity.
-- On WSL the numbers are the WSL virtual machine's, not Windows'. The title shows `WSL`.
-- On Windows per-process numbers update every 5 s (from the process scan aitop already runs), and the network shows `-`.
+- The heatmap covers the last 24 hours, the length of the hourly log aitop keeps per session.
+- No per-session network or CPU: the OS does not give per-process byte counts to normal users (Linux would need root or eBPF), and per-session CPU was dropped from this screen.
+- On WSL the numbers are the WSL virtual machine's, not Windows'. The title shows `WSL`. On Windows the network shows `-`.
 - Remote hosts (`--remote`) and GPUs are not covered.
 
 ## Remote hosts and WSL distros

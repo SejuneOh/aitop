@@ -25,7 +25,10 @@ export function pickTheme(env = process.env) {
 // - 바탕: 글자(text > muted > subtle), 장식(faint), 테두리(border), 길잡이(focus: 포커스·선택·제목·칩), 칩 위 글자(onChip), 배경(bgTab, bgSelect, bgBand)
 // - 상태: 작업 중(work), 도구 실행(workTool), 응답 대기(wait, bgWait), 멈춤(stop), 지시 대기(idle), 종료(ended)
 // - 신호: 주의(caution), 경고(warn), 성공(ok)
-// - 데이터·정체성: 도구별 색(tools), 돈(money), diff 배경(diffAddBg, diffDelBg)
+// - 데이터·정체성: 도구별 색(tools), 돈(money), diff 배경(diffAddBg, diffDelBg), 양(heat)
+// heat 는 모니터 잔디(#448)의 진하기 다섯 단계 [빈 칸, 1, 2, 3, 4] 다. 뜻은 '얼마나 많이' 하나뿐인 새 색 묶음이라 상태색(work 등)을 빌려 쓰지 않는다.
+// 한 계열의 밝기만 차례로 바꾼 순차 색이라 색상을 못 가려도 밝기로 단계가 읽힌다. 빈 칸은 장식(faint)처럼 배경에서 겨우 보이고,
+// 1~4 단계는 터미널 배경과 선택 행 배경 모두에서 대비가 커지는 순서다 (theme.test.mjs).
 // 팔레트에는 제 값이 있는 이름만 두고, 같은 값을 다른 뜻으로 쓰는 이름(별칭)은 withAliases 가 붙인다.
 // 응답 대기 색(wait, bgWait)은 사람이 할 일에만 쓴다.
 // 정보를 담은 글자색(text, muted, subtle, 상태·신호색)은 터미널 배경, 선택 행, 대기 행, 배경 띠 어디에서도 4.5:1 이상이다.
@@ -59,6 +62,8 @@ const DARK = {
   money: '#a3e635',
   diffAddBg: '#10261a',
   diffDelBg: '#2c1517',
+  // 잔디: GitHub 기여 그래프처럼 초록 계열. 1단계도 선택 행 배경(bgSelect)에서 보이게 GitHub 보다 밝게 시작한다.
+  heat: ['#30353f', '#1d7a3e', '#2ba04f', '#45c968', '#8ef0a8'],
   tools: { claude: '#e8865f', codex: '#5eead4', gemini: '#8ab4f8' },
 };
 
@@ -84,6 +89,8 @@ const LIGHT = {
   money: '#3f6212',
   diffAddBg: '#dafbe1',
   diffDelBg: '#ffebe9',
+  // 잔디: 흰 배경이라 거꾸로 짙어질수록 많다.
+  heat: ['#e1e5ea', '#8fd99c', '#3fb65c', '#24863f', '#105c2a'],
   tools: { claude: '#ab4500', codex: '#097264', gemini: '#1f5fbf' },
   onChip: '#ffffff',
 };
@@ -105,6 +112,8 @@ const DARK_CB = {
   money: '#d4dcff',
   diffAddBg: '#0d2333',
   diffDelBg: '#331b0a',
+  // 잔디: 적록 색약에게 초록 단계는 노랑 계열 한 색으로 뭉개지므로 Okabe-Ito 파랑 계열의 밝기 단계로 둔다.
+  heat: ['#30353f', '#1f4f7a', '#2f78b8', '#4aa8e0', '#b5e2fa'],
 };
 
 const LIGHT_CB = {
@@ -118,6 +127,7 @@ const LIGHT_CB = {
   money: '#3a4fc0',
   diffAddBg: '#dcefff',
   diffDelBg: '#ffe8d6',
+  heat: ['#e1e5ea', '#a6cdeb', '#5a9fd4', '#1f6fb0', '#0b3f73'],
 };
 
 // 검은 배경용 고대비 (#368). 저시력, 밝은 곳, 화면 공유처럼 대비가 더 필요할 때 쓴다.
@@ -146,6 +156,8 @@ const CONTRAST = {
   money: '#dde3ff',
   diffAddBg: '#0a2a3a',
   diffDelBg: '#3a1c08',
+  // 잔디: 색약 안전 팔레트라 색약판과 같은 파랑 계열, 대비를 더 벌린다. 빈 칸도 검은 배경에서 보인다.
+  heat: ['#3a3f4a', '#2a6aa8', '#4f9be0', '#8fcdf5', '#e0f4ff'],
   tools: { claude: '#f5ae90', codex: '#6ff0dc', gemini: '#a8c8ff' },
   onChip: '#000000',
 };

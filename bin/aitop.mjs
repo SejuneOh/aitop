@@ -331,21 +331,16 @@ if (once) {
 
 const out = process.stdout;
 const stdin = process.stdin;
-// 모니터 m (#441): 실시간 화면에서만. 닫혀 있으면 갱신마다 시스템 CPU·RAM 만 쌓고, 열려 있을 때만 프로세스·네트워크를 재고 초당 4번 그린다.
+// 모니터 m (#441, #448): 실시간 화면에서만. 열려 있을 때만 PC CPU·RAM·네트워크를 재고, 시계를 위해 1초마다 다시 그린다. 닫혀 있으면 재지 않는다.
 const { createSysStat } = await import('../src/sysstat.mjs');
-const { createMonitorSampler, fastRedraw, monitorTimer } = await import('../src/monitor.mjs');
+const { createMonitorSampler, clockRedraw, monitorTimer } = await import('../src/monitor.mjs');
 const sampler = createMonitorSampler({ stat: createSysStat() });
 view.monitorKey = true;
 if (process.platform === 'linux') {
   const { isWsl } = await import('../src/notify.mjs');
   view.wsl = isWsl();
 }
-const monTimer = monitorTimer({
-  onFrame: () => {
-    view.frame++;
-    draw();
-  },
-});
+const monTimer = monitorTimer({ onFrame: () => draw() });
 let last = '';
 let lastTitle = '';
 // 스피너처럼 움직이는 표시가 있을 때만 120ms 마다 다시 그린다. 없으면 데이터 갱신·키 입력·창 크기 변경 때만 그린다.
@@ -360,8 +355,8 @@ const frames = frameTimer({
 
 function draw() {
   frames.sync();
-  // 모니터 위에 도움말(?)이 열려 있으면 빠른 타이머를 멈추고, 닫히면 다시 켠다.
-  monTimer.sync(fastRedraw(view));
+  // 모니터 위에 도움말(?)이 열려 있으면 시계 타이머를 멈추고, 닫히면 다시 켠다.
+  monTimer.sync(clockRedraw(view));
   if (view.monitor) view.sys = sampler.view();
   // 키 처리가 지금 배치(layout.mjs)를 알 수 있게 마지막으로 그린 화면 크기를 남긴다.
   view.rows = out.rows;
@@ -551,7 +546,7 @@ const act = {
   move,
   next: () => goTo(nextAttention(attention, visible(), view.selectedId)),
   keepVisible: keepSelectionVisible,
-  // 모니터(#441): 연 순간 한 번 바로 잰다. 닫으면 다음 갱신부터 시스템 CPU·RAM 만 잰다 (빠른 타이머는 draw 가 멈춘다).
+  // 모니터(#441): 연 순간 한 번 바로 잰다. 닫으면 재지 않는다 (시계 타이머는 draw 가 멈춘다).
   monitor: (open) => {
     if (open) sampleSys(true);
   },
