@@ -8,6 +8,7 @@ import { turnTabs, visibleFiles } from './turns.mjs';
 import { sectionOf, viewDetailOpen, viewLayout } from './ui/layout.mjs';
 import { nextGroup, nextSort, togglePin } from './order.mjs';
 import { openArtifactSource } from './sources/artifact-source.mjs';
+import { filterSessions } from './ui/table.mjs';
 
 export const KEY = { up: '\x1b[A', down: '\x1b[B', right: '\x1b[C', left: '\x1b[D', pageUp: '\x1b[5~', pageDown: '\x1b[6~', home: '\x1b[H', end: '\x1b[F', esc: '\x1b', enter: '\r', tab: '\t', ctrlC: '\x03', backspace: '\x7f' };
 
@@ -318,6 +319,46 @@ function tableKey(view, key, act) {
     if (viewLayout(view) === 'min') return act.notice?.('foot.periodTooSmall');
     view.period = true;
     view.periodScroll = 0;
+  } else if (key === 'm') openMonitor(view, act);
+}
+
+// 모니터 m (#441): 표·상세·목록 위에 덮이는 전체 화면. 포커스(깊이)는 건드리지 않아 닫으면 있던 자리로 돌아간다.
+// 최소 배치에서도 연다 (숫자 한 줄). 수집 방식(detail)과 초당 4번 다시 그리기는 bin 이 view.monitor 를 보고 바꾼다.
+function openMonitor(view, act) {
+  view.monitor = true;
+  view.monitorSel = view.selectedId;
+  act?.monitor?.(true);
+}
+
+function closeMonitor(view, act) {
+  view.monitor = false;
+  act?.monitor?.(false);
+}
+
+// 모니터에서 고르기·상세·닫기. 순서와 한 쪽 줄 수는 마지막으로 그린 모니터가 남긴다 (view.monitorIds, view.monitorPage).
+// Enter 는 모니터를 닫고 그 세션을 표에서 고른 뒤 상세로 들어간다 (기존 상세 화면 그대로).
+// 모니터는 검색어와 상관없이 PC 전체를 보이므로, 고른 세션이 검색어에 가려지면 표의 Esc 처럼 검색어를 지운다
+// (그러지 않으면 다음 갱신의 keepSelectionVisible 이 검색 결과 첫 세션으로 바꿔 다른 상세가 보인다).
+// 표가 보이지 않는 크기(view.monitorIds 가 빔)에서는 아무 일도 하지 않는다.
+function monitorKey(view, key, act) {
+  if (key === 'm' || key === KEY.esc) return closeMonitor(view, act);
+  const ids = view.monitorIds ?? [];
+  const step = stepOf(key, view.monitorPage ?? 10);
+  if (step) {
+    if (!ids.length) return;
+    const i = ids.indexOf(view.monitorSel);
+    view.monitorSel = ids[Math.min(ids.length - 1, Math.max(0, (i < 0 ? 0 : i) + step))];
+    return;
+  }
+  if (isEnter(key)) {
+    const id = ids.includes(view.monitorSel) ? view.monitorSel : ids[0];
+    if (id == null) return;
+    if (view.filter && !filterSessions(view.data?.sessions ?? [], view.filter).some((s) => s.id === id)) view.filter = '';
+    closeMonitor(view, act);
+    if (act?.select) act.select(id);
+    else view.selectedId = id;
+    toTable(view);
+    enterDetail(view, act);
   }
 }
 
@@ -366,6 +407,7 @@ function dispatch(view, key, act) {
   // t: 테마를 돌린다 (#389). 표·상세·목록·본문(diff·원본) 어디서나 듣는다. 이번 실행에만, 설정 파일은 바꾸지 않는다.
   if (key === 't') return act.cycleTheme?.();
   if (view.period) return periodKey(view, key);
+  if (view.monitor) return monitorKey(view, key, act);
   const d = depthOf(view);
   if (d === 3) return bodyKey(view, key, act);
   if (d === 2 && listKey(view, key, act)) return;

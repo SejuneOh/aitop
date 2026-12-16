@@ -6,7 +6,7 @@ import { join, basename } from 'node:path';
 import { JsonlTail } from '../tail.mjs';
 import { loadCache, markDirty } from '../cache.mjs';
 import { canListProcesses, findProcesses, isCodex, isCodexAppServer, openFiles, processStart } from '../procs.mjs';
-import { addActivity, emptyTokens, parseTs, pushEvent, describeTool, isNoisePrompt, sessionName } from './common.mjs';
+import { addActivity, emptyTokens, parseTs, pushBeat, pushEvent, describeTool, isNoisePrompt, sessionName } from './common.mjs';
 import { MAIN_AGENT, addChange, mergeFiles } from './files.mjs';
 import { codexCost } from '../pricing.mjs';
 import { parsePatch, extractPatch, patchSucceeded } from './patch.mjs';
@@ -277,7 +277,7 @@ function indexName(path, id) {
 const SAVED = ['id', 'threadName', 'originator', 'source', 'cwd', 'branch', 'model', 'busy', 'tokens', 'context', 'window', 'events', 'lastTool', 'startedAt', 'lastKind', 'files', 'turns', 'turnCount', 'activity', 'pendingAt'];
 
 function newState(path) {
-  const st = { tail: new JsonlTail(path), id: basename(path), threadName: null, originator: null, source: null, cwd: null, branch: null, model: null, busy: false, tokens: emptyTokens(), context: 0, window: 0, events: [], lastTool: null, startedAt: null, pending: new Map(), lastKind: null, files: [], turns: [], turnCount: 0, patches: {}, activity: {}, pendingAt: {} };
+  const st = { tail: new JsonlTail(path), id: basename(path), threadName: null, originator: null, source: null, cwd: null, branch: null, model: null, busy: false, tokens: emptyTokens(), context: 0, window: 0, events: [], beats: [], lastTool: null, startedAt: null, pending: new Map(), lastKind: null, files: [], turns: [], turnCount: 0, patches: {}, activity: {}, pendingAt: {} };
   const c = loadCache(path);
   if (c) {
     st.tail.offset = c.offset;
@@ -346,6 +346,9 @@ function applyLine(st, x) {
         const t = p.info?.total_token_usage;
         if (t) {
           const cached = t.cached_input_tokens ?? 0;
+          // 출력 토큰이 늘었으면 그 몫을 마지막 박동의 크기에 더한다 (#441). 박동은 답변·도구 줄에서 먼저 생긴다.
+          const grew = (t.output_tokens ?? 0) - (st.tokens.output ?? 0);
+          if (grew > 0 && st.beats?.length) st.beats.at(-1).out += grew;
           // 누적값이라 직전 합계와의 차이를 그 줄의 시각 칸에 더한다.
           addActivity(st.activity, parseTs(x.timestamp), (t.total_tokens ?? 0) - st.tokens.total);
           st.tokens = { input: (t.input_tokens ?? 0) - cached, output: t.output_tokens ?? 0, cacheRead: cached, cacheWrite: 0, total: t.total_tokens ?? 0 };
@@ -370,6 +373,7 @@ function applyLine(st, x) {
         break;
       case 'agent_message':
         pushEvent(st, x.timestamp, 'reply', p.message);
+        pushBeat(st, x.timestamp, 0);
         st.lastKind = 'reply';
         break;
     }
@@ -400,6 +404,7 @@ function applyLine(st, x) {
       }
       st.pending.delete(p.call_id);
       if (st.pendingAt) delete st.pendingAt[p.call_id];
+      pushBeat(st, x.timestamp, 0);
       st.lastKind = 'result';
     }
     if (what) {
@@ -409,6 +414,7 @@ function applyLine(st, x) {
         (st.pendingAt ??= {})[p.call_id] = parseTs(x.timestamp);
       }
       pushEvent(st, x.timestamp, 'tool', what);
+      pushBeat(st, x.timestamp, 0);
       st.lastKind = 'tool';
     }
   }
@@ -613,6 +619,8 @@ export function collectCodex({ showEnded, budget, now = Date.now(), filesOf = op
       tokens: { ...st.tokens, sub: 0 },
       context: { used: st.context, window: st.window || 258_400 },
       events: st.events,
+      // 모니터 박동 (#441). 메모리에만 있다.
+      beats: st.beats ?? [],
       files: mergeFiles([{ agent: MAIN_AGENT, files: st.files }]),
       turns: st.turns,
       activity: st.activity,

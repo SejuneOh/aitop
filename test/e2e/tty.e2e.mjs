@@ -217,6 +217,51 @@ test('p 로 세션을 맨 위에 고정·해제하고, s 로 정렬을 바꿔도
   }
 });
 
+// 모니터 m (#441): 열면 머리 줄·그래프·세션 표가 보이고, 키 없이도 초당 4번 다시 그린다. Esc 로 닫고, Enter 는 그 세션 상세로.
+test('m 은 모니터를 열고 닫으며, 열려 있는 동안만 저절로 다시 그리고, Enter 는 세션 상세로 간다 (#441)', { skip: !hasScript && 'util-linux script 없음', timeout: 60_000 }, async () => {
+  makeSession();
+  const cmd = 'stty cols 120 rows 40; exec "$AITOP_NODE" "$AITOP_BIN"';
+  const child = spawn('script', ['-qfec', cmd, '/dev/null'], { env: { ...process.env, NO_COLOR: '1', AITOP_NODE: process.execPath, AITOP_BIN: BIN } });
+  let out = '';
+  child.stdout.setEncoding('utf8');
+  child.stdout.on('data', (d) => (out += d));
+  const frames = () => out.split('\x1b[H').length;
+  const screen = () => out.split('\x1b[H').at(-1).replace(/\x1b\[[0-9;?]*[A-Za-z]/g, '');
+  const waitFor = async (ok, what) => {
+    const end = Date.now() + WAIT_MS;
+    while (Date.now() < end) {
+      if (ok()) return;
+      await sleep(50);
+    }
+    throw new Error(`${what} 화면이 나오지 않음\n${screen()}`);
+  };
+  const press = async (key) => {
+    child.stdin.write(key);
+    await sleep(200);
+  };
+  try {
+    await waitFor(() => screen().includes('e2e 세션'), '첫');
+    await press('m');
+    await waitFor(() => screen().includes('aitop · 모니터') && screen().includes('── CPU') && /e2e 세션 +claude/.test(screen()), '모니터');
+    assert.match(screen(), /\[m\] 닫기/);
+    // pid 를 아는 세션(이 테스트 프로세스)은 RAM 이 숫자로 보인다.
+    await waitFor(() => /e2e 세션 +claude +(\d+%|…) +\d+ (MB|GB|KB)/.test(screen()), '세션 RAM');
+    // 키를 누르지 않아도 다시 그린다 (쓰는 자리가 움직인다).
+    const before = frames();
+    await sleep(1500);
+    assert.ok(frames() - before >= 2, `모니터가 열린 동안 저절로 다시 그린다 (${frames() - before})`);
+    await press(KEY.esc);
+    await waitFor(() => !screen().includes('aitop · 모니터'), '닫힘');
+    await press('m');
+    await waitFor(() => screen().includes('aitop · 모니터'), '다시 열림');
+    await press(KEY.enter);
+    await waitFor(() => !screen().includes('aitop · 모니터') && /footer 정리해줘|정리하겠습니다/.test(screen()), '세션 상세');
+    await press('q');
+  } finally {
+    if (child.exitCode == null) child.kill('SIGKILL');
+  }
+});
+
 // 캐시 없는 긴 로딩(#182): 줄마다 진행률 대신 … 를 보이고, 로딩 중에도 q 로 바로 끝난다.
 // 한 번에 읽는 양을 AITOP_TICK_BYTES 로 줄여 큰 기록을 여러 초에 나눠 읽게 한다.
 test('로딩 중에는 숫자 자리에 … 를 두고, q 로 바로 끝난다', { skip: !hasScript && 'util-linux script 없음', timeout: 60_000 }, async () => {

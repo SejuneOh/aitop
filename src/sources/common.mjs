@@ -202,6 +202,15 @@ export function activitySeries(act, now = Date.now(), n = ACT_HOURS) {
 // 기록 줄의 timestamp. 없거나 읽을 수 없으면 지금 시각.
 export const parseTs = (ts) => (ts && Date.parse(ts)) || Date.now();
 
+// 모니터 화면의 AI 박동 (#441): 이미 읽는 기록 줄(답변·도구 호출·도구 결과)마다 { at, out } 하나. out 은 그 답변의 출력 토큰(모르면 0).
+// 메모리에만 둔다 (캐시 스냅숏에 넣지 않는다). 그래서 이번 실행에 새로 읽은 줄만 박동이 된다. 화면은 최근 1분·3분만 쓴다.
+export const MAX_BEATS = 120;
+export function pushBeat(state, at, out = 0) {
+  const t = parseTs(at);
+  (state.beats ??= []).push({ at: t, out: Number.isFinite(out) && out > 0 ? out : 0 });
+  if (state.beats.length > MAX_BEATS) state.beats.shift();
+}
+
 // 답변(reply)은 마크다운 기호를 지운 평문으로 남긴다.
 export function pushEvent(state, at, kind, text) {
   const t = mask(oneLine(kind === 'reply' ? plainText(text) : text));
