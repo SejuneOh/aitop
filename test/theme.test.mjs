@@ -118,6 +118,30 @@ test('contrast: 정보 글자는 모든 배경에서 7:1 이상, 테두리·장�
   assert.ok(contrast(P.onChip, P.focus) >= 7 && contrast(P.onChip, P.chipBg) >= 7, '로고 칩, 키 칩');
 });
 
+// 모니터 잔디(#448)의 양 색 heat: [빈 칸, 1, 2, 3, 4]. 한 계열의 밝기 순서라 색을 못 가려도 단계가 읽혀야 한다.
+// 1~4 는 터미널 배경과 선택 행 배경 모두에서 대비가 단계마다 커지고(이웃 단계 대비 1.3 이상), 1단계도 선택 행에서 보인다.
+// 빈 칸은 터미널 배경에서 겨우 보이는 장식이고, 1단계보다 늘 흐리다.
+for (const [name, P] of Object.entries(PALETTES)) {
+  test(`${name}: 잔디 heat 는 다섯 단계이고 밝기 순서가 배경마다 뚜렷하다`, () => {
+    assert.equal(P.heat.length, 5);
+    for (const bg of [...TERMINAL[base(name)], P.bgSelect]) {
+      const c = P.heat.map((h) => contrast(h, bg));
+      for (let i = 1; i < 4; i++) assert.ok(c[i + 1] > c[i], `${bg} ${i}→${i + 1}: ${c.map((x) => x.toFixed(2)).join(' ')}`);
+      assert.ok(c[1] >= 1.3, `${bg} 1단계 ${c[1].toFixed(2)}`);
+      assert.ok(c[0] < c[1], `${bg} 빈 칸이 1단계보다 흐리다`);
+    }
+    for (let i = 0; i < 4; i++) assert.ok(contrast(P.heat[i], P.heat[i + 1]) >= 1.3, `${i}→${i + 1}: ${contrast(P.heat[i], P.heat[i + 1]).toFixed(2)}`);
+    for (const bg of TERMINAL[base(name)]) assert.ok(contrast(P.heat[0], bg) >= 1.2, `빈 칸 on ${bg}`);
+  });
+}
+
+for (const name of ['dark-cb', 'light-cb', 'contrast']) {
+  test(`${name}: 잔디 이웃 단계는 적록 색약 시뮬레이션에서도 갈린다`, () => {
+    const P = PALETTES[name];
+    for (const kind of ['deutan', 'protan']) for (let i = 0; i < 4; i++) assert.ok(seenGap(P.heat[i], P.heat[i + 1], kind) >= 15, `${kind} ${i}→${i + 1}: ΔE ${seenGap(P.heat[i], P.heat[i + 1], kind).toFixed(1)}`);
+  });
+}
+
 test('모든 팔레트는 같은 색 이름을 가진다', () => {
   for (const P of Object.values(PALETTES)) {
     assert.deepEqual(Object.keys(P).sort(), Object.keys(PALETTES.dark).sort());
@@ -130,7 +154,7 @@ const LAYERS = {
   base: ['text', 'muted', 'subtle', 'faint', 'border', 'focus', 'onChip', 'chipBg', 'bgTab', 'bgSelect', 'bgBand'],
   state: ['work', 'workTool', 'unseen', 'wait', 'bgWait', 'stop', 'idle', 'ended', 'done'],
   signal: ['caution', 'warn', 'ok'],
-  data: ['tools', 'money', 'code', 'diffAdd', 'diffDel', 'diffAddBg', 'diffDelBg'],
+  data: ['tools', 'money', 'code', 'diffAdd', 'diffDel', 'diffAddBg', 'diffDelBg', 'heat'],
 };
 test('색 이름은 네 층 중 하나에만 있고, 별칭은 바탕 이름과 같은 값이다', () => {
   const all = Object.values(LAYERS).flat();

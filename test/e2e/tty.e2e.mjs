@@ -217,8 +217,8 @@ test('p 로 세션을 맨 위에 고정·해제하고, s 로 정렬을 바꿔도
   }
 });
 
-// 모니터 m (#441): 열면 머리 줄·그래프·세션 표가 보이고, 키 없이도 초당 4번 다시 그린다. Esc 로 닫고, Enter 는 그 세션 상세로.
-test('m 은 모니터를 열고 닫으며, 열려 있는 동안만 저절로 다시 그리고, Enter 는 세션 상세로 간다 (#441)', { skip: !hasScript && 'util-linux script 없음', timeout: 60_000 }, async () => {
+// 모니터 m (#441, #448): 열면 머리 줄·PC 한 줄·세션별 잔디가 보이고, 키 없이도 시계를 위해 1초마다 다시 그린다. Esc 로 닫고, Enter 는 그 세션 상세로.
+test('m 은 모니터를 열고 닫으며, 열려 있는 동안만 저절로 다시 그리고, Enter 는 세션 상세로 간다 (#441, #448)', { skip: !hasScript && 'util-linux script 없음', timeout: 60_000 }, async () => {
   makeSession();
   const cmd = 'stty cols 120 rows 40; exec "$AITOP_NODE" "$AITOP_BIN"';
   const child = spawn('script', ['-qfec', cmd, '/dev/null'], { env: { ...process.env, NO_COLOR: '1', AITOP_NODE: process.execPath, AITOP_BIN: BIN } });
@@ -242,13 +242,14 @@ test('m 은 모니터를 열고 닫으며, 열려 있는 동안만 저절로 다
   try {
     await waitFor(() => screen().includes('e2e 세션'), '첫');
     await press('m');
-    await waitFor(() => screen().includes('aitop · 모니터') && screen().includes('── CPU') && /e2e 세션 +claude/.test(screen()), '모니터');
+    await waitFor(() => screen().includes('aitop · 모니터') && screen().includes('세션별 활동') && /e2e 세션 +claude/.test(screen()), '모니터');
     assert.match(screen(), /\[m\] 닫기/);
-    // pid 를 아는 세션(이 테스트 프로세스)은 RAM 이 숫자로 보인다.
-    await waitFor(() => /e2e 세션 +claude +(\d+%|…) +\d+ (MB|GB|KB)/.test(screen()), '세션 RAM');
-    // 키를 누르지 않아도 다시 그린다 (쓰는 자리가 움직인다).
+    // NO_COLOR: 잔디 24칸이 글자 모양(· ░ ▒ ▓ █)으로 보이고, 쓴 칸이 하나 있다.
+    // 기록 시각이 1분 전이라 정시 직후에 돌면 토큰이 지금 칸이 아니라 바로 앞 칸에 든다. 어느 칸인지는 보지 않는다.
+    await waitFor(() => /e2e 세션 +claude +(?=(?:[·░▒▓█] ){24})(?:· )*[░▒▓█] /.test(screen()), '세션 잔디');
+    // 키를 누르지 않아도 다시 그린다 (머리 줄 시계가 1초마다 바뀐다).
     const before = frames();
-    await sleep(1500);
+    await sleep(2600);
     assert.ok(frames() - before >= 2, `모니터가 열린 동안 저절로 다시 그린다 (${frames() - before})`);
     await press(KEY.esc);
     await waitFor(() => !screen().includes('aitop · 모니터'), '닫힘');

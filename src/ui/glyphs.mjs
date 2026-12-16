@@ -13,6 +13,9 @@ const NORMAL = {
   week: '▁▂▃▄▅▆▇█',
   // 시작할 때 헤더의 집계 진행 막대. 색이 없으면 채운 칸과 빈칸이 모양으로 갈리도록 ASCII 로 그린다.
   progress: NO_COLOR ? { l: '[', r: ']', fill: '#', empty: '.' } : { l: '▕', r: '▏', fill: '█', empty: '░' },
+  // 모니터 잔디(#448)의 칸: 0(빈 칸)과 1~4 단계. 색이 있으면 같은 ■ 를 팔레트의 단계 색(heat)으로 칠하고,
+  // 색이 없으면(NO_COLOR) 모양으로 단계가 갈린다 (빈 칸 · → ░ ▒ ▓ █).
+  heat: NO_COLOR ? ['·', '░', '▒', '▓', '█'] : ['■', '■', '■', '■', '■'],
   // 상태 기호. 색이 없거나(NO_COLOR) 색약 팔레트여도 모양만으로 갈리도록 서로 겹치지 않게 둔다 (test/glyphs.test.mjs).
   // 기호 하나에는 뜻 하나만 둔다 (GLYPH_MEANING, test/glyph-meaning.test.mjs). 응답 대기는 깜빡이지 않는다: 움직이는 것은 스피너 하나.
   waiting: '◆',
@@ -58,6 +61,8 @@ const SAFE = {
   bar: { fill: '#', empty: NO_COLOR ? '.' : '#' },
   week: '_.:-=+*#',
   progress: { l: '[', r: ']', fill: '#', empty: '.' },
+  // 잔디 칸. 색이 있으면 빈 칸 . 과 쓴 칸 # (단계는 색), 색이 없으면 . : + * # 로 단계가 갈린다.
+  heat: NO_COLOR ? ['.', ':', '+', '*', '#'] : ['.', '#', '#', '#', '#'],
   // 상태 기호는 서로, 그리고 선택 > · 접힘 + - 와도 겹치지 않게 둔다.
   // 응답 대기는 묻는 ? 로, 멈춤은 기본 세트와 같은 ! 로 둔다. 색약 팔레트에서 둘 다 노랑 계열이라 기호로만 갈린다.
   waiting: '?',
@@ -107,6 +112,6 @@ export const GLYPH_MEANING = {
   event: 'bullet', cursor: 'cursor', pin: 'pin', elapsed: 'elapsed', sum: 'sum', group: 'group',
 };
 // 구조 글자(상자·가로줄·가지·막대)는 뜻이 아니라 모양이라 따로 둔다.
-export const STRUCTURE_KEYS = ['edge', 'rule', 'bar', 'week', 'progress', 'member', 'memberLast', 'memberPipe'];
+export const STRUCTURE_KEYS = ['edge', 'rule', 'bar', 'week', 'progress', 'heat', 'member', 'memberLast', 'memberPipe'];
 export const glyphSets = () => ({ NORMAL, SAFE });
 export const legendMark = (t) => (SWAP[t] ? glyphs()[SWAP[t]] : t);

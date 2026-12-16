@@ -1,294 +1,375 @@
-// 모니터 화면 m (#441): 위에 AI 박동·CPU·RAM·네트워크 심전도 선, 아래에 실행 중인 AI 세션의 CPU·RAM 표.
-// 순수 함수다: 숫자는 bin 이 view.sys 에 넣어 준 수집기(sysstat.mjs) 값만 쓰고, 지금 시각(now)을 인자로 받는다.
-//   view.sys = { latest, series, procs }  (createSysStat 의 latest()·series()·procs() 결과). 없으면 숫자 자리는 '-'.
-//   view.wsl: WSL 이면 머리 줄에 WSL 을 붙인다 (숫자가 WSL 가상 머신의 것이라).
-//   s.beats: 세션 기록에서 이미 읽은 답변·도구 호출·도구 결과 줄 [{ at, out }] (sources/common.mjs pushBeat).
-// 배치: 60x12 미만은 숫자 한 줄, 좁음(80x24 등)은 그래프 2줄 높이에 표는 상태·세션·CPU·RAM, 보통부터 도구·하위 프로세스 칸,
-// 120칸부터 세션 박동 칸을 더한다 (넓혀도 칸이 빠지지 않는다).
-// 그린 표의 세션 순서를 view.monitorIds 에, 한 쪽 줄 수를 view.monitorPage 에 남긴다 (keys.mjs 가 쓴다).
-import { pad, width } from '../text.mjs';
+// 모니터 화면 m (#441, #448): 이 기기에서 실행 중인 AI 세션마다 지난 24시간을 1시간 칸 잔디(GitHub 기여 그래프 방식)로 보인다.
+// 순수 함수다: 지금 시각(now)을 인자로 받고, 숫자는 세션 데이터와 bin 이 view.sys 에 넣어 준 수집기(sysstat.mjs) 값만 쓴다.
+//   잔디: 세션마다 이미 있는 시간별 토큰 장부(s.activity, sources/common.mjs activitySeries). 상세 칸 '최근 활동 24시간' 막대와 같은 데이터다.
+//   view.sys = { latest } (createSysStat 의 latest() 결과). 없으면 숫자 자리는 '-'.
+//   view.wsl: WSL 이면 머리 줄에 WSL 을 붙인다 (CPU·RAM 이 WSL 가상 머신의 것이라).
+// 배치: 60x12 미만은 숫자 한 줄. 그 위는 머리 줄, PC 한 줄, 세션별 잔디, 범례, 고른 세션 요약.
+// 줄은 늘 화면 폭에 딱 맞는다. 좁으면 비용 칸, 도구 칸 순으로 빼고, 그래도 안 되면 최근 12시간만. 넓으면 이름 칸만 넓어진다.
+// 그린 세션 순서를 view.monitorIds 에, 한 쪽 줄 수를 view.monitorPage 에 남긴다 (keys.mjs 가 쓴다).
+import { fmtElapsed, fmtTokens, pad, width } from '../text.mjs';
 import { PALETTE } from './theme.mjs';
-import { glyph, line, rule } from './draw.mjs';
+import { clock, costOf, filledCells, glyph, line, money, toolElapsed } from './draw.mjs';
 import { glyphs } from './glyphs.mjs';
-import { ecgBeats, ecgSeries } from './ecg.mjs';
 import { layoutOf } from './layout.mjs';
-import { t } from '../i18n.mjs';
+import { ACT_MS, activitySeries } from '../sources/common.mjs';
+import { callsYou, isStopped } from '../attention.mjs';
+import { phaseText, t } from '../i18n.mjs';
 
-// 그래프 한 바퀴. 수집기는 3분을 들고 있지만, 박동이 겹치지 않고 쓰는 자리가 눈에 띄게 움직이도록 1분으로 쓴다.
-export const MONITOR_WINDOW_MS = 60_000;
-// 수집 간격(1초)의 1.5배: 마지막 값을 쓰는 자리까지 평평하게 잇는다 (ecg.mjs holdMs).
-export const HOLD_MS = 1500;
 // 85% 이상은 주의 색 (컨텍스트 게이지와 같은 기준).
 export const WARN_AT = 0.85;
-// 네트워크 눈금의 바닥 (이보다 작은 흐름은 바닥 근처에 머문다).
-const NET_FLOOR_BPS = 64 * 1024;
-// 세션 박동 칸 폭과 한 바퀴(박동 하나가 6칸쯤이라 짧게 둔다), 그 칸이 생기는 화면 폭.
-const BEAT_COL = 14;
-const BEAT_COL_MS = 20_000;
-const BEAT_COL_W = 120;
-const SUB_COL = 26;
+// 잔디 단계 수 (0 은 빈 칸이라 따로).
+export const HEAT_LEVELS = 4;
+// 세션 줄 칸: 앞(선택 표시 1 + 상태 기호 1 + 공백 1), 도구, 오늘 토큰('  354k'), 오늘 비용('  ~$12,345' 까지, 앞 두 칸 띄움).
+// 오늘 토큰·비용과 그 위 제목('오늘 토큰 · 비용')은 모두 줄 오른쪽 끝에 맞춘다.
+const LEAD = 3;
+const TOOL_W = 8;
+const TOK_W = 6;
+const COST_W = 10;
+// 이름 칸이 이보다 좁아지면 비용 → 도구 → 24시간 순으로 뺀다.
+export const NAME_MIN = 12;
+// 세션 줄이 이만큼(세션이 더 적으면 그 수만큼) 들어가지 않으면 빈 줄 → 범례 → 고른 세션 요약 순으로 뺀다.
+const ROWS_MIN = 3;
+// 시각 눈금 간격(시간).
+const TICK_HOURS = 3;
 
 const KB = 1024;
 const MB = KB * 1024;
 const GB = MB * 1024;
 
-// 바이트: 1.2 GB, 420 MB, 12 KB.
-export function fmtBytes(n) {
-  if (!Number.isFinite(n) || n < 0) return '-';
-  if (n >= GB) return `${(n / GB).toFixed(1)} GB`;
-  if (n >= MB) return `${Math.round(n / MB)} MB`;
-  if (n >= KB) return `${Math.round(n / KB)} KB`;
-  return `${Math.round(n)} B`;
-}
-
-// 초당 바이트: 1.2 MB/s, 84 KB/s.
+// 초당 바이트: 1.2MB/s, 84KB/s.
 export function fmtRate(n) {
   if (!Number.isFinite(n) || n < 0) return '-';
-  if (n >= MB) return `${(n / MB).toFixed(1)} MB/s`;
-  if (n >= KB) return `${Math.round(n / KB)} KB/s`;
-  return `${Math.round(n)} B/s`;
+  if (n >= MB) return `${(n / MB).toFixed(1)}MB/s`;
+  if (n >= KB) return `${Math.round(n / KB)}KB/s`;
+  return `${Math.round(n)}B/s`;
 }
 
 const pct = (v) => (Number.isFinite(v) ? `${Math.round(v * 100)}%` : '-');
 const warnFg = (v, fg = PALETTE.text) => (Number.isFinite(v) && v >= WARN_AT ? PALETTE.caution : fg);
+const two = (n) => String(n).padStart(2, '0');
 
-// 박동 크기: 출력 토큰의 로그 비율 (1만 토큰이면 가득, 도구 결과처럼 0 이면 가장 작은 박동).
-export const beatSize = (out) => (out > 0 ? Math.min(1, Math.log10(1 + out) / 4) : 0);
-
-// 화면에 둘 세션: 이 기기에서 실행 중인 세션 (원격 세션은 pid 를 읽을 수 없어 뺀다).
+// 화면에 둘 세션: 이 기기에서 실행 중인 세션 (원격 세션은 시간별 장부를 받지 않는다). 받은 순서(collect 의 정렬) 그대로.
+// 팀원(서브에이전트)은 따로 줄을 두지 않는다: 팀원 토큰은 이미 부모 세션 장부에 더해져 있다 (claude.mjs sessionTotals).
 export const monitorSessions = (sessions) => (sessions ?? []).filter((s) => s.live && !s.host);
 
-// 모든 실행 중인 세션의 박동을 한 줄로.
-export function allBeats(sessions) {
-  const out = [];
-  for (const s of sessions) for (const b of s.beats ?? []) out.push({ t: b.at, size: beatSize(b.out) });
-  return out;
+// 상태 묶음: 머리 줄 수와 범례가 쓴다. 응답 대기, 멈춤, 작업 중, 그 밖(쉼).
+export function stateOf(s) {
+  if (callsYou(s) || s.status === 'waiting') return 'wait';
+  if (isStopped(s)) return 'stop';
+  if (s.status === 'busy' || s.status === 'shell') return 'work';
+  return 'idle';
 }
 
-// 최근 1분 박동 수 (♥ N/분).
-export const beatsPerMin = (beats, now) => beats.filter((b) => b.t <= now && b.t > now - 60_000).length;
+// 로컬 자정.
+const midnight = (now) => {
+  const d = new Date(now);
+  return new Date(d.getFullYear(), d.getMonth(), d.getDate()).getTime();
+};
 
-// 세션 한 줄의 숫자. cpu 는 PC 전체 대비 0..1 (procs 의 코어 단위를 코어 수로 나눈다), 그래프 CPU 와 같은 기준이라 줄을 더해도 시스템 선을 넘지 않는다.
-// pid 를 모르거나 프로세스를 못 찾으면 known=false ('-'). 첫 표본처럼 CPU 를 아직 모르면 cpu=null.
-export function sessionUsage(s, sys) {
-  const p = Number.isInteger(s.pid) ? sys?.procs?.get?.(s.pid) : null;
-  if (!p) return { known: false, cpu: null, rss: null, top: [] };
-  const cores = sys?.latest?.cores || 1;
-  const per = (c) => (Number.isFinite(c) ? c / cores : null);
-  return { known: true, cpu: per(p.cpu), rss: p.rss ?? null, top: (p.top ?? []).map((x) => ({ name: x.name, cpu: per(x.cpu) })) };
+// 세션 한 줄의 숫자. series: 오래된 칸 → 지금 칸, n 칸. 장부가 없는 세션(Gemini CLI 처럼 토큰을 모르는 것)은 known=false.
+// 오늘 토큰: 로컬 자정 뒤에 끝나는 칸의 합. 오늘 비용: 세션 비용을 오늘 토큰 몫으로 나눈 추정 (시간별 비용 장부는 없다).
+// busiest: 보이는 칸 중 가장 많이 쓴 칸 { at(칸 시작 ms), v }. 쓴 칸이 없으면 null.
+export function sessionStats(s, now, n = 24, costMode = 'api') {
+  const known = s.activity != null && typeof s.activity === 'object';
+  const all = known ? activitySeries(s.activity, now) : Array(24).fill(0);
+  const series = all.slice(-n).map((x) => (Number.isFinite(x) && x > 0 ? x : 0));
+  const last = Math.floor(now / ACT_MS) * ACT_MS;
+  const from = midnight(now);
+  let today = 0;
+  all.forEach((x, i) => {
+    const start = last - (all.length - 1 - i) * ACT_MS;
+    if (start + ACT_MS > from && Number.isFinite(x) && x > 0) today += x;
+  });
+  const total = s.tokens?.total;
+  const cost = costOf(s, costMode);
+  const todayCost = known && cost != null && total > 0 ? (cost * Math.min(1, today / total)) : null;
+  let busiest = null;
+  series.forEach((v, i) => {
+    if (v > 0 && (!busiest || v > busiest.v)) busiest = { at: last - (series.length - 1 - i) * ACT_MS, v };
+  });
+  return { known, series, today: known ? today : null, todayCost, costUnknown: Boolean(s.costUnknown), busiest };
 }
 
-// CPU 많이 쓰는 순. 재는 중(…)은 그 아래, pid 를 모르는 것(-)은 맨 아래, 같으면 받은 순서(collect 의 정렬)를 지킨다.
-const rank = (u) => u.cpu ?? (u.known ? -1 : -2);
-export function monitorRows(sessions, sys) {
-  return monitorSessions(sessions)
-    .map((s, i) => ({ s, i, u: sessionUsage(s, sys) }))
-    .sort((a, b) => rank(b.u) - rank(a.u) || a.i - b.i);
+// 세션별 오늘 비용은 추정이라 ~ 를 붙인다 (~$0.29). 세션 비용을 오늘 토큰 몫으로 나눈 값이라 PC 한 줄의 오늘 비용(장부)과 합이 맞지 않을 수 있다.
+const estCost = (st) => {
+  if (st.todayCost == null) return '-';
+  const m = money(st.todayCost, st.costUnknown);
+  return m === '-' ? m : `~${m}`;
+};
+
+// 진하기: 0 은 빈 칸, 그 밖은 max(화면에 보이는 모든 칸의 최댓값) 기준 1~4.
+// 딱 단계 경계인 값이 소수 오차로 한 단계 올라가지 않게 아주 작은 값을 빼고 올림한다 (draw.mjs levelBar 와 같다).
+export function heatLevel(v, max) {
+  if (!(v > 0) || !(max > 0)) return 0;
+  return Math.min(HEAT_LEVELS, Math.max(1, Math.ceil((v / max) * HEAT_LEVELS - 1e-9)));
 }
 
-// 조각 줄의 col 칸을 seg 로 바꾼다 (쓰는 자리 표시). 조각 글자는 모두 1칸(점자·공백)이다.
-function overlay(segs, col, seg) {
-  const out = [];
-  let x = 0;
-  for (const s of segs) {
-    const chars = [...s.t];
-    if (col >= x && col < x + chars.length) {
-      const i = col - x;
-      if (i) out.push({ ...s, t: chars.slice(0, i).join('') });
-      out.push(seg);
-      if (i + 1 < chars.length) out.push({ ...s, t: chars.slice(i + 1).join('') });
-    } else out.push(s);
-    x += chars.length;
+const heatCell = (l) => ({ t: glyphs().heat[l], fg: PALETTE.heat[l] });
+
+// 줄 칸 정하기. 넓으면 이름 칸만 넓어지고, 좁으면 비용 → 도구 → 24시간 순으로 뺀다.
+// right: 잔디 오른쪽 칸 폭 (오늘 토큰·비용, 그리고 그 위 눈금 줄 제목 '오늘 토큰 · 비용' 이 들어갈 자리).
+// 제목은 눈금 단위('시', 2칸)와 두 칸 띄운 뒤에 선다 (시안: '12시  오늘 토큰 · 비용').
+export function monitorColumns(W) {
+  const tries = [
+    [24, true, true],
+    [24, true, false],
+    [24, false, false],
+    [12, true, true],
+    [12, true, false],
+    [12, false, false],
+  ];
+  let c = null;
+  for (const [hours, tool, cost] of tries) {
+    const label = t(cost ? 'mon.colTokCost' : 'mon.colTok');
+    const right = Math.max(TOK_W + (cost ? COST_W : 0), 4 + width(label));
+    const name = W - LEAD - (tool ? TOOL_W : 0) - hours * 2 - right;
+    c = { hours, tool: tool ? TOOL_W : 0, cost: cost ? COST_W : 0, right, tok: right - (cost ? COST_W : 0), name, label };
+    if (name >= NAME_MIN) return c;
   }
-  return out;
+  return { ...c, name: Math.max(1, c.name) };
 }
 
-// 그래프 줄들: 왼쪽 한 칸 띄우고, 쓰는 자리 바로 오른쪽(첫 지우개 칸)에 ▌ 를 둔다 (가장 새 점을 가리지 않게).
-function graphLines(g, gw) {
-  const mark = { t: glyphs().select, fg: PALETTE.focus, bold: true };
-  return g.rows.map((segs) => [{ t: ' ' }, ...(g.head == null ? segs : overlay(segs, (g.head + 1) % gw, mark))]);
+// ' ── 제목 ────────── 메타 ─ ' (앞뒤 한 칸). 폭이 모자라면 메타부터 뺀다.
+function sectionRule(label, meta, W) {
+  const h = glyphs().rule;
+  const fg = PALETTE.border;
+  const head = [{ t: ` ${h}${h} `, fg }, { t: label, fg: PALETTE.muted, bold: true }, { t: ' ', fg }];
+  const tail = [{ t: ` ${meta} `, fg: PALETTE.subtle }, { t: `${h} `, fg }];
+  const w = (segs) => segs.reduce((a, x) => a + width(x.t), 0);
+  const withMeta = meta && w(head) + w(tail) + 2 <= W;
+  const used = w(head) + (withMeta ? w(tail) : 1);
+  return line([...head, { t: h.repeat(Math.max(0, W - used)), fg }, ...(withMeta ? tail : [{ t: ' ' }])], W);
 }
 
-const label = (name, value, fg) => [{ t: name, fg: PALETTE.muted, bold: true }, ...(value != null ? [{ t: ` ${value}`, fg, bold: true }] : [])];
+// 게이지 ▕███       ▏ (색이 없거나 폭이 모호하면 [###.......]). n 이 0 이면 그리지 않는다.
+function gauge(v, n) {
+  if (!n) return [];
+  const P = glyphs().progress;
+  const full = Number.isFinite(v) ? filledCells(Math.min(1, Math.max(0, v)), n) : 0;
+  return [{ t: P.l, fg: PALETTE.faint }, { t: P.fill.repeat(full), fg: warnFg(v, PALETTE.workTool) }, { t: P.empty.repeat(n - full), fg: PALETTE.faint }, { t: P.r, fg: PALETTE.faint }];
+}
 
-// 숫자들 (그래프 제목과 숫자 한 줄이 같이 쓴다).
-function numbers(view, now) {
-  const sys = view.sys ?? {};
-  const L = sys.latest ?? {};
-  const sessions = monitorSessions(view.data?.sessions);
-  const beats = allBeats(sessions);
+// PC 숫자 (머리 줄·PC 한 줄·숫자 한 줄이 같이 쓴다).
+function numbers(view) {
+  const L = view.sys?.latest ?? {};
   const mem = L.mem && L.mem.total > 0 ? L.mem : null;
+  const u = view.data?.usage?.today ?? null;
+  const net = view.costMode === 'net';
   return {
-    sys,
-    L,
-    sessions,
-    beats,
-    perMin: beatsPerMin(beats, now),
-    working: sessions.filter((s) => s.status === 'busy' || s.status === 'shell').length,
     cpu: Number.isFinite(L.cpu) ? L.cpu : null,
     mem,
     memRatio: mem ? mem.used / mem.total : null,
     net: L.caps?.net !== false,
+    rx: L.rx,
+    tx: L.tx,
+    today: u ? { cost: money(net ? u.costNoCache ?? null : u.cost, u.unknown), tok: fmtTokens(u.tokens ?? 0) } : null,
   };
 }
 
-const netText = (n) => (n.net ? `↓ ${fmtRate(n.L.rx)}  ↑ ${fmtRate(n.L.tx)}` : '-');
+const netText = (n) => (n.net ? `↓ ${fmtRate(n.rx)}  ↑ ${fmtRate(n.tx)}` : `${t('mon.net')} -`);
+const memText = (n) => (n.mem ? ` ${(n.mem.used / GB).toFixed(1)}/${(n.mem.total / GB).toFixed(1)}G` : '');
 
 // 60x12 미만: 숫자 한 줄.
 function numbersLine(n, view) {
-  const parts = [
+  return [
     { t: ' CPU ', fg: PALETTE.muted },
     { t: pct(n.cpu), fg: warnFg(n.cpu), bold: true },
     { t: ' · RAM ', fg: PALETTE.muted },
     { t: pct(n.memRatio), fg: warnFg(n.memRatio), bold: true },
-    { t: ` · ${n.net ? `↓${fmtRate(n.L.rx)} ↑${fmtRate(n.L.tx)}` : `${t('mon.net')} -`}`, fg: PALETTE.muted },
-    { t: ` · ${t('mon.perMin', { n: n.perMin })}`, fg: PALETTE.work, bold: true },
+    { t: ` · ${n.net ? `↓${fmtRate(n.rx)} ↑${fmtRate(n.tx)}` : `${t('mon.net')} -`}`, fg: PALETTE.muted },
+    ...(n.today ? [{ t: ` · ${t('mon.todayCost', { cost: n.today.cost })}`, fg: PALETTE.money, bold: true }] : []),
     ...(view.wsl ? [{ t: ' · WSL', fg: PALETTE.subtle }] : []),
   ];
-  return parts;
 }
 
-// 머리 줄: aitop · 모니터 [· WSL]  ...  ♥ N/분 · AI N개 작업 중
-function headLine(n, view, W) {
-  const B = PALETTE.bgBand;
-  const left = [{ t: ' aitop', fg: PALETTE.focus, bold: true }, { t: ` · ${t('mon.title')}`, fg: PALETTE.text, bold: true }, ...(view.wsl ? [{ t: ' · WSL', fg: PALETTE.caution, bold: true }] : [])];
-  const right = [{ t: t('mon.perMin', { n: n.perMin }), fg: PALETTE.work, bold: true }, { t: ` · ${t('mon.working', { n: n.working })} `, fg: PALETTE.text }];
-  const lw = left.reduce((a, x) => a + width(x.t), 0);
-  const rw = right.reduce((a, x) => a + width(x.t), 0);
-  const segs = lw + rw + 2 <= W ? [...left, { t: ' '.repeat(W - lw - rw) }, ...right] : left;
-  return line(segs.map((x) => ({ ...x, bg: B })), W, B);
-}
-
-// 그래프 네 개 (제목 줄 + gh 줄씩). gh 가 0 이면 제목 줄만.
-function graphs(n, W, gh, now) {
-  const gw = Math.max(1, W - 1);
-  const win = MONITOR_WINDOW_MS;
-  const out = [];
-  const series = n.sys.series ?? {};
-  const head = (segs) => line(rule(segs, null, W), W);
-  const draw = (g) => graphLines(g, gw).map((segs) => line(segs, W));
-
-  out.push(head([...label(t('mon.beat'), t('mon.perMin', { n: n.perMin }), PALETTE.work)]));
-  if (gh) out.push(...draw(ecgBeats({ beats: n.beats, now, windowMs: win, width: gw, height: gh })));
-
-  out.push(head(label('CPU', pct(n.cpu), warnFg(n.cpu))));
-  if (gh) out.push(...draw(ecgSeries({ samples: (series.cpu ?? []).map((p) => ({ t: p.t, v: p.v })), now, windowMs: win, width: gw, height: gh, warnAt: WARN_AT, holdMs: HOLD_MS })));
-
-  const memText = n.mem ? `${(n.mem.used / GB).toFixed(1)} / ${(n.mem.total / GB).toFixed(1)} GB · ${pct(n.memRatio)}` : '-';
-  out.push(head(label('RAM', memText, warnFg(n.memRatio))));
-  if (gh) out.push(...draw(ecgSeries({ samples: (series.mem ?? []).map((p) => ({ t: p.t, v: p.total > 0 ? p.used / p.total : null })), now, windowMs: win, width: gw, height: gh, warnAt: WARN_AT, holdMs: HOLD_MS })));
-
-  // 네트워크: 받기(위)·보내기(아래). 눈금은 지금 창 안의 가장 큰 값(바닥 64 KB/s)에 맞춘다. 주의 색은 쓰지 않는다.
-  out.push(head(label(t('mon.net'), netText(n), PALETTE.text)));
-  if (gh) {
-    if (!n.net) {
-      for (let i = 0; i < gh; i++) out.push(line(i === Math.floor((gh - 1) / 2) ? [{ t: `  ${t('mon.netNone')}`, fg: PALETTE.subtle }] : [], W));
-    } else {
-      const inWin = (p) => p.t > now - win && p.t <= now;
-      const rx = series.rx ?? [];
-      const tx = series.tx ?? [];
-      const top = Math.max(NET_FLOOR_BPS, ...rx.filter(inWin).map((p) => p.bps), ...tx.filter(inWin).map((p) => p.bps));
-      const norm = (arr) => arr.map((p) => ({ t: p.t, v: p.bps / top }));
-      const up = gh >= 2 ? Math.ceil(gh / 2) : gh;
-      out.push(...draw(ecgSeries({ samples: norm(rx), now, windowMs: win, width: gw, height: up, warnAt: 2, holdMs: HOLD_MS })));
-      if (gh - up > 0) out.push(...draw(ecgSeries({ samples: norm(tx), now, windowMs: win, width: gw, height: gh - up, warnAt: 2, holdMs: HOLD_MS })));
-    }
-  }
-  return out;
-}
-
-// 표 칸 폭. 좁음은 상태·세션·CPU·RAM 만, 보통부터 도구·하위 프로세스, 120칸부터 박동.
-export function monitorColumns(W, lay) {
-  const full = lay === 'normal' || lay === 'wide';
-  const c = {
-    status: Math.max(2, width(t('mon.col.status'))) + 1,
-    tool: full ? 8 : 0,
-    cpu: 6,
-    ram: 9,
-    sub: full ? SUB_COL : 0,
-    beat: full && W >= BEAT_COL_W ? BEAT_COL : 0,
-  };
-  // 앞 선택 표시 1칸, 칸 사이 공백은 각 칸 폭에 넣었다 (도구·하위 프로세스·박동은 앞에 2칸).
-  const fixed = 1 + c.status + c.tool + c.cpu + c.ram + (c.sub ? c.sub + 2 : 0) + (c.beat ? c.beat + 2 : 0) + 1;
-  c.name = Math.max(8, W - fixed);
-  return c;
-}
-
-function tableHead(c, W) {
-  const h = (s, n, a) => pad(s, n, a);
-  const segs = [
-    { t: ' ' },
-    { t: h(t('mon.col.status'), c.status) },
-    { t: h(t('mon.col.session'), c.name) },
-    ...(c.tool ? [{ t: h(t('mon.col.tool'), c.tool) }] : []),
-    { t: h('CPU', c.cpu, 'right') },
-    { t: h('RAM', c.ram, 'right') },
-    ...(c.sub ? [{ t: '  ' + h(t('mon.col.sub'), c.sub) }] : []),
-    ...(c.beat ? [{ t: '  ' + h(t('mon.col.beat'), c.beat) }] : []),
+// PC 한 줄: CPU·RAM 게이지와 %, RAM 사용량, 네트워크 ↓↑, 오늘 비용·토큰. 폭이 모자라면 게이지를 줄이고, RAM 사용량, 오늘 토큰, 네트워크 순으로 뺀다.
+function pcLine(n, W) {
+  const build = (cells, used, withNet, tok) => [
+    { t: ' CPU ', fg: PALETTE.muted },
+    ...gauge(n.cpu, cells),
+    { t: `${cells ? ' ' : ''}${pct(n.cpu)}`, fg: warnFg(n.cpu), bold: true },
+    { t: '   RAM ', fg: PALETTE.muted },
+    ...gauge(n.memRatio, cells),
+    { t: `${cells ? ' ' : ''}${pct(n.memRatio)}`, fg: warnFg(n.memRatio), bold: true },
+    ...(used ? [{ t: memText(n), fg: PALETTE.muted }] : []),
+    ...(withNet ? [{ t: `   ${netText(n)}`, fg: PALETTE.text }] : []),
+    ...(n.today ? [{ t: `   ${tok ? t('mon.today', n.today) : t('mon.todayCost', n.today)}`, fg: PALETTE.money, bold: true }] : []),
   ];
-  return line(segs.map((x) => ({ ...x, fg: PALETTE.subtle, bold: true })), W);
+  const tries = [
+    [10, true, true, true],
+    [6, true, true, true],
+    [6, false, true, true],
+    [0, true, true, true],
+    [0, false, true, true],
+    [0, false, true, false],
+    [0, false, false, false],
+  ];
+  for (const a of tries) {
+    const segs = build(...a);
+    if (segs.reduce((s, x) => s + width(x.t), 0) <= W) return line(segs, W);
+  }
+  return line(build(...tries.at(-1)), W);
 }
 
-function subText(top) {
-  return top.filter((x) => x.name).map((x) => `${x.name} ${pct(x.cpu)}`).join(' · ') || '-';
+// 머리 줄: ' aitop · 모니터 · WSL' 과 오른쪽에 상태별 수와 시각.
+function headLine(rows, view, W, now) {
+  const G = glyphs();
+  const left = [{ t: ' aitop', fg: PALETTE.focus, bold: true }, { t: ` · ${t('mon.title')}`, fg: PALETTE.muted }, ...(view.wsl ? [{ t: ' · WSL', fg: PALETTE.muted }] : [])];
+  const count = (k) => rows.filter((r) => r.state === k).length;
+  const stat = (g, fg, key, k, always = true) => {
+    const c = count(k);
+    return c || always ? [{ t: `${g} `, fg, bold: k === 'wait' || k === 'stop' }, { t: `${t(key)} ${c}  `, fg: PALETTE.text }] : [];
+  };
+  const counts = [
+    ...stat(G.waiting, PALETTE.wait, 'mon.wait', 'wait'),
+    ...stat(G.stopped, PALETTE.stop, 'mon.stop', 'stop', false),
+    ...stat(G.working, PALETTE.work, 'mon.work', 'work'),
+    ...stat(G.idle, PALETTE.idle, 'mon.idle', 'idle'),
+  ];
+  const time = [{ t: `·  ${clock(now)} `, fg: PALETTE.subtle }];
+  const w = (segs) => segs.reduce((a, x) => a + width(x.t), 0);
+  for (const right of [[...counts, ...time], time, []]) {
+    if (w(left) + w(right) + 1 <= W) return line([...left, { t: ' '.repeat(W - w(left) - w(right)) }, ...right], W);
+  }
+  return line(left, W);
 }
 
-function sessionLine(r, c, W, selected, frame, now) {
-  const { s, u } = r;
+// 시각 눈금 줄: 3시간마다 그 칸의 로컬 시(시), 칸 위치에 맞춘다. 마지막 눈금 뒤에 단위('시'), 오른쪽 칸 위에 '오늘 토큰 · 비용'.
+function hourLabels(c, now, W) {
+  const lead = LEAD + c.name + c.tool;
+  const last = Math.floor(now / ACT_MS) * ACT_MS;
+  let out = '';
+  let lastCol = -1;
+  for (let i = 0; i < c.hours; i++) {
+    const h = new Date(last - (c.hours - 1 - i) * ACT_MS).getHours();
+    const col = lead + i * 2;
+    if (h % TICK_HOURS || col < out.length) continue;
+    out = out.padEnd(col) + two(h);
+    lastCol = col;
+  }
+  if (lastCol >= 0) out += t('mon.hourUnit');
+  // 단위 뒤 두 칸. 마지막 눈금이 마지막 칸이 아니어도 잔디 오른쪽(두 칸 띄운 자리)보다 앞에 서지 않는다.
+  // 제목은 오른쪽 칸 끝(= 값의 오른쪽 끝)에 맞춘다. 단위 뒤에는 늘 두 칸 이상 띄운다 (right 가 4 + 제목 폭 이상이다).
+  const end = lead + c.hours * 2 + c.right;
+  out += ' '.repeat(Math.max(2, end - width(c.label) - width(out)));
+  return line([{ t: out + c.label, fg: PALETTE.subtle }], W);
+}
+
+// 세션 한 줄: 선택 표시, 상태 기호, 이름, 도구, 잔디, 오늘 토큰, 오늘 비용.
+function sessionLine(r, c, W, selected, frame, max) {
+  const { s, st } = r;
   const bg = selected ? PALETTE.bgSelect : undefined;
   const g = glyph(s, frame);
-  const cpuText = !u.known ? '-' : u.cpu == null ? '…' : pct(u.cpu);
+  const cells = st.series.flatMap((v) => [heatCell(heatLevel(v, max)), { t: ' ' }]);
+  const tok = st.today == null ? '-' : fmtTokens(st.today);
+  const cost = estCost(st);
   const segs = [
     { t: selected ? glyphs().select : ' ', fg: PALETTE.focus, bold: true },
-    { ...g, t: pad(g.t, c.status) },
+    g,
+    { t: ' ' },
     { t: pad(s.name ?? '', c.name - 1) + ' ', fg: PALETTE.text, bold: selected },
-    ...(c.tool ? [{ t: pad(s.tool ?? '', c.tool), fg: PALETTE.tools?.[s.tool] ?? PALETTE.muted }] : []),
-    { t: pad(cpuText, c.cpu, 'right'), fg: u.known ? warnFg(u.cpu) : PALETTE.subtle, bold: Number.isFinite(u.cpu) && u.cpu >= WARN_AT },
-    { t: pad(u.known ? fmtBytes(u.rss) : '-', c.ram, 'right'), fg: u.known ? PALETTE.muted : PALETTE.subtle },
-    ...(c.sub ? [{ t: '  ' + pad(u.known ? subText(u.top) : '-', c.sub), fg: PALETTE.muted }] : []),
+    ...(c.tool ? [{ t: pad(s.tool ?? '', c.tool), fg: PALETTE.muted }] : []),
+    ...cells,
+    { t: pad(tok, c.tok, 'right'), fg: st.today == null ? PALETTE.subtle : PALETTE.text },
+    ...(c.cost ? [{ t: pad(cost, c.cost, 'right'), fg: cost === '-' ? PALETTE.subtle : PALETTE.money }] : []),
   ];
-  if (c.beat) {
-    const b = ecgBeats({ beats: (s.beats ?? []).map((x) => ({ t: x.at, size: beatSize(x.out) })), now, windowMs: BEAT_COL_MS, width: c.beat, height: 1, gap: 1 });
-    segs.push({ t: '  ' }, ...b.rows[0]);
-  }
   return line(segs, W, bg);
+}
+
+// 범례: '적음 ■ ■ ■ ■ ■ 많음      ◆ 대기  ⠿ 작업  ○ 쉼'. 잔디 첫 칸 아래에서 시작하고, 들어가지 않으면 상태 기호 뜻부터 뺀다.
+function legendLine(rows, c, W) {
+  const G = glyphs();
+  const ramp = [{ t: `${t('mon.less')} `, fg: PALETTE.subtle }, ...[0, 1, 2, 3, 4].flatMap((l) => [heatCell(l), { t: ' ' }]), { t: t('mon.more'), fg: PALETTE.subtle }];
+  const has = (k) => rows.some((r) => r.state === k);
+  const item = (g, fg, key) => [{ t: '  ' }, { t: g, fg, bold: true }, { t: ` ${t(key)}`, fg: PALETTE.subtle }];
+  const states = [
+    { t: '    ' },
+    ...item(G.waiting, PALETTE.wait, 'mon.wait'),
+    ...(has('stop') ? item(G.stopped, PALETTE.stop, 'mon.stop') : []),
+    ...item(G.working, PALETTE.work, 'mon.work'),
+    ...item(G.idle, PALETTE.idle, 'mon.idle'),
+  ];
+  const w = (segs) => segs.reduce((a, x) => a + width(x.t), 0);
+  const lead = LEAD + c.name + c.tool;
+  for (const segs of [[...ramp, ...states], ramp]) {
+    for (const at of [lead, 1]) if (at + w(segs) <= W) return line([{ t: ' '.repeat(at) }, ...segs], W);
+  }
+  return line([{ t: ' ' }, ...ramp], W);
+}
+
+// 고른 세션 요약: '응답 대기 · approve Bash 12s   오늘 354k 토큰 · $0.29 · 가장 바쁜 시간 10~11시 (82k)'.
+// 지속 시간은 작업 중이면 도구 경과 시간(1분 넘은 것만), 그 밖은 그 상태가 된 뒤(waitSince, 없으면 마지막 활동 뒤로) 지난 시간.
+function summaryLine(r, W, now, frame) {
+  const { s, st } = r;
+  const g = glyph(s, frame);
+  const working = s.status === 'busy' || s.status === 'shell';
+  const from = s.waitSince ?? s.updatedAt;
+  const since = working ? toolElapsed(s, now)?.text : Number.isFinite(from) ? fmtElapsed(now - from) : null;
+  const state = [phaseText(s.phase) || t('mon.' + r.state), since].filter(Boolean).join(' ');
+  const parts = [];
+  if (st.today == null) parts.push(t('mon.noTokens'));
+  else {
+    parts.push(t('mon.sumToday', { tok: fmtTokens(st.today) }) + (st.todayCost == null ? '' : ` · ${estCost(st)}`));
+    if (st.busiest) {
+      const h = new Date(st.busiest.at).getHours();
+      parts.push(t('mon.busiest', { from: two(h), to: two((h + 1) % 24), v: fmtTokens(st.busiest.v) }));
+    } else parts.push(t('mon.quiet', { n: st.series.length }));
+  }
+  return line([{ t: `   ${state}   `, fg: g.fg, bold: r.state === 'wait' }, { t: parts.join(' · '), fg: PALETTE.subtle }], W);
 }
 
 // 높이 H 줄 (키 줄 빼고). ui.mjs 가 아래에 키 줄을 붙인다.
 export function monitorScreen(view, W, H, now = Date.now()) {
-  const n = numbers(view, now);
-  const lay = layoutOf(W, H + 1);
+  const n = numbers(view);
   const out = [];
-  if (lay === 'min') {
-    out.push(line(numbersLine(n, view), W));
-    // 표가 없으니 고르기·Enter 가 할 일이 없다 (keys.mjs monitorKey).
-    view.monitorIds = [];
-    view.monitorPage = undefined;
+  const fill = () => {
     while (out.length < H) out.push(line([], W));
     return out.slice(0, H);
+  };
+  if (layoutOf(W, H + 1) === 'min') {
+    out.push(line(numbersLine(n, view), W));
+    // 세션 줄이 없으니 고르기·Enter 가 할 일이 없다 (keys.mjs monitorKey).
+    view.monitorIds = [];
+    view.monitorPage = undefined;
+    return fill();
   }
-  // 그래프 높이: 좁음은 2줄, 보통은 남는 자리에 따라 2~4줄. 표(제목·머리·한 줄)가 들어가지 않으면 그래프를 1줄로 줄인다.
-  const TABLE_MIN = 3;
-  let gh = lay === 'narrow' ? 2 : Math.max(2, Math.min(4, Math.floor((H - 1 - TABLE_MIN - 3 - 4) / 4)));
-  if (1 + 4 * (1 + gh) + TABLE_MIN > H) gh = 1;
-  out.push(headLine(n, view, W));
-  out.push(...graphs(n, W, gh, now));
-  const room = H - out.length;
-  const rows = monitorRows(n.sessions, n.sys);
-  // 표가 들어가지 않으면(60x12 등) 고를 행이 없다: 순서를 비우고 지난 한 쪽 줄 수도 지운다.
-  view.monitorIds = room >= TABLE_MIN ? rows.map((r) => r.s.id) : [];
-  view.monitorPage = undefined;
-  if (room >= TABLE_MIN) {
-    const c = monitorColumns(W, lay);
-    out.push(line(rule(label(t('mon.sessions', { n: rows.length }), null, PALETTE.text), t('mon.cpuBasis'), W), W));
-    out.push(tableHead(c, W));
-    const k = room - 2;
-    view.monitorPage = Math.max(1, k - 1);
-    if (!rows.length) out.push(line([{ t: `   ${t('mon.empty')}`, fg: PALETTE.subtle, italic: true }], W));
-    const selAt = Math.max(0, rows.findIndex((r) => r.s.id === view.monitorSel));
-    const start = Math.min(Math.max(0, selAt - k + 1), Math.max(0, rows.length - k));
-    for (const [i, r] of rows.slice(start, start + k).entries()) out.push(sessionLine(r, c, W, start + i === selAt, view.frame ?? 0, now));
+  const c = monitorColumns(W);
+  const frame = view.frame ?? 0;
+  const rows = monitorSessions(view.data?.sessions).map((s) => ({ s, state: stateOf(s), st: sessionStats(s, now, c.hours, view.costMode) }));
+  view.monitorIds = rows.map((r) => r.s.id);
+  // 빠질 수 있는 줄: 빈 줄(gaps), 범례(legend), 고른 세션 제목·요약(summary). 세션 줄이 ROWS_MIN 만큼 들어가는 첫 모양을 쓴다.
+  const shapes = [
+    { gaps: true, legend: true, summary: true },
+    { gaps: false, legend: true, summary: true },
+    { gaps: false, legend: false, summary: true },
+    { gaps: false, legend: false, summary: false },
+  ];
+  const fixedOf = (p) => 4 + (p.gaps ? 3 : 0) + (p.legend ? 1 : 0) + (p.summary && rows.length ? 2 : 0);
+  const need = Math.max(1, Math.min(rows.length, ROWS_MIN));
+  const shape = shapes.find((p) => H - fixedOf(p) >= need) ?? shapes.at(-1);
+  const k = Math.max(1, H - fixedOf(shape));
+  view.monitorPage = Math.max(1, k - 1);
+
+  out.push(headLine(rows, view, W, now));
+  out.push(pcLine(n, W));
+  if (shape.gaps) out.push(line([], W));
+  const meta = t('mon.activityMeta', { n: c.hours });
+  out.push(sectionRule(t('mon.activity'), meta, W));
+  out.push(hourLabels(c, now, W));
+  const selAt = Math.max(0, rows.findIndex((r) => r.s.id === view.monitorSel));
+  const start = Math.min(Math.max(0, selAt - k + 1), Math.max(0, rows.length - k));
+  const shown = rows.slice(start, start + k);
+  // 진하기 기준: 화면에 보이는 모든 칸의 최댓값 (세션끼리 견줄 수 있게).
+  const max = Math.max(0, ...shown.flatMap((r) => r.st.series));
+  if (!rows.length) out.push(line([{ t: `   ${t('mon.empty')}`, fg: PALETTE.subtle, italic: true }], W));
+  for (const [i, r] of shown.entries()) out.push(sessionLine(r, c, W, start + i === selAt, frame, max));
+  if (shape.gaps) out.push(line([], W));
+  if (shape.legend) out.push(legendLine(rows, c, W));
+  if (shape.summary && rows.length) {
+    if (shape.gaps) out.push(line([], W));
+    const r = rows[selAt];
+    out.push(sectionRule(r.s.name ?? r.s.tool ?? '', t('mon.picked'), W));
+    out.push(summaryLine(r, W, now, frame));
   }
-  while (out.length < H) out.push(line([], W));
-  return out.slice(0, H);
+  return fill();
 }

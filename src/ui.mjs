@@ -10,7 +10,7 @@ import { currentTab, filesForTab } from './turns.mjs';
 import { artifactScreen } from './ui/artifact-view.mjs';
 import { footer, help } from './ui/chrome.mjs';
 import { periodScreen } from './ui/period.mjs';
-import { monitorScreen } from './ui/monitor.mjs';
+import { monitorScreen, monitorSessions } from './ui/monitor.mjs';
 import { DETAIL_ROWS, detailOpen, layoutOf, tableWindow, wideSplit } from './ui/layout.mjs';
 import { arrange } from './order.mjs';
 import { callsYou, isStopped, markUnseen } from './attention.mjs';
@@ -24,8 +24,9 @@ export { detailOpen, layoutOf } from './ui/layout.mjs';
 // 프레임마다 바뀌는 표시(세션 스피너, 일하는 팀원 스피너)가 화면에 있는지.
 // 표에서 가려진 세션까지 셈에 넣으므로, 실제보다 조금 더 자주 그릴 수는 있어도 덜 그리지는 않는다.
 export function animating(view) {
-  // 모니터(#441)는 bin 이 따로 초당 4번 다시 그린다.
-  if (!view.data || view.help || view.period || view.monitor) return false;
+  if (!view.data || view.help || view.period) return false;
+  // 모니터(#448)는 검색어와 상관없이 이 기기의 실행 중 세션을 모두 보이고, 팀원 줄이 없다. 시계는 bin 이 1초마다 따로 그린다.
+  if (view.monitor) return monitorSessions(view.data.sessions).some(glyphMoves);
   return filterSessions(markUnseen(view.data.sessions, view.unseen), view.filter).some((s) => glyphMoves(s) || (s.members ?? []).some((m) => m.status !== 'done'));
 }
 
