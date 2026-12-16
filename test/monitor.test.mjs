@@ -119,7 +119,7 @@ test('NO_COLOR: 색 코드 없이 같은 모양', () => {
     const { render } = await import(${JSON.stringify(pathToFileURL(join(root, 'src/ui.mjs')).href)});
     const fx = await import(${JSON.stringify(pathToFileURL(join(root, 'test/monitor.fixture.mjs')).href)});
     process.stdout.write(JSON.stringify(render(fx.monitorView(), 120, 40, fx.NOW)));`;
-  const r = spawnSync(process.execPath, ['--import', join(root, 'test/lang-ko.mjs'), '--input-type=module', '-e', script], { env: { ...process.env, NO_COLOR: '1' }, encoding: 'utf8' });
+  const r = spawnSync(process.execPath, ['--import', pathToFileURL(join(root, 'test/lang-ko.mjs')).href, '--input-type=module', '-e', script], { env: { ...process.env, NO_COLOR: '1' }, encoding: 'utf8' });
   assert.equal(r.status, 0, r.stderr);
   const lines = JSON.parse(r.stdout);
   assert.ok(lines.every((l) => !l.includes('\x1b[')), '색 코드 없음');
