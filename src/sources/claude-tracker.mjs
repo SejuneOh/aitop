@@ -3,7 +3,7 @@ import { openSync, readSync, closeSync, fstatSync } from 'node:fs';
 import { JsonlTail } from '../tail.mjs';
 import { loadCache, markDirty } from '../cache.mjs';
 import { claudeCost } from '../pricing.mjs';
-import { addActivity, emptyTokens, pushBeat, pushEvent, describeTool, toolDetail, isNoisePrompt, parseTs, sessionName } from './common.mjs';
+import { addActivity, emptyTokens, pushEvent, describeTool, toolDetail, isNoisePrompt, parseTs, sessionName } from './common.mjs';
 import { debugIo } from '../log.mjs';
 import { addChange } from './files.mjs';
 import { ARTIFACT_CALLS_MAX, addArtifact, isPublish, pathKey, pickArtifact } from './artifacts.mjs';
@@ -269,8 +269,6 @@ export class ClaudeTracker {
     this.context = 0;
     this.model = null;
     this.events = [];
-    // 모니터 박동 (#441, common.mjs pushBeat). 캐시에 넣지 않는다.
-    this.beats = [];
     this.lastTool = null;
     this.pending = new Map();
     this.lastKind = null;
@@ -418,11 +416,9 @@ export class ClaudeTracker {
             if (this.artCalls.size > ARTIFACT_CALLS_MAX) this.artCalls.delete(this.artCalls.keys().next().value);
           }
           pushEvent(this, x.timestamp, 'tool', this.lastTool);
-          pushBeat(this, x.timestamp, m.usage?.output_tokens);
           this.lastKind = 'tool';
         } else if (c.type === 'text' && c.text?.trim()) {
           pushEvent(this, x.timestamp, 'reply', c.text);
-          pushBeat(this, x.timestamp, m.usage?.output_tokens);
           this.lastKind = 'reply';
         }
       }
@@ -431,12 +427,7 @@ export class ClaudeTracker {
     if (x.type === 'user' && x.message) {
       if (x.toolUseResult) addChange(this.files, x.toolUseResult, x.timestamp);
       const c = x.message.content;
-      if (Array.isArray(c))
-        for (const p of c) {
-          if (p.type !== 'tool_result') continue;
-          this.pending.delete(p.tool_use_id);
-          pushBeat(this, x.timestamp, 0);
-        }
+      if (Array.isArray(c)) for (const p of c) if (p.type === 'tool_result') this.pending.delete(p.tool_use_id);
       if (Array.isArray(c) && this.artCalls.size) this.applyArtifact(x, c);
       const text = typeof c === 'string' ? c : Array.isArray(c) ? c.filter((p) => p.type === 'text').map((p) => p.text).join(' ') : '';
       if (text && !isNoisePrompt(text)) {

@@ -25,10 +25,12 @@ const SPIN_0 = SPIN[0];
 // 같은 글자를 여러 키가 써도 되는 경우. 늘리면 리뷰에서 보이도록 이유를 적는다.
 const EXCEPTIONS = [
   { set: 'SAFE', char: '|', keys: ['tool', 'cursor', 'edge', 'memberPipe', 'member'], why: '셋 다 세로 막대 모양이고 자리(도구 줄·입력 줄·테두리)가 달라 헷갈리지 않는다' },
-  { set: 'SAFE', char: '#', keys: ['pin', 'bar', 'edge', 'progress', 'week'], why: '고정은 SESSION 칸, 막대는 CONTEXT 칸·진행 막대에만 선다' },
+  { set: 'SAFE', char: '#', keys: ['pin', 'bar', 'edge', 'progress', 'week', 'heat'], why: '고정은 SESSION 칸, 막대는 CONTEXT 칸·진행 막대에만, 잔디 칸은 모니터 잔디 줄에만 선다' },
   { set: 'SAFE', char: '-', keys: ['event', 'rule', 'edge', 'member', 'memberLast', 'week'], why: '목록 점 - 는 줄 머리에만 서고, 가로줄·가지는 구조 글자다' },
-  { set: 'SAFE', char: '.', keys: ['ended', 'bar', 'progress', 'week'], why: 'NO_COLOR 막대의 빈칸 . 은 CONTEXT 칸에만 선다' },
-  { set: 'SAFE', char: '*', keys: ['unseen', 'week'], why: '확인 전 * 는 상태 칸과 헤더 `* N 확인 전` 에 서고, 같은 헤더 줄의 7일 막대에도 높이 글자 * 가 선다. 막대는 여러 글자가 이어진 덩어리라 수와 이름이 붙는 홀로 선 * 와 모양으로 갈린다' },
+  { set: 'SAFE', char: '.', keys: ['ended', 'bar', 'progress', 'week', 'heat'], why: 'NO_COLOR 막대의 빈칸 . 은 CONTEXT 칸에만, 잔디 빈 칸 . 은 모니터 잔디 줄에만 선다' },
+  { set: 'SAFE', char: '*', keys: ['unseen', 'week', 'heat'], why: '확인 전 * 는 상태 칸과 헤더 `* N 확인 전` 에 서고, 같은 헤더 줄의 7일 막대에도 높이 글자 * 가 선다. 막대는 여러 글자가 이어진 덩어리라 수와 이름이 붙는 홀로 선 * 와 모양으로 갈린다' },
+  // 색이 없을 때만 모니터 잔디(#448)의 빈 칸이 · 다. 잔디 줄은 24칸이 · 로 이어진 덩어리라 상태 칸에 홀로 선 종료 · 와 갈린다.
+  { set: 'NORMAL', char: '·', keys: ['ended', 'heat'], when: NO_COLOR, why: '종료 · 는 상태 칸에만, 잔디 빈 칸 · 는 모니터 잔디 줄에만 선다' },
   // 색이 있을 때만 진행 막대가 ▕█░▏ 이다. NO_COLOR 에서는 [#.] 라 겹치지 않는다.
   { set: 'NORMAL', char: '▏', keys: ['cursor', 'progress'], when: !NO_COLOR, why: '입력 커서와 집계 진행 막대의 오른쪽 끝, 둘 다 세로 막대 모양이고 같은 화면에 서지 않는다' },
 ];
@@ -130,7 +132,7 @@ test('NO_COLOR·ASCII 스냅숏: 상태 기호는 상태 칸과 헤더 수 자�
 // 세트 밖에 적어 둔 기호 글자 (그리스 대문자·화살표·기술 기호·상자·도형·기타 기호·딩뱃·점자). 파일마다 지금 있는 것만 허용한다.
 // 새 기호가 필요하면 glyphs.mjs 세트에 키로 넣어 ASCII 대체를 갖게 한다.
 const KNOWN = {
-  'src/ui/glyphs.mjs': { chars: '─█░▃▁▂▄▅▆▇▕▏◆●◐○✓▌▍▲├└│✗★◷⠿Σ▾', why: '기호 세트 자체' },
+  'src/ui/glyphs.mjs': { chars: '─█░▒▓■▃▁▂▄▅▆▇▕▏◆●◐○✓▌▍▲├└│✗★◷⠿Σ▾', why: '기호 세트 자체' },
   'src/ui/theme.mjs': { chars: '╭╮╰╯─│┏┓┗┛━┃', why: '상자 테두리 EDGE (SAFE 는 glyphs.mjs)' },
   'src/ui/draw.mjs': { chars: '⠋⠙⠹⠸⠼⠴⠦⠧⠇⠏', why: '스피너 SPIN, 점자라 폭이 N' },
   'src/ui/chrome.mjs': { chars: '⠋◆●○◐★✓▲↑↓←→⏎', why: '범례 LEGEND_IDS (legendMark 로 세트 기호로 바뀜), 키 이름 화살표·⏎' },
