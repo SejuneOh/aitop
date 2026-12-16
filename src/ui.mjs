@@ -10,6 +10,7 @@ import { currentTab, filesForTab } from './turns.mjs';
 import { artifactScreen } from './ui/artifact-view.mjs';
 import { footer, help } from './ui/chrome.mjs';
 import { periodScreen } from './ui/period.mjs';
+import { monitorScreen } from './ui/monitor.mjs';
 import { DETAIL_ROWS, detailOpen, layoutOf, tableWindow, wideSplit } from './ui/layout.mjs';
 import { arrange } from './order.mjs';
 import { callsYou, isStopped, markUnseen } from './attention.mjs';
@@ -23,7 +24,8 @@ export { detailOpen, layoutOf } from './ui/layout.mjs';
 // 프레임마다 바뀌는 표시(세션 스피너, 일하는 팀원 스피너)가 화면에 있는지.
 // 표에서 가려진 세션까지 셈에 넣으므로, 실제보다 조금 더 자주 그릴 수는 있어도 덜 그리지는 않는다.
 export function animating(view) {
-  if (!view.data || view.help || view.period) return false;
+  // 모니터(#441)는 bin 이 따로 초당 4번 다시 그린다.
+  if (!view.data || view.help || view.period || view.monitor) return false;
   return filterSessions(markUnseen(view.data.sessions, view.unseen), view.filter).some((s) => glyphMoves(s) || (s.members ?? []).some((m) => m.status !== 'done'));
 }
 
@@ -113,6 +115,13 @@ function drawScreen(view, W, H, now) {
     lines.push(header(view, W), ...help(W, Math.max(3, H - 2), view, detailOpen(view, W, H)));
     lines.length = H - 1;
     lines.push(footer({ ...view, showDetail: detailOpen(view, W, H) }, W, sessions.length));
+    return lines;
+  }
+  // 모니터(#441)는 머리 줄부터 키 줄 위까지 전체를 쓴다. 도움말이 위에 열리면 도움말이 먼저 그려진다.
+  if (view.monitor) {
+    lines.push(...monitorScreen(view, W, Math.max(1, H - 1), now));
+    lines.length = H - 1;
+    lines.push(footer(view, W, sessions.length));
     return lines;
   }
   // 기간 보기(#392)도 도움말과 같은 모달 상자다. 도움말이 위에 열리면 도움말이 먼저 그려진다.

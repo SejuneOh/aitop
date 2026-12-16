@@ -36,8 +36,8 @@ test('지금 화면의 키가 맨 앞에 온다 (표 · 파일 목록 · diff). 
 });
 
 test('검색어가 걸린 표: 표 키가 먼저, 그다음 검색어 키 (Esc 지우기, / 새 검색)', () => {
-  // 표 키가 늘어(#378 Tab, #392 r·기간 보기) 80x64 에서는 입력 중 키가 스크롤 아래로 내려가 더 긴 화면으로 본다.
-  const all = screen({ filter: 'abc' }, 80, 70).join('\n');
+  // 표 키가 늘어(#378 Tab, #392 r·기간 보기, #441 m·모니터) 80x70 에서는 입력 중 키가 스크롤 아래로 내려가 더 긴 화면으로 본다.
+  const all = screen({ filter: 'abc' }, 80, 76).join('\n');
   const at = (t) => all.indexOf(t);
   assert.ok(at('세션 표  (지금 화면)') < at('검색어가 걸린 표') && at('검색어가 걸린 표') > 0);
   assert.ok(at('세션 표  (지금 화면)') < at('검색어 지우기 (표 전체로)'));
@@ -52,7 +52,8 @@ test('상세 패널이 열려 있으면 표 다음에 상세 패널 키, 닫혀 
   const open = screen({}, 80, 60).join('\n');
   assert.ok(open.indexOf('다른 세션을 고르면 상세도 따라 바뀐다') > 0);
   assert.ok(open.indexOf('다른 세션을 고르면 상세도 따라 바뀐다') < open.indexOf('다른 화면'));
-  const closed = screen({ showDetail: false }, 80, 40).join('\n');
+  // 모니터 키(#441)가 더해져 80x40 에서는 다른 화면 목록이 스크롤 아래로 내려가 더 긴 화면으로 본다.
+  const closed = screen({ showDetail: false }, 80, 46).join('\n');
   assert.ok(!closed.includes('다른 세션을 고르면 상세도 따라 바뀐다'));
   assert.match(closed, /상세 패널 +↑↓\/jk 세션 바꾸기/);
 });

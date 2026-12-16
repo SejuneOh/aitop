@@ -18,7 +18,8 @@ export const LIMIT = { syncP95: 100, lagMax: 300 };
 export const LAG_MS = 10;
 // 읽기 한도가 있는 단위(src)와 시간만 있는 단위(ms).
 export const SRC_NAMES = ['claude', 'cowork', 'codex', 'gemini', 'agy', 'usage'];
-export const MS_NAMES = ['agyApp', 'procs', 'limits', 'tools', 'remote'];
+// sysstat: 모니터 수집 (#441, bin 의 갱신에서 잰다).
+export const MS_NAMES = ['agyApp', 'procs', 'limits', 'tools', 'remote', 'sysstat'];
 
 export const prof = { on: false };
 // 꺼 둔 상태에서 timed 를 부를 때마다 함수를 만들지 않게 모듈 상수로 둔다.

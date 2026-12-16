@@ -237,6 +237,8 @@ export function tableChips(view, sel) {
     notify: typeof view.notify === 'boolean',
     // 테마 칩도 bin 이 실시간 화면에서 색이 켜져 있을 때만 view.theme 을 둔다 (#389). 폭이 모자라면 가장 먼저 빠진다.
     theme: typeof view.theme === 'string',
+    // 모니터 칩(#441)도 bin 이 실시간 화면에서만 view.monitorKey 를 둔다 (--once 출력과 스냅숏에는 없다). 폭이 모자라면 가장 먼저 빠진다.
+    monitor: view.monitorKey === true,
     help: true,
     quit: true,
   };
@@ -283,6 +285,8 @@ export function footer(view, W, matched, sel) {
   if (view.help) return hintBar([{ k: '↑↓', t: t('key.scroll') }, { k: 'Home End', t: t('key.ends') }, { k: '?', t: t('foot.closeHelp'), keep: true }, { k: 'Esc', t: t('key.close') }, { k: 'q', t: t('key.quit'), keep: true }], W, RO);
   // 기간 보기(#392)가 열려 있으면 ↑↓ 는 스크롤, r · Esc 는 닫기.
   if (view.period) return hintBar([{ k: '↑↓', t: t('key.scroll') }, { k: 'Esc', t: t('key.close'), keep: true }, { k: 'r', t: t('key.close') }, { k: '?', t: t('foot.help'), keep: true }, { k: 'q', t: t('key.quit'), keep: true }], W, RO);
+  // 모니터(#441)가 열려 있으면 ↑↓ 는 세션 고르기, ⏎ 는 그 세션 상세, m · Esc 는 닫기.
+  if (view.monitor) return hintBar([...toast, { k: '↑↓', t: t('key.select') }, { k: '⏎', t: t('key.detail') }, { k: 'm', t: t('key.close'), keep: true }, { k: 'Esc', t: t('key.close') }, ...tail], W, RO);
   if (view.searching) {
     const input = NO_COLOR ? [{ t: '[/]' }] : [{ t: ' / ', fg: PALETTE.onChip, bg: PALETTE.focus, bold: true }];
     return hintBar([{ segs: [...input, { t: ` ${view.filter ?? ''}`, fg: PALETTE.text, bold: true }, { t: glyphs().cursor, fg: PALETTE.focus }, { t: `  ${t('foot.count', { n: matched })}   `, fg: PALETTE.muted }], keep: true }, { k: '⏎', t: t('key.apply'), keep: true }, { k: 'Esc', t: t('foot.clear'), keep: true }], W);

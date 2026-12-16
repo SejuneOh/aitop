@@ -137,6 +137,7 @@ const KNOWN = {
   'src/ui/artifact-view.mjs': { chars: '→←↑↓✓✗☆★', why: '키 이름 화살표, 아티팩트 결과 표시(U5: 이번 범위 밖), HTML 이름 붙은 문자(&check; &starf; 등) 풀이 표' },
   'src/ui/detail.mjs': { chars: '▸❯↳→←', why: '상세 목록 고른 줄·지시·답 머리, 키 화살표 (U7: 이번 범위 밖)' },
   'src/ui/table.mjs': { chars: '→', why: '빈 화면 안내 글의 화살표' },
+  'src/ui/monitor.mjs': { chars: '↑↓', why: '모니터 네트워크 받기·보내기 화살표 (#441, 폭은 text.mjs width 가 센다)' },
   'src/attention.mjs': { chars: '◆●', why: '창 제목 (2◆ 1●): 표와 같은 뜻' },
   'src/sources/common.mjs': { chars: '▸', why: '서브에이전트 호출 글 머리 (U7: 이번 범위 밖)' },
 };
