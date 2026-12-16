@@ -21,6 +21,8 @@ export const NET_EVERY_MS = 2000;
 export const NET_TIMEOUT_MS = 1500;
 // 네트워크 표본 사이가 이만큼 벌어지면(화면을 닫았다 다시 연 경우) 오래된 평균을 내지 않고 처음부터 잰다.
 export const NET_GAP_MS = 15_000;
+// CPU 표본 사이가 이만큼 벌어지면(모니터를 닫았다 다시 연 경우) 닫혀 있던 동안의 평균을 내지 않고 다음 표본까지 모른다(-).
+export const CPU_GAP_MS = 5_000;
 
 // ---- 순수 해석 함수 (시험이 fixture 로 부른다) ----
 
@@ -121,10 +123,11 @@ export function createSysStat({
   let netPending = null;
   let netAskedAt = -Infinity;
 
-  function sampleCpu() {
-    const cur = cpuTimes(os.cpus());
+  function sampleCpu(t) {
+    const cur = { ...cpuTimes(os.cpus()), t };
     last.cores = cur.n;
-    if (prevCpu && prevCpu.n === cur.n) {
+    if (prevCpu && t - prevCpu.t > CPU_GAP_MS) last.cpu = null;
+    else if (prevCpu && prevCpu.n === cur.n) {
       const dt = cur.total - prevCpu.total;
       // 같은 순간에 두 번 부르면 차이가 없으므로 직전 값을 두고 다음 표본과 비교한다.
       if (dt <= 0) return;
@@ -189,7 +192,7 @@ export function createSysStat({
     sample() {
       const t = now();
       last.t = t;
-      sampleCpu();
+      sampleCpu(t);
       sampleMem();
       sampleNet(t);
     },

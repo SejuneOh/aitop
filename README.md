@@ -628,22 +628,22 @@ The detail panel shows where the agent runs, for example `zellij sincere-magpie 
  CPU ▕██░░░░▏ 37%   RAM ▕██░░░░▏ 41% 12.7/31.0G   ↓ 1.2MB/s  ↑ 84KB/s   today $5.38 · 3.6M tokens
 
  ── Activity per session ─────────────────────────────── last 24 hours · 1 cell = 1 hour · tokens ─
-                                 06    09    12    15    18    21    00    03h  today tokens · cost
- ◆ docs-cleanup      claude  ■ ■ ■ ■ ■ ■ ■ ■ ■ ■ ■ ■ ■ ■ ■ ■ ■ ■ ■ ■ ■ ■ ■ ■  60.0k   $0.06
-▌⠋ fix-login         claude  ■ ■ ■ ■ ■ ■ ■ ■ ■ ■ ■ ■ ■ ■ ■ ■ ■ ■ ■ ■ ■ ■ ■ ■   144k   $1.44
- ○ desktop-task      cowork  ■ ■ ■ ■ ■ ■ ■ ■ ■ ■ ■ ■ ■ ■ ■ ■ ■ ■ ■ ■ ■ ■ ■ ■      0       -
+                                 06    09    12    15    18    21    00    03h   today tokens · cost
+ ◆ docs-cleanup      claude  ■ ■ ■ ■ ■ ■ ■ ■ ■ ■ ■ ■ ■ ■ ■ ■ ■ ■ ■ ■ ■ ■ ■ ■         60.0k    ~$0.06
+▌⠋ fix-login         claude  ■ ■ ■ ■ ■ ■ ■ ■ ■ ■ ■ ■ ■ ■ ■ ■ ■ ■ ■ ■ ■ ■ ■ ■          144k    ~$1.44
+ ○ desktop-task      cowork  ■ ■ ■ ■ ■ ■ ■ ■ ■ ■ ■ ■ ■ ■ ■ ■ ■ ■ ■ ■ ■ ■ ■ ■             0         -
 
                              less ■ ■ ■ ■ ■ more      ◆ waiting  ⠿ working  ○ idle
 
  ── fix-login ──────────────────────────────────────────────────────────────────── picked session ─
-   Running tool · Bash $ npm test   today 144k tokens · $1.44 · busiest 01-02h (82.0k)
+   Running tool · Bash $ npm test   today 144k tokens · ~$1.44 · busiest 01-02h (82.0k)
 ```
 
 - **Header**: how many sessions wait for you, work, or rest, and the clock.
 - **PC line**: whole-PC CPU and RAM (Node `os`), RAM used/total, network receive and send per second, and today's cost and tokens (the same numbers as the main header). From 85% the CPU and RAM numbers use the warning color.
-- **Heatmap**: one row per local live session (remote and ended sessions are left out), in the main table's order. Each cell is one hour; the rightmost cell is the current hour, and the labels above mark every third local hour. The data is the hourly token log each Claude Code, Codex and Antigravity session already keeps for the detail panel's "recent activity 24 h" bar; nothing new is collected. Subagent tokens are already in their parent's log, so subagents get no row of their own. Tools without a token log (Gemini CLI) show empty cells and `-`.
+- **Heatmap**: one row per local live session (remote and ended sessions are left out), in the order aitop collects them (the main table's sort, group and pins do not apply here). Each cell is one hour; the rightmost cell is the current hour, and the labels above mark every third local hour. The data is the hourly token log each Claude Code, Codex and Antigravity session already keeps for the detail panel's "recent activity 24 h" bar; nothing new is collected. Subagent tokens are already in their parent's log, so subagents get no row of their own. Tools without a token log (Gemini CLI) show empty cells and `-`.
 - **Shades**: an empty cell means no tokens that hour. Other cells take one of four shades relative to the largest cell on the screen, so rows can be compared with each other. Each palette has its own ramp (green on dark and light, blue on the color blind and contrast palettes, lighter or darker step by step). Under `NO_COLOR` the shade is the glyph: `· ░ ▒ ▓ █`, and with `AITOP_AMBIGUOUS=wide` `. : + * #`.
-- **Today tokens and cost**: the session's tokens in cells since local midnight. The cost is the session's cost times today's share of its tokens (an estimate: there is no per-hour cost log). It follows the `c` cost basis.
+- **Today tokens and cost**: the session's tokens in cells since local midnight. The cost, marked `~`, is an estimate: the session's cost times today's share of its tokens (there is no per-hour cost log). It follows the `c` cost basis. The rows may not add up to the PC line's today total: that total comes from the daily ledger (actual prices per message, including sessions that already ended or run remotely), while a row spreads its whole cost evenly over its tokens.
 - **Picked session**: its state and how long it has been in it, today's tokens and cost, and its busiest hour in the window.
 - Layouts: below 60x12 a single numbers line. When the screen is narrow the cost column goes first, then the tool column, then the heatmap shows only the last 12 hours. Wider screens only widen the name column. Every line is exactly the terminal width.
 - `↑↓ j k` pick a session, `Enter` closes the monitor and opens that session's detail, `?` keys, `q` quit. The `m` chip on the key bar is the first to drop when the bar runs short; `?` always lists it.

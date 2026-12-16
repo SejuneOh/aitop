@@ -47,12 +47,12 @@ test('120x30: 머리 줄(WSL·상태별 수·시각), PC 한 줄, 잔디 제목�
   assert.ok(!s.some((l) => l.includes('Explore')), '팀원 줄은 없다 (토큰은 부모 장부에 있다)');
   assert.deepEqual(v.monitorIds, ['c', 'a', 'b', 'd', 'f'], '키 처리가 쓸 순서');
   assert.ok(rows[1].startsWith('▌'), '고른 세션 표시');
-  assert.match(rows[0], /^ ◆ docs-cleanup +claude {2}(■ ){24} +\d+(\.\d)?k +\$0\.\d\d *$/);
-  assert.match(rows[4], /^ ◐ gemini-cli +gemini {2}(■ ){24} +- +- *$/, '토큰 장부가 없는 도구는 빈 칸과 -');
+  assert.match(rows[0], /^ ◆ docs-cleanup +claude {2}(■ ){24} +\d+(\.\d)?k +~\$0\.\d\d$/, '추정 비용은 ~ 를 붙이고 줄 오른쪽 끝에 맞춘다');
+  assert.match(rows[4], /^ ◐ gemini-cli +gemini {2}(■ ){24} +- +-$/, '토큰 장부가 없는 도구는 빈 칸과 -');
   assert.match(s.find((l) => l.includes('적음')), /적음 ■ ■ ■ ■ ■ 많음 +◆ 대기 {2}⠿ 작업 {2}○ 쉼/);
   const pick = s.findIndex((l) => l.includes('고른 세션'));
   assert.match(s[pick], /^ ── fix-login ─+ 고른 세션 ─ $/);
-  assert.match(s[pick + 1], /^ {3}도구 실행 · Bash \$ npm test {3}오늘 .+ 토큰 · \$\d\.\d\d · 가장 바쁜 시간 (\d\d)~(\d\d)시 \(82\.0k\)/);
+  assert.match(s[pick + 1], /^ {3}도구 실행 · Bash \$ npm test {3}오늘 .+ 토큰 · ~\$\d\.\d\d · 가장 바쁜 시간 (\d\d)~(\d\d)시 \(82\.0k\)/);
   const [, from] = s[pick + 1].match(/가장 바쁜 시간 (\d\d)~/);
   assert.equal(from, two(new Date(LAST - 2 * HOUR).getHours()), '가장 바쁜 칸은 2칸 전 82k');
   assert.match(s.at(-1), /↑↓\]? +선택 +\[?⏎\]? +상세 +\[?m\]? +닫기/);
@@ -75,7 +75,7 @@ test('시각 눈금: 3시간마다 로컬 시를 그 칸 바로 위에, 마지�
       } else assert.ok(!/\d\d/.test(here), `${W}칸 ${i}번 칸에 눈금 없음`);
     }
     assert.ok(seen >= 4);
-    assert.match(label, /시 {2}오늘 토큰( · 비용)?$/);
+    assert.match(label, /시 {2,}오늘 토큰( · 비용)?$/);
     // 세션 줄의 잔디 칸도 같은 열에 선다.
     for (const r of rowsOf(s)) for (let i = 0; i < c.hours; i++) assert.equal(r[lead + i * 2], '■', `${W}칸 ${r.trim().slice(0, 14)} ${i}`);
   }
@@ -109,6 +109,22 @@ test('폭이 모호한 글자를 2칸으로 세면 잔디·게이지·상태 기
     assert.ok(rowsOf(s).every((r) => r.includes(`${G.heat[0]} `)));
   } finally {
     setAmbiguous('narrow');
+  }
+});
+
+test('오늘 토큰·비용과 그 위 제목은 줄 오른쪽 끝에 맞춘다 (남는 칸 없음, 두 언어)', { skip: NO_COLOR }, () => {
+  for (const lang of ['ko', 'en']) {
+    setLang(lang);
+    try {
+      for (const W of [60, 80, 100, 120, 160]) {
+        const s = screen(monitorView(), W, 30);
+        const label = s[4];
+        assert.match(label, lang === 'ko' ? /오늘 토큰( · 비용)?$/ : /today tokens( · cost)?$/, `${lang} ${W}`);
+        for (const r of rowsOf(s)) assert.match(r, /\S$/, `${lang} ${W}: 값이 줄 끝에 선다: ${r}`);
+      }
+    } finally {
+      setLang('ko');
+    }
   }
 });
 
@@ -248,7 +264,7 @@ test('English: 같은 배치, 영어 문구', { skip: NO_COLOR }, () => {
     assert.match(s[0], /aitop · monitor · WSL +◆ waiting 1 {2}⠿ working 2 {2}○ idle 2/);
     assert.match(s[1], /today \$5\.38 · 3\.6M tokens/);
     assert.ok(s.some((l) => /^ ── Activity per session ─+ last 24 hours · 1 cell = 1 hour · tokens ─ $/.test(l)));
-    assert.match(s[4], /\dh {2}today tokens · cost *$/);
+    assert.match(s[4], /\dh {2,}today tokens · cost$/);
     assert.ok(s.some((l) => /less ■ ■ ■ ■ ■ more/.test(l)));
     assert.ok(s.some((l) => /busiest \d\d-\d\dh \(82\.0k\)/.test(l)));
     for (const l of s) assert.equal(width(l), 120);

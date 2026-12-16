@@ -19,11 +19,12 @@ import { phaseText, t } from '../i18n.mjs';
 export const WARN_AT = 0.85;
 // 잔디 단계 수 (0 은 빈 칸이라 따로).
 export const HEAT_LEVELS = 4;
-// 세션 줄 칸: 앞(선택 표시 1 + 상태 기호 1 + 공백 1), 도구, 오늘 토큰('  354k  '), 오늘 비용('$12,345' 까지).
+// 세션 줄 칸: 앞(선택 표시 1 + 상태 기호 1 + 공백 1), 도구, 오늘 토큰('  354k'), 오늘 비용('  ~$12,345' 까지, 앞 두 칸 띄움).
+// 오늘 토큰·비용과 그 위 제목('오늘 토큰 · 비용')은 모두 줄 오른쪽 끝에 맞춘다.
 const LEAD = 3;
 const TOOL_W = 8;
-const TOK_W = 8;
-const COST_W = 7;
+const TOK_W = 6;
+const COST_W = 10;
 // 이름 칸이 이보다 좁아지면 비용 → 도구 → 24시간 순으로 뺀다.
 export const NAME_MIN = 12;
 // 세션 줄이 이만큼(세션이 더 적으면 그 수만큼) 들어가지 않으면 빈 줄 → 범례 → 고른 세션 요약 순으로 뺀다.
@@ -89,6 +90,13 @@ export function sessionStats(s, now, n = 24, costMode = 'api') {
   return { known, series, today: known ? today : null, todayCost, costUnknown: Boolean(s.costUnknown), busiest };
 }
 
+// 세션별 오늘 비용은 추정이라 ~ 를 붙인다 (~$0.29). 세션 비용을 오늘 토큰 몫으로 나눈 값이라 PC 한 줄의 오늘 비용(장부)과 합이 맞지 않을 수 있다.
+const estCost = (st) => {
+  if (st.todayCost == null) return '-';
+  const m = money(st.todayCost, st.costUnknown);
+  return m === '-' ? m : `~${m}`;
+};
+
 // 진하기: 0 은 빈 칸, 그 밖은 max(화면에 보이는 모든 칸의 최댓값) 기준 1~4.
 // 딱 단계 경계인 값이 소수 오차로 한 단계 올라가지 않게 아주 작은 값을 빼고 올림한다 (draw.mjs levelBar 와 같다).
 export function heatLevel(v, max) {
@@ -115,7 +123,7 @@ export function monitorColumns(W) {
     const label = t(cost ? 'mon.colTokCost' : 'mon.colTok');
     const right = Math.max(TOK_W + (cost ? COST_W : 0), 4 + width(label));
     const name = W - LEAD - (tool ? TOOL_W : 0) - hours * 2 - right;
-    c = { hours, tool: tool ? TOOL_W : 0, cost: cost ? COST_W : 0, right, name, label };
+    c = { hours, tool: tool ? TOOL_W : 0, cost: cost ? COST_W : 0, right, tok: right - (cost ? COST_W : 0), name, label };
     if (name >= NAME_MIN) return c;
   }
   return { ...c, name: Math.max(1, c.name) };
@@ -241,8 +249,9 @@ function hourLabels(c, now, W) {
   }
   if (lastCol >= 0) out += t('mon.hourUnit');
   // 단위 뒤 두 칸. 마지막 눈금이 마지막 칸이 아니어도 잔디 오른쪽(두 칸 띄운 자리)보다 앞에 서지 않는다.
-  const right = Math.max(width(out) + 2, lead + c.hours * 2 + 2);
-  out += ' '.repeat(Math.max(0, right - width(out)));
+  // 제목은 오른쪽 칸 끝(= 값의 오른쪽 끝)에 맞춘다. 단위 뒤에는 늘 두 칸 이상 띄운다 (right 가 4 + 제목 폭 이상이다).
+  const end = lead + c.hours * 2 + c.right;
+  out += ' '.repeat(Math.max(2, end - width(c.label) - width(out)));
   return line([{ t: out + c.label, fg: PALETTE.subtle }], W);
 }
 
@@ -253,7 +262,7 @@ function sessionLine(r, c, W, selected, frame, max) {
   const g = glyph(s, frame);
   const cells = st.series.flatMap((v) => [heatCell(heatLevel(v, max)), { t: ' ' }]);
   const tok = st.today == null ? '-' : fmtTokens(st.today);
-  const cost = st.todayCost == null ? '-' : money(st.todayCost, st.costUnknown);
+  const cost = estCost(st);
   const segs = [
     { t: selected ? glyphs().select : ' ', fg: PALETTE.focus, bold: true },
     g,
@@ -261,8 +270,8 @@ function sessionLine(r, c, W, selected, frame, max) {
     { t: pad(s.name ?? '', c.name - 1) + ' ', fg: PALETTE.text, bold: selected },
     ...(c.tool ? [{ t: pad(s.tool ?? '', c.tool), fg: PALETTE.muted }] : []),
     ...cells,
-    { t: pad(tok, TOK_W - 2, 'right') + (c.cost ? '  ' : ''), fg: st.today == null ? PALETTE.subtle : PALETTE.text },
-    ...(c.cost ? [{ t: pad(cost, c.cost - 1, 'right'), fg: cost === '-' ? PALETTE.subtle : PALETTE.money }] : []),
+    { t: pad(tok, c.tok, 'right'), fg: st.today == null ? PALETTE.subtle : PALETTE.text },
+    ...(c.cost ? [{ t: pad(cost, c.cost, 'right'), fg: cost === '-' ? PALETTE.subtle : PALETTE.money }] : []),
   ];
   return line(segs, W, bg);
 }
@@ -300,7 +309,7 @@ function summaryLine(r, W, now, frame) {
   const parts = [];
   if (st.today == null) parts.push(t('mon.noTokens'));
   else {
-    parts.push(t('mon.sumToday', { tok: fmtTokens(st.today) }) + (st.todayCost == null ? '' : ` · ${money(st.todayCost, st.costUnknown)}`));
+    parts.push(t('mon.sumToday', { tok: fmtTokens(st.today) }) + (st.todayCost == null ? '' : ` · ${estCost(st)}`));
     if (st.busiest) {
       const h = new Date(st.busiest.at).getHours();
       parts.push(t('mon.busiest', { from: two(h), to: two((h + 1) % 24), v: fmtTokens(st.busiest.v) }));

@@ -244,8 +244,9 @@ test('m 은 모니터를 열고 닫으며, 열려 있는 동안만 저절로 다
     await press('m');
     await waitFor(() => screen().includes('aitop · 모니터') && screen().includes('세션별 활동') && /e2e 세션 +claude/.test(screen()), '모니터');
     assert.match(screen(), /\[m\] 닫기/);
-    // NO_COLOR: 잔디 24칸이 글자 모양(· ░ ▒ ▓ █)으로 보이고, 이 세션은 지금 칸에 토큰을 썼다.
-    await waitFor(() => /e2e 세션 +claude +([·░▒▓█] ){23}[░▒▓█] /.test(screen()), '세션 잔디');
+    // NO_COLOR: 잔디 24칸이 글자 모양(· ░ ▒ ▓ █)으로 보이고, 쓴 칸이 하나 있다.
+    // 기록 시각이 1분 전이라 정시 직후에 돌면 토큰이 지금 칸이 아니라 바로 앞 칸에 든다. 어느 칸인지는 보지 않는다.
+    await waitFor(() => /e2e 세션 +claude +(?=(?:[·░▒▓█] ){24})(?:· )*[░▒▓█] /.test(screen()), '세션 잔디');
     // 키를 누르지 않아도 다시 그린다 (머리 줄 시계가 1초마다 바뀐다).
     const before = frames();
     await sleep(2600);

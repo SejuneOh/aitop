@@ -1,7 +1,7 @@
 // 모니터 PC 한 줄의 시스템 CPU·RAM·네트워크 수집기 (#439, #448). 실제 /proc·netstat 을 읽지 않는다. 모두 fixture 와 바꿔 끼운 시계로 준다.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { createSysStat, cpuTimes, parseNetDev, parseNetstat, NET_EVERY_MS, NET_GAP_MS } from '../src/sysstat.mjs';
+import { createSysStat, cpuTimes, parseNetDev, parseNetstat, NET_EVERY_MS, NET_GAP_MS, CPU_GAP_MS } from '../src/sysstat.mjs';
 
 // 바꿔 끼우는 시계.
 function clock(t = 1_000_000) {
@@ -77,6 +77,26 @@ test('CPU·RAM: os.cpus() 시간 차이와 totalmem·freemem, 첫 표본은 CPU 
   st.sample();
   assert.ok(Math.abs(st.latest().cpu - 0.3) < 1e-9);
   assert.deepEqual(Object.keys(st).sort(), ['latest', 'sample', 'settle'], '세션별 프로세스·고리 버퍼는 없다 (#448)');
+});
+
+test('CPU: 닫혔다 다시 열려 표본 사이가 벌어지면 닫힌 동안의 평균을 내지 않고 다음 표본까지 모른다', () => {
+  const now = clock();
+  const os = fakeOs();
+  const st = createSysStat({ now, os, platform: 'win32' });
+  st.sample();
+  os.add(500, 500);
+  now.tick(1000);
+  st.sample();
+  assert.ok(Math.abs(st.latest().cpu - 0.5) < 1e-9);
+  // 닫혀 있던 1분: 그동안 PC 는 거의 놀았다.
+  os.add(600, 59_400);
+  now.tick(60_000);
+  st.sample();
+  assert.equal(st.latest().cpu, null, `${CPU_GAP_MS}ms 넘게 벌어지면 -`);
+  os.add(900, 100);
+  now.tick(1000);
+  st.sample();
+  assert.ok(Math.abs(st.latest().cpu - 0.9) < 1e-9, '다음 표본부터 이번 1초 값');
 });
 
 test('Linux: /proc/net/dev 차이로 초당 바이트, 카운터가 줄면 모름, 오래 닫았다 열면 처음부터', () => {
