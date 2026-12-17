@@ -11,6 +11,7 @@ import { phaseText, t } from '../i18n.mjs';
 import { NO_FOLDER } from '../order.mjs';
 import { callsYou, isStopped } from '../attention.mjs';
 import { freshLimits, pctLevel, pctText } from '../limits.mjs';
+import { hasCustomPrices } from '../pricing.mjs';
 
 // 검색어가 세션 이름·폴더·모델 중 하나에 들어 있으면 남긴다 (대소문자 무시).
 export function filterSessions(sessions, query) {
@@ -147,8 +148,11 @@ export function header(view, W) {
   const fallback = [{ t: `${glyphs().sum} ${fmtTokens(sessions.reduce((a, s) => a + (s.host ? 0 : (s.tokens?.total ?? 0)), 0))} tok`, fg: PALETTE.muted, bg: B }];
   const clockSeg = { t: clock(view.data.at), fg: PALETTE.muted, bg: B };
   // 비용은 API 정가 환산이다 (구독 요금제의 실제 청구액이 아님). 폭이 되면 그렇다고 적는다.
-  const api = { t: `${t(net ? 'hdr.netLong' : 'hdr.apiLong')}  `, fg: net ? PALETTE.focus : PALETTE.subtle, bg: B };
-  const apiShort = { t: `${t(net ? 'hdr.netShort' : 'hdr.apiShort')} `, fg: net ? PALETTE.focus : PALETTE.subtle, bg: B };
+  // 설정 파일 prices(#457)로 단가를 바꿨으면 이 표시 뒤에 작은 표지를 붙인다 (긴 이름 '·설정가', 짧은 이름 '*').
+  const cfgLong = hasCustomPrices() ? t('hdr.cfgPrice') : '';
+  const cfgShort = hasCustomPrices() ? '*' : '';
+  const api = { t: `${t(net ? 'hdr.netLong' : 'hdr.apiLong')}${cfgLong}  `, fg: net ? PALETTE.focus : PALETTE.subtle, bg: B };
+  const apiShort = { t: `${t(net ? 'hdr.netShort' : 'hdr.apiShort')}${cfgShort} `, fg: net ? PALETTE.focus : PALETTE.subtle, bg: B };
   // 오른쪽 한 줄의 구성. 위에서부터 차례로 시도한다.
   // api: 'long' | 'short' | null, tok: 토큰 수, week: 7일 칸, bar: 7일 막대, budget: 'full'(/$50 와 예상) | 'proj'(예상만) | 'only'(오늘 금액 없이 예상만).
   // clock: false 면 시각을 뺀다 (캐시 제외 기준에서 오늘 비용을 지킬 때만 쓴다).

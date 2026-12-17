@@ -98,6 +98,13 @@
 **Config file**
 
 - Settings can also go in `~/.config/aitop/config.json` (`%APPDATA%\aitop\config.json` on Windows).
+- `prices` overrides or adds model prices (USD per 1M tokens) without waiting for an aitop update. Fields: `input`, `output`, `cacheRead`, `fast` (multiplier), `long` (`{ "over", "input", "output", "cacheRead" }`). A model already in the built-in table takes only the fields you give; a new model needs `input` and `output` (`cacheRead` defaults to 0.1 × `input`). Names follow the same matching as the built-in table (`claude-opus-5-5[1m]` uses `claude-opus-5-5`). Nothing is fetched from the network.
+
+  ```json
+  { "prices": { "claude-opus-5-5": { "input": 3, "output": 15 }, "my-local-model": { "input": 0.5, "output": 2 } } }
+  ```
+
+  An entry with a negative or non-numeric value or an unknown field is skipped on its own and reported by `aitop --doctor` and `aitop --print-config`. While custom prices are in use, `--print-config` lists them (override or added) and the header label reads `API cost·custom` (`API*` when narrow). Changing `prices` recalculates cached costs and the monthly archive.
 - See `aitop --help all` or the [detailed manual (Korean)](https://github.com/SejuneOh/aitop/blob/main/docs/README.ko.md).
 
 ## Features

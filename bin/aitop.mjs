@@ -45,6 +45,8 @@ const userNoColor = Boolean(process.env.NO_COLOR);
 // 옵션 > 환경 변수 > 설정 파일 > 기본값. 잘못된 --theme 값은 아래에서 모르는 옵션으로 알린다.
 const config = resolveConfig({ flags: { theme: THEME_VALUES.includes(theme) ? theme : undefined, colorBlind: flag('color-blind'), bell: flag('bell'), showRequests: flag('show-requests'), all: flag('all'), debug: flag('debug'), skipFocused: flag('skip-focused'), notify: notifyFlag, onWaiting: onWaitingFlag, budgetDay: budget.value, lang: langOpt.value, remotes: remoteOpt.value }, file: cfgFile });
 const opt = Object.fromEntries(Object.entries(config.values).map(([k, v]) => [k, v.value]));
+// 설정 가격(#457)은 캐시·장부를 읽기 전에 정한다. 가격 지문(PRICE_TAG)이 바뀌어 캐시 폴더와 월별 보관함이 설정 가격으로 다시 계산된다.
+if (opt.prices) (await import('../src/pricing.mjs')).setCustomPrices(opt.prices);
 // 알림은 설정 파일 값(onWaiting 은 권한 검사를 통과한 것만)을 깔고 명령줄 옵션이 덮는다.
 const fromFile = (k) => (config.values[k].source === 'file' ? config.values[k].value : undefined);
 const alerts = notifyOptions(cliArgs, { notify: fromFile('notify'), onWaiting: fromFile('onWaiting') });
