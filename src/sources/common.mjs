@@ -168,7 +168,7 @@ export function recentTodayOf(books, now = Date.now()) {
 }
 
 // 시간 단위 비용 장부 (#460): 날짜별 장부와 같은 줄에서 비용·토큰을 로컬 시각 1시간 칸에 모델별로 나눠 모은다.
-// 키는 칸 시작 시각(ms)이고, 칸은 로컬 시계의 정각부터 다음 정각까지다 (KST 처럼 시차가 정수 시간이 아닌 곳도 로컬 정각).
+// 키는 칸 시작 시각(ms)이고, 칸은 로컬 시계의 정각부터 다음 정각까지다 (인도 IST 처럼 시차가 정수 시간이 아닌 곳도 로컬 정각).
 // DST 로 01시가 두 번 오면 두 칸, 02시가 없어지면 그 칸이 없다 (칸 하나는 늘 실제 1시간 안이고 로컬 하루 안이다).
 // 그래서 어떤 날 D 의 칸을 더하면 날짜별 장부의 D 합계와 같다 (칸이 남아 있는 한).
 export const HOUR_MS = 3600_000;
@@ -230,7 +230,8 @@ export function hourlyOf(books, now = Date.now(), n = HOUR_KEEP) {
   };
   for (const { tool, hours } of books)
     for (const [k, h] of Object.entries(hours ?? {})) {
-      const b = at.get(Number(k));
+      // 다른 시간대에서 만든 캐시의 칸 키도 지금 시간대의 칸 시작으로 다시 맞춘다.
+      const b = at.get(hourStart(Number(k)));
       if (!b) continue;
       put(b, h);
       put((b.tools[tool] ??= { tokens: 0, cost: 0, unknown: false }), h);

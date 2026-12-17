@@ -169,3 +169,11 @@ test('collectLedger.hourly: 도구·모델 합이 칸 합계와 같고, 오늘 �
   assert.equal(j.usage.last48hours.hourly.at(-1).at, new Date(hourStart(NOW)).toISOString());
   near(j.usage.last48hours.hourly.at(-1).tools.codex.cost, Math.round(last.tools.codex.cost * 1e4) / 1e4);
 });
+
+test('hourlyOf: 다른 시간대(30분 시차)에서 만든 칸 키도 지금 시간대의 칸으로 다시 맞춘다', () => {
+  const now = Date.now();
+  // 지금 시간대 칸 시작에서 30분 어긋난 키 (예: KST 에서 만든 캐시를 IST 에서 읽는 경우)
+  const shifted = hourStart(now) - HOUR_MS + 30 * 60_000;
+  const bins = hourlyOf([{ tool: 'claude', hours: { [shifted]: { tokens: 10, cost: 1, unknown: false, models: { m: { tokens: 10, cost: 1, unknown: false } } } } }], now);
+  assert.equal(bins.reduce((s, b) => s + b.cost, 0), 1);
+});

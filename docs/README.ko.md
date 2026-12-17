@@ -153,7 +153,7 @@ AI 코딩 에이전트를 위한 `top`. 내 PC 의 Claude Code · Codex CLI · A
 
 - 0 이면 숨기고, 폭이 모자라면 가장 먼저 뺀다.
 - `--json` 에는 `usage.lastHour` 로 나간다.
-- 최근 48시간을 로컬 1시간 칸으로 나눈 비용은 화면에는 아직 없고, `--json` 에 `usage.last48hours.hourly: [{ at, tokens, cost, unknown, tools, models }]` (오래된 칸 → 지금 칸, `at` 은 칸 시작 시각)로 나간다. 날짜별 합계와 같은 줄에서 세므로 오늘 칸을 더하면 `usage.today` 와 같다. DST 로 겹친 시각은 두 칸, 없는 시각은 칸이 없다.
+- 최근 48시간을 로컬 1시간 칸으로 나눈 비용은 화면에는 아직 없고, `--json` 에 `usage.last48hours.hourly: [{ at, tokens, cost, unknown, tools, models }]` (오래된 칸 → 지금 칸, `at` 은 칸 시작 시각)로 나간다. 날짜별 합계와 같은 줄에서 세므로 오늘 칸을 더하면 `usage.today` 와 같다 (칸마다 소수 4자리로 반올림하므로 끝자리는 조금 다를 수 있다). DST 로 겹친 시각은 두 칸, 없는 시각은 칸이 없다.
 
 **하루 예산**
 
