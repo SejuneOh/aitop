@@ -130,8 +130,9 @@ function startScan(days, now) {
   for (const root of claudeProjectRoots()) {
     const add = (p, key) => {
       try {
-        const mtime = statSync(p).mtimeMs;
-        if (mtime >= cutoff) found.push({ key, path: p, mtime });
+        const st = statSync(p);
+        // size: 나눠 읽기의 첫 바퀴에서 아직 다루지 않은 기록도 '집계 중' 진행률에 들게 남긴다 (syncTrackers).
+        if (st.mtimeMs >= cutoff) found.push({ key, path: p, mtime: st.mtimeMs, size: st.size });
       } catch {}
     };
     jobs.push(() => {
@@ -177,17 +178,33 @@ function startScan(days, now) {
 
 function finishScan(scan) {
   const files = dedupeBy(scan.found).map((f) => f.path);
-  listed = { at: Date.now(), files, days: scan.days };
+  const sizes = new Map(scan.found.filter((f) => f.size != null).map((f) => [f.path, f.size]));
+  listed = { at: Date.now(), files, days: scan.days, sizes };
   return files;
 }
 
 const trackers = new Map();
 
 // 목록에서 빠진 기록의 장부를 버리고, 새 기록의 장부를 만든다.
-function syncTrackers(files) {
+// prefill (나눠 읽기, #462): 새 장부에 목록에서 본 크기를 넣어 둔다. 기록의 크기는 처음 읽을 때(update) 알게 되는데,
+// 나눠 읽으면 바퀴 뒤쪽 기록은 한참 뒤에 읽혀 그동안 남은 바이트(pending)가 0 으로 보이고 '집계 중' 이 빠진다.
+// 목록에 크기가 없는 기록(Cowork)만 여기서 stat 한다.
+function syncTrackers(files, prefill = false) {
   const keep = new Set(files);
   for (const p of trackers.keys()) if (!keep.has(p)) trackers.delete(p);
-  for (const p of files) if (!trackers.has(p)) trackers.set(p, new UsageTracker(p));
+  for (const p of files) {
+    if (trackers.has(p)) continue;
+    const t = new UsageTracker(p);
+    trackers.set(p, t);
+    if (!prefill) continue;
+    let size = listed.sizes?.get(p);
+    if (size == null) {
+      try {
+        size = statSync(p).size;
+      } catch {}
+    }
+    if (size != null) t.tail.size = size;
+  }
 }
 
 // agy·Codex 장부를 읽는다. 돌려주는 값은 assemble 이 Claude 장부와 합친다.
@@ -330,7 +347,7 @@ export function stepLedger({ budget, now = Date.now(), fold = true } = {}) {
       pass.scan = null;
     }
     pass.files = recentFiles(DAYS, now);
-    syncTrackers(pass.files);
+    syncTrackers(pass.files, true);
     pass.i = 0;
     pass.othersDone = false;
     pass.codex = false;

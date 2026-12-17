@@ -16,7 +16,7 @@ process.env.CODEX_HOME = join(base, 'codex');
 mkdirSync(join(AGY, 'conversations'), { recursive: true });
 
 const { collectLedger, stepLedger, _test: ledgerTest } = await import('../src/sources/claude-ledger.mjs');
-const { _test: agyTest } = await import('../src/sources/agy-ledger.mjs');
+const { collectAgyLedger, _test: agyTest } = await import('../src/sources/agy-ledger.mjs');
 const { _test: codexTest } = await import('../src/sources/codex-ledger.mjs');
 const { createBudget } = await import('../src/tail.mjs');
 const { collect } = await import('../src/collect.mjs');
@@ -143,6 +143,20 @@ test('stepLedger: 바퀴 도중에 agy 목록을 다시 만들어도(나눠 stat
   } while (!r.done && steps < 200);
   assert.ok(r.done);
   assert.deepEqual(pick(r.usage), pick(whole));
+});
+
+test('collectAgyLedger split: 목록을 부를 때마다 새로 만들어도(미룬 앱 기록 등) CLI 확인이 멈춘 곳부터 이어 가 한 바퀴를 마친다', { skip: !sqlite && 'node:sqlite 없음' }, () => {
+  collectAgyLedger({ budget: createBudget(), now: NOW, split: true });
+  let done = false;
+  let calls = 0;
+  while (!done && calls < 20) {
+    // 목록 재사용 시간이 늘 지난 것처럼 (listed.at = 0). 부를 때마다 새 목록 배열이 온다.
+    agyTest.relist();
+    done = collectAgyLedger({ budget: createBudget(Infinity, 0), now: NOW, split: true }).cliDone;
+    calls++;
+  }
+  assert.ok(done, `한 바퀴를 마친다 (${calls}번)`);
+  assert.ok(calls >= 5, `기록마다 나눠 봤다 (${calls})`);
 });
 
 test('collect: ledger 를 주면 장부를 읽지 않고 그 값을 쓰며, 장부 한도는 more 에 들지 않는다', () => {

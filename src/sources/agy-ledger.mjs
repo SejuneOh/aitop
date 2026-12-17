@@ -650,17 +650,16 @@ export function collectAgyLedger({ budget, days = DAYS, now: at = Date.now(), sp
   return out;
 }
 
-// 나눠 읽기의 CLI 기록 확인 (#462). 지난 부름에서 멈춘 곳부터 시간 한도까지 (적어도 하나는) 본다.
-// 기록 하나를 읽다 읽기 한도에 걸리면 다음 부름에서 그 기록부터 다시 본다. 목록이 바뀌면 처음부터 본다.
-// 끝까지 봤으면 true (다음 부름은 처음부터).
-let cli = { files: null, i: 0 };
+// 나눠 읽기의 CLI 기록 확인 (#462). 이번 바퀴에서 아직 보지 않은 기록을 목록 차례대로 시간 한도까지 (적어도 하나는) 본다.
+// 본 기록은 경로로 기억한다: 앱 기록을 미뤘거나 확인 전이면(#356, #362) 부를 때마다 목록 배열을 새로 만들므로,
+// 배열 자리로 이어 가면 처음으로 되돌아가 첫 기록만 거듭 보고 바퀴가 끝나지 않는다.
+// 기록 하나를 읽다 읽기 한도에 걸리면 다음 부름에서 그 기록부터 다시 본다. 목록의 CLI 기록을 다 봤으면 true (다음 부름은 새 바퀴).
+let cliSeen = new Set();
 function updateCli(files, checked, budget) {
-  if (cli.files !== files) cli = { files, i: 0 };
   const deadline = budget?.deadline ?? Infinity;
   let n = 0;
-  for (; cli.i < files.length; cli.i++) {
-    const p = files[cli.i];
-    if (inApp(p) || checked.has(p)) continue;
+  for (const p of files) {
+    if (inApp(p) || checked.has(p) || cliSeen.has(p)) continue;
     if (n++ > 0 && Date.now() >= deadline) return false;
     const was = budget.exhausted;
     budget.exhausted = false;
@@ -668,8 +667,9 @@ function updateCli(files, checked, budget) {
     const hit = budget.exhausted;
     budget.exhausted ||= was;
     if (hit) return false;
+    cliSeen.add(p);
   }
-  cli.i = 0;
+  cliSeen = new Set();
   return true;
 }
 
@@ -681,7 +681,7 @@ let quicks = 0;
 export const checkCounts = () => ({ full: fulls, quick: quicks });
 export const _test = {
   // 다시 켠 것처럼 메모리를 비운다 (캐시는 그대로라 다음 목록이 캐시에서 불러온다).
-  reset: () => ((listed = { at: 0, files: [], days: 0 }), (sweep = null), (swept = { at: 0, map: null }), (cli = { files: null, i: 0 }), (appMtimes = new Map()), (appWals = new Set()), (listLoaded = new Set()), (listSaved = { at: 0, map: new Map() }), books.clear()),
+  reset: () => ((listed = { at: 0, files: [], days: 0 }), (sweep = null), (swept = { at: 0, map: null }), (cliSeen = new Set()), (appMtimes = new Map()), (appWals = new Set()), (listLoaded = new Set()), (listSaved = { at: 0, map: new Map() }), books.clear()),
   opens: () => opens,
   counts: checkCounts,
   // 기록 하나의 장부 (확인 시각 checkedAt 등을 보거나 바꾼다).
