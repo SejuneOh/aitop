@@ -62,6 +62,8 @@ export function toJson(data, version = null, opts = {}) {
     limits: { claude: limitsJson(data.limits, now) },
     // --remote 로 모은 원격마다 마지막 결과 (#308). 원격을 켜지 않으면 빈 배열. at 은 마지막으로 성공한 시각.
     remotes: (data.remotes ?? []).map(remoteOf),
+    // 세션별 CPU·메모리 (#459)를 재는 방식: 'proc'(Linux·WSL /proc) · 'ps'(macOS) · null(Windows 등, 아직 지원하지 않음 - 세션의 resources 가 늘 null).
+    resources: { method: opts.resources ?? null },
     sessions: data.sessions.map((s) => ({
       tool: s.tool,
       // 원격 세션의 id 는 '<host>:<원래 id>' 이고 원래 id 는 remoteId 에 있다. 로컬 세션은 host·remoteId 가 null.
@@ -84,6 +86,10 @@ export function toJson(data, version = null, opts = {}) {
       originator: s.originator ?? null,
       auto: Boolean(s.auto),
       pid: s.pid ?? null,
+      // 이 기기의 살아 있는 세션의 에이전트 프로세스와 하위 프로세스 사용량 (#459, procstat.mjs). 모르면(원격·끝남·pid 없음·미지원 OS) null.
+      // cpu: CPU 합 %(한 코어 = 100, 수집 전후 두 표본 사이 평균, 모르면 null), rss: 메모리 합(바이트), procs: 합에 든 프로세스 수,
+      // shared: 같은 프로세스를 쓰는 세션 수 (Codex app-server 는 여러 세션이 한 프로세스라 값이 겹친다), at: 표본 시각.
+      resources: s.resources ? { cpu: s.resources.cpu ?? null, rss: s.resources.rss, procs: s.resources.procs, shared: s.resources.shared ?? 1, at: iso(s.resources.at) } : null,
       // 터미널 위치 (#420): { mux: 'zellij'|'herdr'|'tmux', session, pane, tab }. Linux 의 살아 있는 이 기기 세션만, 모르면 null.
       // 원래 세션 이름이 검사를 못 넘었으면(attachable false) 진짜 세션 이름으로 오인되지 않게 session 은 null 이다.
       where: s.where ? { mux: s.where.mux, session: s.where.attachable === false ? null : (s.where.session ?? null), pane: s.where.pane, tab: s.where.tab ?? null } : null,

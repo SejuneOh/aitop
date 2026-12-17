@@ -91,7 +91,7 @@
  },
  "ko --once --json": {
   "status": 0,
-  "stdout": "version,schema,at,tools,usage,limits,remotes,sessions",
+  "stdout": "version,schema,at,tools,usage,limits,remotes,resources,sessions",
   "stderr": ""
  },
  "en --help": {
@@ -186,7 +186,7 @@
  },
  "en --once --json": {
   "status": 0,
-  "stdout": "version,schema,at,tools,usage,limits,remotes,sessions",
+  "stdout": "version,schema,at,tools,usage,limits,remotes,resources,sessions",
   "stderr": ""
  }
 }

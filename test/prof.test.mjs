@@ -130,7 +130,7 @@ test('tickLine: 줄 모양', () => {
   const l = JSON.parse(text);
   assert.deepEqual(Object.keys(l), KEYS);
   assert.deepEqual(Object.keys(l.src), ['claude', 'cowork', 'codex', 'gemini', 'agy', 'usage']);
-  assert.deepEqual(Object.keys(l.ms), ['agyApp', 'procs', 'limits', 'tools', 'remote', 'sysstat']);
+  assert.deepEqual(Object.keys(l.ms), ['agyApp', 'procs', 'limits', 'tools', 'remote', 'sysstat', 'resources']);
   assert.deepEqual(l.src.claude, { ms: 1.23, bytes: 10, leftBytes: null, leftMs: null, exhausted: false });
   assert.deepEqual(l.src.usage, { ms: 0, bytes: 0, leftBytes: 100, leftMs: 50, exhausted: true });
   assert.equal(l.ms.procs, 0.5);

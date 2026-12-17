@@ -167,6 +167,9 @@ const { osc52, resumeCmd } = await import('../src/resume.mjs');
 const { whereAction, focusAction, keepAlerts } = await import('../src/where.mjs');
 const { firstRunDue, markFirstRun } = await import('../src/hints.mjs');
 const { finishProf, noteDraw, prof, profPath, recordTick, startProf, timed } = await import('../src/prof.mjs');
+const { createProcStat, wantsResources } = await import('../src/procstat.mjs');
+// 세션별 CPU·메모리 (#459). 실시간 화면은 그 값을 보이는 화면이 있을 때만(wantsResources), --json 은 수집 전후 두 표본으로 잰다.
+const procStat = createProcStat();
 
 // --remote (#308): 원격을 켰을 때만 remote.mjs 를 불러온다 (--report·--line 은 위에서 이미 끝났다).
 // 폴러가 뒤에서 원격마다 aitop --json 을 부르고, refresh 가 그 마지막 결과를 로컬 세션 뒤에 붙인다.
@@ -221,6 +224,7 @@ function refreshNow({ throttle = false } = {}) {
   if (prof.on) profRun.data = data;
   // 원격 결과를 붙인다. 새로 붙은 원격의 세션은 응답 대기 알림의 기준선으로만 넣는다 (remote.mjs mergeRemote).
   if (poller) timed('remote', () => mergeRemote(data, poller, waitWatch));
+  if (!once && wantsResources(view)) sampleResources(data.sessions);
   // 준비 완료를 먼저 정해, 처음 고르는 세션도 이번 갱신의 정렬을 따르게 한다.
   if (!once) latchReady(loading, data.sessionsMore);
   if (!data.sessions.some((s) => s.id === view.selectedId)) {
@@ -261,6 +265,18 @@ function refreshNow({ throttle = false } = {}) {
   return true;
 }
 let lastMore = false;
+
+// 세션별 CPU·메모리 표본 한 번 (#459). 실패해도 화면 갱신은 막지 않는다.
+function sampleResources(sessions) {
+  try {
+    timed('resources', () => {
+      procStat.sample(sessions);
+      procStat.attach(sessions);
+    });
+  } catch (err) {
+    debug('aitop', 'resources', err);
+  }
+}
 
 // AITOP_PROF (#372): 갱신 한 번의 시간을 잰다. 주기 갱신은 그리기까지 끝난 tick() 끝에서, 키가 부른 갱신은 바로 한 줄 쓴다.
 const profRun = { start: 0, refreshMs: 0, shown: false, data: null };
@@ -322,7 +338,16 @@ function select(id) {
 if (once) {
   // --once·--json 은 모든 원격이 끝날 때(원격마다 최대 20초)까지 기다린 뒤 낸다.
   if (poller) await poller.pollAll();
+  // --json 의 세션별 CPU·메모리 (#459): 수집 전에 CPU 시간을 받아 두고, 수집이 끝난 뒤 한 번 더 재 그 사이 평균을 낸다 (기다리지 않는다).
+  const jsonOut = args.has('--json');
+  if (jsonOut) procStat.prime();
   refresh();
+  if (jsonOut) {
+    await procStat.settle();
+    procStat.sample(view.data.sessions, { force: true });
+    await procStat.settle();
+    procStat.attach(view.data.sessions);
+  }
   flushCache();
   // --line 이 작업 중 수를 낼 수 있게 요약을 남긴다 (summary.mjs).
   // 원격 세션(#308)은 --line 이 다루지 않으므로 요약에 넣지 않는다.
@@ -332,7 +357,7 @@ if (once) {
   const H = process.stdout.rows || size(process.env.LINES) || 40;
   // 터미널이 아니면(파이프·파일) 높이 맞춤 빈 줄과 쓸 수 없는 키 안내를 빼고 내용만 낸다 (#292).
   const screen = () => (process.stdout.isTTY ? render(view, W, H) : pipeLines(render(view, W, H)));
-  await printAndExit(args.has('--json') ? JSON.stringify(toJson(view.data, VERSION, { showRequests, budgetDay: opt.budgetDay, tools: view.tools }), null, 2) : screen().join('\n'));
+  await printAndExit(args.has('--json') ? JSON.stringify(toJson(view.data, VERSION, { showRequests, budgetDay: opt.budgetDay, tools: view.tools, resources: procStat.method }), null, 2) : screen().join('\n'));
 }
 
 const out = process.stdout;
