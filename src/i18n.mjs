@@ -401,7 +401,7 @@ export const STRINGS = {
     'mon.empty': '실행 중인 AI 세션 없음',
     'mon.today': '오늘 {cost} · {tok} 토큰',
     'mon.todayCost': '오늘 {cost}',
-    'mon.wait': '대기',
+    'mon.wait': '응답',
     'mon.stop': '멈춤',
     'mon.work': '작업',
     'mon.idle': '쉼',
@@ -579,8 +579,8 @@ export const STRINGS = {
     'ui.loading': '세션 기록을 읽는 중…',
     'ui.noMatch': "'{q}' 에 맞는 세션이 없습니다.",
     'ui.more': '… +{n} 세션',
-    // 가려진 세션 줄 끝 괄호 안: (대기 1 · 멈춤 2). 0 인 항목은 뺀다 (#373).
-    'ui.moreWaiting': '대기 {n}',
+    // 가려진 세션 줄 끝 괄호 안: (응답 1 · 멈춤 2). 0 인 항목은 뺀다 (#373).
+    'ui.moreWaiting': '응답 {n}',
     'ui.moreStopped': '멈춤 {n}',
     // 좁은 화면에서 상세를 접었을 때 키 줄 위 미리보기 두 줄 (#373).
     'preview.open': '⏎ 상세',
@@ -591,7 +591,8 @@ export const STRINGS = {
     'hdr.working': { long: '작업 중', short: '작업' },
     'hdr.unseen': { long: '확인 전', short: '확인' },
     // '응답 대기'와 헷갈리지 않게 무엇을 기다리는지 적는다 (#264).
-    'hdr.idle': { long: '지시 대기', short: '대기' },
+    // 짧은 말은 ◆ '응답' · ○ '쉼' 으로 모든 화면에서 같게 둔다 ('대기' 가 두 상태를 가리키지 않게, #455).
+    'hdr.idle': { long: '지시 대기', short: '쉼' },
     // 살아 있는 세션 수. 영어 'live' 를 그대로 두지 않는다.
     'hdr.live': '세션 {n}',
     'hdr.waiting': { long: '응답 대기', short: '응답' },

@@ -265,3 +265,22 @@ test('bin 의 언어 순서: --lang > AITOP_LANG > 설정 파일 > LC_ALL > LC_M
   assert.match(k.stdout, /lang +"ko" +file/);
   assert.match(k.stdout, /! 모르는 키 "nope" 는 무시합니다/);
 });
+
+// #455: 짧은 말은 ◆ '응답' · ○ '쉼' 으로 모든 화면이 같고, 한 낱말이 ◆ 와 ○ 를 함께 가리키지 않는다. 긴 말은 그대로.
+test('상태 짧은 말: ◆ 응답 · ○ 쉼 으로 머리줄·모니터가 같고, 같은 말이 ◆·○ 양쪽에 쓰이지 않는다 (#455)', () => {
+  const short = (key, lang) => t(key, null, { lang, short: true });
+  const long = (key, lang) => t(key, null, { lang });
+  assert.equal(short('hdr.waiting', 'ko'), '응답');
+  assert.equal(short('hdr.idle', 'ko'), '쉼');
+  assert.equal(t('mon.wait', null, { lang: 'ko' }), '응답');
+  assert.equal(t('mon.idle', null, { lang: 'ko' }), '쉼');
+  assert.equal(t('ui.moreWaiting', { n: 2 }, { lang: 'ko' }), '응답 2');
+  assert.equal(long('hdr.waiting', 'ko'), '응답 대기');
+  assert.equal(long('hdr.idle', 'ko'), '지시 대기');
+  for (const lang of LANGS) {
+    const wait = new Set([short('hdr.waiting', lang), t('mon.wait', null, { lang })]);
+    const idle = new Set([short('hdr.idle', lang), t('mon.idle', null, { lang })]);
+    for (const w of wait) assert.ok(!idle.has(w), `${lang}: '${w}' 가 ◆·○ 양쪽에 쓰인다`);
+  }
+  assert.ok(!Object.values(STRINGS.ko).some((v) => (typeof v === 'object' ? v.short : v) === '대기'), "ko 짧은 말에 '대기' 단독이 남아 있다");
+});
