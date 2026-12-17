@@ -12,6 +12,7 @@ import { footer, help } from './ui/chrome.mjs';
 import { periodScreen } from './ui/period.mjs';
 import { monitorScreen, monitorSessions } from './ui/monitor.mjs';
 import { DETAIL_ROWS, detailOpen, layoutOf, tableWindow, wideSplit } from './ui/layout.mjs';
+import { screenOf } from './ui/route.mjs';
 import { arrange } from './order.mjs';
 import { callsYou, isStopped, markUnseen } from './attention.mjs';
 import { t } from './i18n.mjs';
@@ -24,9 +25,11 @@ export { detailOpen, layoutOf } from './ui/layout.mjs';
 // 프레임마다 바뀌는 표시(세션 스피너, 일하는 팀원 스피너)가 화면에 있는지.
 // 표에서 가려진 세션까지 셈에 넣으므로, 실제보다 조금 더 자주 그릴 수는 있어도 덜 그리지는 않는다.
 export function animating(view) {
-  if (!view.data || view.help || view.period) return false;
+  if (!view.data) return false;
+  const at = screenOf(view);
+  if (at === 'help' || at === 'period') return false;
   // 모니터(#448)는 검색어와 상관없이 이 기기의 실행 중 세션을 모두 보이고, 팀원 줄이 없다. 시계는 bin 이 1초마다 따로 그린다.
-  if (view.monitor) return monitorSessions(view.data.sessions).some(glyphMoves);
+  if (at === 'monitor') return monitorSessions(view.data.sessions).some(glyphMoves);
   return filterSessions(markUnseen(view.data.sessions, view.unseen), view.filter).some((s) => glyphMoves(s) || (s.members ?? []).some((m) => m.status !== 'done'));
 }
 
@@ -61,11 +64,12 @@ export function pipeLines(lines) {
 // 로딩 중(준비 완료 전이거나 7일 집계 중)에는 경과 시간(IDLE 등)을 데이터를 받은 시각에 맞춰, 스피너 프레임마다 숫자가 따로 바뀌지 않게 한다.
 const settling = (view) => view.data && (view.ready === false || view.data.usage?.loading != null);
 
-// 깊이 3 의 전체 보기 화면. 본문이 아니거나 보던 파일·원본을 못 찾으면 null.
-function bodyFor(view, W, H) {
+// 깊이 3 의 전체 보기 화면 (경로 diff·artifact). 본문이 아니거나 보던 파일·원본을 못 찾으면 null.
+function bodyFor(view, at, W, H) {
+  if (at !== 'diff' && at !== 'artifact') return null;
   const s = view.data.sessions.find((x) => x.id === view.selectedId);
-  if (view.focus === 'artifact' && view.artDoc) return artifactScreen(view.artDoc, s?.artifacts?.find((x) => x.id === view.artifactId) ?? null, W, H, view);
-  if (view.focus !== 'diff' || !s?.files?.length) return null;
+  if (at === 'artifact' && view.artDoc) return artifactScreen(view.artDoc, s?.artifacts?.find((x) => x.id === view.artifactId) ?? null, W, H, view);
+  if (at !== 'diff' || !s?.files?.length) return null;
   const files = filesForTab(s, currentTab(s, view.tab));
   const f = files.find((x) => x.path === view.filePath);
   return f ? diffScreen(s, files, f, W, H, view) : null;
@@ -112,28 +116,30 @@ function drawScreen(view, W, H, now) {
   const remotes = view.data.remotes ?? [];
   const { sessions, groups, hosts } = arrange(filterSessions(view.data.sessions, view.filter), { ...view, remotes });
   const boxed = H >= TABLE_BOX_H && W >= 60;
-  if (view.help) {
+  // 그릴 화면은 맨 위 경로가 정한다 (#453): help · monitor · period · diff · artifact, 그 밖(dashboard · detail · files · artifacts)은 표와 상세.
+  const at = screenOf(view);
+  if (at === 'help') {
     lines.push(header(view, W), ...help(W, Math.max(3, H - 2), view, detailOpen(view, W, H)));
     lines.length = H - 1;
     lines.push(footer({ ...view, showDetail: detailOpen(view, W, H) }, W, sessions.length));
     return lines;
   }
   // 모니터(#441)는 머리 줄부터 키 줄 위까지 전체를 쓴다. 도움말이 위에 열리면 도움말이 먼저 그려진다.
-  if (view.monitor) {
+  if (at === 'monitor') {
     lines.push(...monitorScreen(view, W, Math.max(1, H - 1), now));
     lines.length = H - 1;
     lines.push(footer(view, W, sessions.length));
     return lines;
   }
   // 기간 보기(#392)도 도움말과 같은 모달 상자다. 도움말이 위에 열리면 도움말이 먼저 그려진다.
-  if (view.period) {
+  if (at === 'period') {
     lines.push(header(view, W), ...periodScreen(view, W, Math.max(3, H - 2)));
     lines.length = H - 1;
     lines.push(footer(view, W, sessions.length));
     return lines;
   }
   // 본문(diff·아티팩트 원본, #374)은 머리 줄과 키 줄 사이 전체를 쓴다. 보던 것을 못 찾으면 표를 그리고 다음 fixFocus 가 깊이를 맞춘다.
-  const body = bodyFor(view, W, Math.max(3, H - 2));
+  const body = bodyFor(view, at, W, Math.max(3, H - 2));
   if (body) {
     lines.push(header(view, W), ...body);
     lines.length = H - 1;

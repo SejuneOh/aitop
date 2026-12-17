@@ -9,6 +9,7 @@ import { sectionOf, viewDetailOpen, viewLayout } from './ui/layout.mjs';
 import { nextGroup, nextSort, togglePin } from './order.mjs';
 import { openArtifactSource } from './sources/artifact-source.mjs';
 import { filterSessions } from './ui/table.mjs';
+import { screenOf } from './ui/route.mjs';
 
 export const KEY = { up: '\x1b[A', down: '\x1b[B', right: '\x1b[C', left: '\x1b[D', pageUp: '\x1b[5~', pageDown: '\x1b[6~', home: '\x1b[H', end: '\x1b[F', esc: '\x1b', enter: '\r', tab: '\t', ctrlC: '\x03', backspace: '\x7f' };
 
@@ -394,9 +395,23 @@ function periodKey(view, key) {
   }
 }
 
+// 키를 받을 화면은 맨 위 경로가 정한다 (#453, src/ui/route.mjs). 검색 입력은 경로가 아니라 표 위의 입력 상태다.
+// 상세·목록에서 받지 않은 키는 표(대시보드)로 넘긴다.
+const ROUTE_KEYS = {
+  period: (view, key) => periodKey(view, key),
+  monitor: monitorKey,
+  diff: bodyKey,
+  artifact: bodyKey,
+  files: (view, key, act) => listKey(view, key, act) || tableKey(view, key, act),
+  artifacts: (view, key, act) => listKey(view, key, act) || tableKey(view, key, act),
+  detail: (view, key, act) => detailKey(view, key, act) || tableKey(view, key, act),
+  dashboard: tableKey,
+};
+
 function dispatch(view, key, act) {
   if (key === KEY.ctrlC) return act.quit();
-  if (view.help) return helpKey(view, key, act);
+  const at = screenOf(view);
+  if (at === 'help') return helpKey(view, key, act);
   if (view.searching) return searchKey(view, key, act);
   if (key === '?') {
     view.help = true;
@@ -406,13 +421,7 @@ function dispatch(view, key, act) {
   if (key === 'q') return act.quit();
   // t: 테마를 돌린다 (#389). 표·상세·목록·본문(diff·원본) 어디서나 듣는다. 이번 실행에만, 설정 파일은 바꾸지 않는다.
   if (key === 't') return act.cycleTheme?.();
-  if (view.period) return periodKey(view, key);
-  if (view.monitor) return monitorKey(view, key, act);
-  const d = depthOf(view);
-  if (d === 3) return bodyKey(view, key, act);
-  if (d === 2 && listKey(view, key, act)) return;
-  if (d === 1 && detailKey(view, key, act)) return;
-  return tableKey(view, key, act);
+  return ROUTE_KEYS[at](view, key, act);
 }
 
 export function onKey(view, key, act) {
