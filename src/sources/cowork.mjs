@@ -542,6 +542,7 @@ function row(s, { budget, now, want, timeLive }) {
     waitSince: wait?.since ?? null,
     ...sessionTotals(t, sub),
     events: t?.events ?? [],
+    series: t?.series ?? [],
     members: status === 'ended' ? [] : members,
   };
 }

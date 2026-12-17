@@ -130,7 +130,7 @@ test('tickLine: 줄 모양', () => {
   const l = JSON.parse(text);
   assert.deepEqual(Object.keys(l), KEYS);
   assert.deepEqual(Object.keys(l.src), ['claude', 'cowork', 'codex', 'gemini', 'agy', 'usage']);
-  assert.deepEqual(Object.keys(l.ms), ['agyApp', 'procs', 'limits', 'tools', 'remote', 'sysstat', 'resources']);
+  assert.deepEqual(Object.keys(l.ms), ['agyApp', 'procs', 'limits', 'tools', 'remote', 'sysstat', 'resources', 'series']);
   assert.deepEqual(l.src.claude, { ms: 1.23, bytes: 10, leftBytes: null, leftMs: null, exhausted: false });
   assert.deepEqual(l.src.usage, { ms: 0, bytes: 0, leftBytes: 100, leftMs: 50, exhausted: true });
   assert.equal(l.ms.procs, 0.5);
@@ -324,8 +324,8 @@ test('collect: 수집원별 자기 시간의 합이 collectMs 와 맞는다', ()
       const times = takeTimes();
       const sum = [...SRC_NAMES, ...MS_NAMES].reduce((a, k) => a + (times[k] ?? 0), 0);
       assert.ok(sum > 0, '수집원 시간이 잡힌다');
-      // 맨 위 구간: claude cowork codex gemini agy usage procs limits 8개. 그 앞뒤와 사이의 틈이 9번 (각 1ms).
-      assert.equal(data.prof.ms - sum, 9, `합 ${sum}, collectMs ${data.prof.ms}`);
+      // 맨 위 구간: claude cowork codex gemini agy usage series procs limits 9개. 그 앞뒤와 사이의 틈이 10번 (각 1ms).
+      assert.equal(data.prof.ms - sum, 10, `합 ${sum}, collectMs ${data.prof.ms}`);
     }
   } finally {
     _setClock(prev);

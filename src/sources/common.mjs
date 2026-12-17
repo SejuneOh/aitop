@@ -1,5 +1,6 @@
 import { basename } from 'node:path';
 import { mask, maskStrict, oneLine, plainText, stripControl, STRICT_NAME } from '../text.mjs';
+import { noteSeries } from '../series.mjs';
 
 export const MAX_EVENTS = 40;
 // 끝난 서브에이전트(팀원)는 이 시간 동안 "완료"로 보였다가 목록에서 사라진다.
@@ -279,12 +280,15 @@ export function activitySeries(act, now = Date.now(), n = ACT_HOURS) {
 export const parseTs = (ts) => (ts && Date.parse(ts)) || Date.now();
 
 // 답변(reply)은 마크다운 기호를 지운 평문으로 남긴다.
-export function pushEvent(state, at, kind, text) {
+// series: 거짓이면 시계열에는 넣지 않는다 (Claude API 오류 줄의 글은 'error' 하나로만 센다).
+export function pushEvent(state, at, kind, text, series = true) {
   const t = mask(oneLine(kind === 'reply' ? plainText(text) : text));
   if (!t) return null;
   const e = { at: parseTs(at), kind, text: t };
   state.events.push(e);
   if (state.events.length > MAX_EVENTS) state.events.shift();
+  // 레인용 시계열 (#461): 글 없이 시각과 종류만 40분 창으로 따로 둔다.
+  if (series) noteSeries(state, e.at, kind);
   return e;
 }
 

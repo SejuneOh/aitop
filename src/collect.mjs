@@ -8,6 +8,7 @@ import { createBudget } from './tail.mjs';
 import { loadLimits } from './limits.mjs';
 import { perfNow, timed } from './prof.mjs';
 import { attachWhere } from './where.mjs';
+import { attachSeries } from './series.mjs';
 
 // 벽시계. now 를 주지 않았을 때의 기준 시각과 data.at 에 쓴다. 시험에서 _setWallClock 으로 바꿔 끼운다.
 const realWall = () => Date.now();
@@ -72,6 +73,8 @@ export function collect({ budgetBytes = Infinity, budgetMs = Infinity, prof = fa
   }
   if (prof) endedAt.usage = Date.now();
   sessions.sort(bySession);
+  // 살아 있는 세션의 최근 40분 사건 시계열 (#461, 레인용). 읽은 기록에서 쌓인 것과 응답 대기 표본을 합친다.
+  timed('series', () => attachSeries(sessions, now));
   // 터미널 위치 (#420, /proc 읽기라 측정은 procs 에 넣는다). tabs: 실시간 화면만 Zellij 탭 이름을 뒤에서 갱신한다 (한 번 출력은 명령을 띄우지 않는다).
   timed('procs', () => attachWhere(sessions, { tabs }));
   // --statusline 이 저장한 Claude 한도 (#332). 작은 파일 하나라 갱신마다 읽는다. 만료 검사는 보이는 쪽(freshLimits)이 한다.
