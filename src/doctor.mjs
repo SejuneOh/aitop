@@ -15,7 +15,7 @@ import { busProblem, findNotifier, isWsl } from './notify.mjs';
 import { getLang, t as tr } from './i18n.mjs';
 import { candidateDirs, claudeDirs, codexHomes } from './sources/dirs.mjs';
 import { inflateZst, isRolloutName, isZst, plainName, zstdAvailable } from './zstd.mjs';
-import { lightBackground, pickTheme } from './ui/theme.mjs';
+import { lightBackground, pickColorDepth, pickTheme } from './ui/theme.mjs';
 
 const UNIT = { s: '초', m: '분', h: '시간', d: '일' };
 const ago = (ms) => fmtAgo(ms).replace(/[smhd]$/, (u) => UNIT[u]);
@@ -303,6 +303,15 @@ export function themeCheck(env = process.env) {
   return pickTheme(env) === 'contrast' && lightBackground(env) ? { contrastOnLight: true } : null;
 }
 
+// 색 깊이 (#456): 쓸 깊이와 근거. why 는 option(--color·AITOP_COLOR·설정 파일 color), STY, COLORTERM, TERM_PROGRAM, TERM, default(감지 단서 없음).
+// noColor 면(NO_COLOR, --color none) 색을 쓰지 않으므로 depth 는 none 이다. --doctor --json 의 color 필드다.
+export function colorCheck({ env = process.env, noColor = Boolean(env.NO_COLOR) } = {}) {
+  if (noColor) return { depth: 'none', why: 'NO_COLOR' };
+  const { depth, why } = pickColorDepth(env);
+  const value = { STY: env.STY, COLORTERM: env.COLORTERM, TERM_PROGRAM: env.TERM_PROGRAM, TERM: env.TERM, option: env.AITOP_COLOR }[why];
+  return value == null ? { depth, why } : { depth, why, value };
+}
+
 // 알림 도구와, notify-send 면 D-Bus 세션 버스를 찾을 수 있는지 (#250). 알림을 실제로 보내 보지는 않는다.
 // bus: 문제가 있을 때만 { reason, path? }. 테스트에서 platform·env·wsl·exists 를 바꿔 끼운다.
 export function notifierCheck({ platform: plat = platform(), env = process.env, wsl = plat === 'linux' && isWsl(env), exists } = {}) {
@@ -388,6 +397,14 @@ export function doctorText(result, version, now = Date.now(), lang = getLang()) 
     }
   }
   if ('notifier' in result) out.push('', notifierText(result.notifier, result.platform, lang));
+  // 색 깊이 (#456). 감지 결과와 근거, 다르게 보이면 --color 로 바꾸는 방법.
+  if (result.color) {
+    const c = result.color;
+    const why = c.why === 'default' ? tr('doctor.colorDefault', null, o) : c.why === 'option' ? tr('doctor.colorOption', null, o) : `${c.why}${c.value != null ? `=${c.value}` : ''}`;
+    out.push('', tr('doctor.color', { mark: c.depth === 'truecolor' ? '✓' : '○', depth: tr(`doctor.depth.${c.depth}`, null, o), why }, o));
+    // 안내는 확실한 단서(COLORTERM, 옵션)로 24비트를 고르지 않았을 때만.
+    if (c.depth !== 'none' && (c.depth !== 'truecolor' || c.why === 'default')) out.push(`         → ${tr('doctor.colorHint', null, o)}`);
+  }
   if (result.theme?.contrastOnLight) out.push('', tr('doctor.contrastLight', null, o), `         → ${tr('doctor.contrastLightHint', null, o)}`);
   if (result.console?.legacy) out.push('', tr('doctor.legacyConsole', null, o), `         → ${tr('doctor.legacyConsoleHint', null, o)}`);
   // 설정 파일: 무시한 키와 값, 받지 않은 onWaiting 을 알린다.

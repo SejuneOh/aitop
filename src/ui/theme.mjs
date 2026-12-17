@@ -196,14 +196,168 @@ export let PALETTE = PALETTES[paletteName(THEME, COLOR_BLIND)];
 
 export const hex = (h) => [1, 3, 5].map((i) => parseInt(h.slice(i, i + 2), 16)).join(';');
 
+// 색 깊이 (#456, Q5). truecolor(24비트 38;2), 256(38;5 의 6x6x6 큐브+회색), 16(기본 ANSI 30~37·90~97).
+// 팔레트 값은 그대로 24비트로 두고, 낮은 깊이에서는 style() 이 그릴 때 가장 가까운 색으로 바꾼다.
+// 고르는 순서: AITOP_COLOR(bin 이 --color > 환경 변수 > 설정 파일 color 로 정한다) → 자동 감지(detectColorDepth).
+export const COLOR_DEPTHS = ['truecolor', '256', '16'];
+const depthValue = (v) => (v === '24bit' ? 'truecolor' : COLOR_DEPTHS.includes(v) ? v : null);
+
+// 자동 감지는 보수적이다: 24비트를 못 그린다고 확실히 알 때만 낮춘다. 그 밖에는 지금처럼 24비트다.
+// COLORTERM 이 없어도 24비트를 그리는 터미널이 많아서(SSH 로 들어온 세션은 COLORTERM 이 넘어오지 않는다)
+// "COLORTERM 이 없으면 256" 으로 하면 기존 사용자 대부분의 화면이 바뀐다. 그래서 알려진 경우만 낮춘다.
+// - GNU screen(STY): 4.x 는 24비트를 못 넘기고, 바깥 터미널의 COLORTERM 을 물려받으므로 COLORTERM 보다 먼저 본다 → 256
+// - COLORTERM=truecolor|24bit → 24비트
+// - macOS 기본 Terminal.app(TERM_PROGRAM=Apple_Terminal): 24비트 코드를 엉뚱한 색으로 그린다 → 256
+// - 리눅스 콘솔(TERM=linux): 16색 → 16
+// tmux 는 바깥 터미널이 24비트를 못 그리면 tmux 가 직접 256색으로 바꿔 주므로 낮추지 않는다.
+// 돌려주는 why 는 --doctor 가 근거로 보인다.
+export function detectColorDepth(env = process.env) {
+  if (env.STY) return { depth: '256', why: 'STY' };
+  const ct = String(env.COLORTERM ?? '').toLowerCase();
+  if (ct === 'truecolor' || ct === '24bit') return { depth: 'truecolor', why: 'COLORTERM' };
+  if (env.TERM_PROGRAM === 'Apple_Terminal') return { depth: '256', why: 'TERM_PROGRAM' };
+  if (env.TERM === 'linux') return { depth: '16', why: 'TERM' };
+  return { depth: 'truecolor', why: 'default' };
+}
+
+export function pickColorDepth(env = process.env) {
+  const v = depthValue(env.AITOP_COLOR);
+  return v ? { depth: v, why: 'option' } : detectColorDepth(env);
+}
+
+export let COLOR_DEPTH = pickColorDepth().depth;
+// 테스트용: 색 깊이를 바꾼다. 이전 값을 돌려준다.
+export function _setColorDepth(depth) {
+  const prev = COLOR_DEPTH;
+  COLOR_DEPTH = depthValue(depth) ?? 'truecolor';
+  return prev;
+}
+
+// 색 거리는 CIELAB(ΔE76)로 잰다. WCAG 상대 휘도는 낮춘 색의 대비를 지키는 데 쓴다.
+const rgbOf = (h) => [1, 3, 5].map((i) => parseInt(h.slice(i, i + 2), 16));
+const linear = (c) => (c / 255 <= 0.04045 ? c / 255 / 12.92 : ((c / 255 + 0.055) / 1.055) ** 2.4);
+const luminance = ([r, g, b]) => 0.2126 * linear(r) + 0.7152 * linear(g) + 0.0722 * linear(b);
+function lab(rgb) {
+  const [r, g, b] = rgb.map(linear);
+  const f = (t) => (t > 0.008856 ? Math.cbrt(t) : 7.787 * t + 16 / 116);
+  const X = f((0.4124 * r + 0.3576 * g + 0.1805 * b) / 0.95047);
+  const Y = f(0.2126 * r + 0.7152 * g + 0.0722 * b);
+  const Z = f((0.0193 * r + 0.1192 * g + 0.9505 * b) / 1.08883);
+  return [116 * Y - 16, 500 * (X - Y), 200 * (Y - Z)];
+}
+const dist = (a, b) => (a[0] - b[0]) ** 2 + (a[1] - b[1]) ** 2 + (a[2] - b[2]) ** 2;
+const toHex = (rgb) => '#' + rgb.map((x) => x.toString(16).padStart(2, '0')).join('');
+
+// 256색 후보: 16~231 큐브(단계 0,95,135,175,215,255)와 232~255 회색(8+10i). 0~15 는 터미널마다 색이 달라 쓰지 않는다.
+const CUBE = [0, 95, 135, 175, 215, 255];
+let XTERM256;
+const xterm256 = () =>
+  (XTERM256 ??= [
+    ...Array.from({ length: 216 }, (_, i) => [16 + i, [CUBE[Math.floor(i / 36)], CUBE[Math.floor(i / 6) % 6], CUBE[i % 6]]]),
+    ...Array.from({ length: 24 }, (_, i) => [232 + i, [8 + 10 * i, 8 + 10 * i, 8 + 10 * i]]),
+  ].map(([n, rgb]) => ({ n, rgb, lab: lab(rgb), lum: luminance(rgb) })));
+
+const ratio = (x, y) => (Math.max(x, y) + 0.05) / (Math.min(x, y) + 0.05);
+// 낮춘 색표의 글자 대비 규칙: 원래 대비가 4.5:1 이상이면 낮춘 뒤에도 4.5:1 과 원래의 90% 중 큰 값 이상, 그보다 낮은 장식 색은 원래의 90% 이상.
+export const keptContrast = (c) => (c >= 4.5 ? Math.max(4.5, c * 0.9) : c * 0.9);
+
+// 가장 가까운 256색 번호. on 을 주면(글자 뒤 배경 #rrggbb) 그 배경과의 대비가 keptContrast 이상인 후보 중에서 고른다.
+// 글자색은 실제 배경(낮춘 뒤의 배경)과 원래 대비를 함께 받아 대비가 무너지지 않게 한다 (theme.test.mjs 가 잰다).
+export function to256(h, on = null, want = 0) {
+  const a = lab(rgbOf(h));
+  const onLum = on == null ? null : luminance(rgbOf(on));
+  let best = null;
+  for (const c of xterm256()) {
+    if (onLum != null && ratio(c.lum, onLum) < want) continue;
+    const d = dist(a, c.lab);
+    if (!best || d < best.d) best = { n: c.n, d };
+  }
+  // 대비를 지키는 후보가 없으면 그냥 가장 가까운 색. 큐브에 흰색·검정이 있어 실제로는 일어나지 않는다.
+  return best ? best.n : to256(h);
+}
+
+// 256색 번호의 #rrggbb.
+export function hex256(n) {
+  if (n >= 232) return toHex(Array(3).fill(8 + 10 * (n - 232)));
+  const i = n - 16;
+  return toHex([CUBE[Math.floor(i / 36)], CUBE[Math.floor(i / 6) % 6], CUBE[i % 6]]);
+}
+
+// 글자·배경 한 쌍을 256색으로. 배경은 가장 가까운 색, 글자는 그 배경(없으면 테마의 터미널 배경 검정·흰색)에서 대비를 지킨다.
+export function pair256(fg, bg, light = false) {
+  const b = bg ? to256(bg) : null;
+  if (!fg) return { fg: null, bg: b };
+  const base = bg ?? (light ? '#ffffff' : '#000000');
+  const on = b == null ? base : hex256(b);
+  return { fg: to256(fg, on, keptContrast(ratio(luminance(rgbOf(fg)), luminance(rgbOf(base))))), bg: b };
+}
+
+// 16색 기준값 (xterm 기본). 실제 색은 터미널 테마가 정하므로 번호를 고르는 데만 쓴다.
+export const ANSI16 = ['#000000', '#cd0000', '#00cd00', '#cdcd00', '#0000ee', '#cd00cd', '#00cdcd', '#e5e5e5', '#7f7f7f', '#ff0000', '#00ff00', '#ffff00', '#5c5cff', '#ff00ff', '#00ffff', '#ffffff'];
+const GRAYS16 = [0, 8, 7, 15].map((n) => ({ n, L: lab(rgbOf(ANSI16[n]))[0] }));
+
+// 가장 가까운 기본 ANSI 번호(0~15). 16색은 채도가 높아 Lab 거리로 고르면 옅은 색이 다 회색이 되므로
+// 색상(hue)으로 계열을 고르고 밝기(L* 60 이상이거나 가장 센 채널이 95% 이상이면 밝은 색)로 보통·밝은 색을 고른다. 주황은 빨강으로 본다. 채도가 낮으면 회색 네 단계(0, 8, 7, 15) 중 밝기가 가까운 것.
+// 배경(role 'bg')은 터미널 배경과 대비가 2:1 이 안 되는 옅은 띠(선택 행, 대기 행, 배경 띠, diff 배경)면 null 로 그리지 않는다.
+// 16색에서 그런 띠는 터미널 배경과 같거나 글자를 덮는 진한 색이 되기 때문이다. 선택 행·대기 행은 기호(▶, ◆)와 굵기로 남는다.
+// 칩(키 안내, 로고)처럼 진한 배경은 그대로 바꾼다.
+export function to16(h, role = 'fg', light = false) {
+  const rgb = rgbOf(h);
+  if (role === 'bg') {
+    const l = luminance(rgb);
+    const t = light ? 1 : 0;
+    if ((Math.max(l, t) + 0.05) / (Math.min(l, t) + 0.05) < 2) return null;
+  }
+  const [r, g, b] = rgb.map((x) => x / 255);
+  const mx = Math.max(r, g, b);
+  const d = mx - Math.min(r, g, b);
+  const L = lab(rgb)[0];
+  if (d < 0.12 || d / mx < 0.25) return GRAYS16.reduce((p, q) => (Math.abs(q.L - L) < Math.abs(p.L - L) ? q : p)).n;
+  const x = mx === r ? ((g - b) / d) % 6 : mx === g ? (b - r) / d + 2 : (r - g) / d + 4;
+  const hue = (x * 60 + 360) % 360;
+  // 빨강 1, 노랑 3, 초록 2, 청록 6, 파랑 4, 자주 5
+  const base = hue < 30 || hue >= 330 ? 1 : hue < 70 ? 3 : hue < 160 ? 2 : hue < 210 ? 6 : hue < 260 ? 4 : 5;
+  return L >= 60 || mx >= 0.95 ? base + 8 : base;
+}
+
+// 글자·배경 한 쌍을 16색 번호로. 배경이 없으면(또는 옅은 띠라 그리지 않으면) 글자가 터미널 배경색(어두운 테마 0, 밝은 테마 15)이 되지 않게 8 로 올린다.
+// 테두리처럼 배경에 가까운 장식이 사라지지 않게 하려는 것이다. 칩 위 글자(onChip)는 칩 배경이 있으므로 그대로 둔다.
+export function pair16(fg, bg, light = false) {
+  const b = bg ? to16(bg, 'bg', light) : null;
+  let f = fg ? to16(fg, 'fg', light) : null;
+  if (f != null && b == null && f === (light ? 15 : 0)) f = 8;
+  return { fg: f, bg: b };
+}
+
+const CODES = new Map();
+const sgr16 = (n, base) => `\x1b[${base + (n & 7) + (n >= 8 ? 60 : 0)}m`;
+// 글자·배경 색 코드. 24비트는 예전과 같은 바이트를 낸다 (화면 스냅숏이 그대로다).
+function colorCodes(fg, bg) {
+  if (COLOR_DEPTH === 'truecolor') return (fg ? `\x1b[38;2;${hex(fg)}m` : '') + (bg ? `\x1b[48;2;${hex(bg)}m` : '');
+  const light = THEME === 'light';
+  const key = `${COLOR_DEPTH}${light ? 'l' : 'd'}${fg ?? ''}/${bg ?? ''}`;
+  let code = CODES.get(key);
+  if (code === undefined) {
+    if (COLOR_DEPTH === '256') {
+      const p = pair256(fg, bg, light);
+      code = (p.fg == null ? '' : `\x1b[38;5;${p.fg}m`) + (p.bg == null ? '' : `\x1b[48;5;${p.bg}m`);
+    } else {
+      const p = pair16(fg, bg, light);
+      const [f, b] = [p.fg, p.bg];
+      code = (f == null ? '' : sgr16(f, 30)) + (b == null ? '' : sgr16(b, 40));
+    }
+    CODES.set(key, code);
+  }
+  return code;
+}
+
 export function style({ fg, bg, bold, dim, italic } = {}) {
   if (NO_COLOR) return '';
   let s = '\x1b[0m';
   if (bold) s += '\x1b[1m';
   if (dim) s += '\x1b[2m';
   if (italic) s += '\x1b[3m';
-  if (fg) s += `\x1b[38;2;${hex(fg)}m`;
-  if (bg) s += `\x1b[48;2;${hex(bg)}m`;
+  if (fg || bg) s += colorCodes(fg, bg);
   return s;
 }
 
