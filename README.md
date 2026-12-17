@@ -105,6 +105,13 @@
   ```
 
   An entry with a negative or non-numeric value or an unknown field is skipped on its own and reported by `aitop --doctor` and `aitop --print-config`. While custom prices are in use, `--print-config` lists them (override or added) and the header label reads `API cost·custom` (`API*` when narrow). Changing `prices` recalculates cached costs and the monthly archive.
+- `layout` sets the screen size steps for the coming Overview screen: `full` is the smallest `[cols, rows]` for the 2x2 dashboard (default `[100, 30]`), `mini` the smallest for the minimal summary (default `[60, 16]`); anything smaller shows the section picker. Both width and height must reach the size. Leave out an entry to keep its default. The current screens do not use it yet.
+
+  ```json
+  { "layout": { "full": [120, 40], "mini": [60, 16] } }
+  ```
+
+  An entry that is not two integers from 1 to 1000, or a name other than `full` and `mini`, is skipped on its own and reported by `aitop --doctor` and `aitop --print-config`. `--print-config` shows the steps in use (`full=120x40,mini=60x16`).
 - See `aitop --help all` or the [detailed manual (Korean)](https://github.com/SejuneOh/aitop/blob/main/docs/README.ko.md).
 
 ## Features

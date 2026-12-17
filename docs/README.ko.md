@@ -1200,6 +1200,7 @@ Claude Desktop 의 에이전트 모드(Cowork) 세션도 표에 보인다. TOOL 
 | `cowork` | true (기본, 저절로 찾음) · false · 경로 배열 | `AITOP_COWORK_HOME` (`off` 또는 앱 폴더 절대 경로). [Claude Desktop Cowork](#claude-desktop-cowork) |
 | `remotes` | SSH 호스트 또는 `wsl:<배포판>` 배열, 1~16개 | `--remote <목록>` · `--remote=<목록>` · `--no-remote`. [원격 호스트와 WSL 배포판](#원격-호스트와-wsl-배포판) |
 | `prices` | 모델 이름 → 단가 객체 (USD / 100만 토큰) | 없음. 코드 가격표보다 먼저 쓴다. 아래 [설정 가격](#설정-가격-prices) |
+| `layout` | `{ "full": [폭, 높이], "mini": [폭, 높이] }` | 없음. 화면 크기 단계 기준. 아래 [화면 크기 단계](#화면-크기-단계-layout) |
 
 ### 설정 가격 (`prices`)
 
@@ -1221,6 +1222,22 @@ Claude Desktop 의 에이전트 모드(Cowork) 세션도 표에 보인다. TOOL 
 - 음수, 숫자가 아닌 값, 모르는 필드가 있는 항목은 그 항목만 무시하고 `aitop --doctor`·`aitop --print-config` 에 알린다.
 - 설정 가격을 쓰는 중이면 `--print-config` 가 모델마다 덮어쓰기·추가와 단가를 보이고, 화면 헤더의 비용 기준 표시가 `API 환산·설정가` (좁으면 `API*`) 로 바뀐다.
 - `prices` 를 바꾸면 캐시에 저장된 비용과 월별 보관함이 새 가격으로 다시 계산된다.
+
+### 화면 크기 단계 (`layout`)
+
+앞으로 나올 Overview 화면이 터미널 크기에 따라 모양을 고르는 기준이다. 지금 화면은 아직 이 값을 쓰지 않는다.
+
+```json
+{
+  "layout": { "full": [120, 40], "mini": [60, 16] }
+}
+```
+
+- `full`: 섹션 4개를 2x2 대시보드로 보이는 가장 작은 `[폭, 높이]`. 기본 `[100, 30]`.
+- `mini`: 미니멀 요약을 보이는 가장 작은 `[폭, 높이]`. 기본 `[60, 16]`. 그보다 작으면 섹션 고르기 화면.
+- 폭과 높이가 모두 기준 이상이어야 그 단계다. 빠진 항목은 기본값을 쓴다.
+- 1~1000 정수 두 개가 아닌 값이나 `full`·`mini` 가 아닌 항목은 그 항목만 무시하고 `aitop --doctor`·`aitop --print-config` 에 알린다.
+- `--print-config` 는 쓰는 기준을 `full=120x40,mini=60x16` 처럼 보인다.
 
 <details>
 <summary>세부: <code>showRequests</code>, <code>onWaiting</code> 권한</summary>

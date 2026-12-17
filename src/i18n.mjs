@@ -502,6 +502,10 @@ export const STRINGS = {
     'cfg.pricesUsed': '설정 가격 사용 중 (USD / 100만 토큰, 코드 가격표보다 먼저 씀):',
     'cfg.priceOverride': '덮어쓰기',
     'cfg.priceAdded': '추가',
+    'cfg.layout': '{ "full": [폭, 높이], "mini": [폭, 높이] } 모양의 객체',
+    'cfg.layoutBad': 'layout 의 {field} 항목을 무시합니다 ({why})',
+    'cfg.layoutField': '모르는 항목. full · mini 만 받음',
+    'cfg.layoutCells': '값 {value} 은 1~{max} 정수 두 개 [폭, 높이] 여야 함',
 
     'doctor.title': '{logo} aitop {version} 연결 점검 ({os})',
     'doctor.os': '{platform}, 프로세스 {state}',
@@ -1221,6 +1225,10 @@ export const STRINGS = {
     'cfg.pricesUsed': 'Custom prices in use (USD per 1M tokens, used before the built-in table):',
     'cfg.priceOverride': 'override',
     'cfg.priceAdded': 'added',
+    'cfg.layout': 'an object like { "full": [cols, rows], "mini": [cols, rows] }',
+    'cfg.layoutBad': 'ignoring layout entry {field} ({why})',
+    'cfg.layoutField': 'unknown entry, only full and mini',
+    'cfg.layoutCells': 'value {value} must be two integers [cols, rows] from 1 to {max}',
 
     'doctor.title': '{logo} aitop {version} setup check ({os})',
     'doctor.os': '{platform}, processes {state}',
