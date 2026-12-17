@@ -46,7 +46,9 @@ export function bySession(a, b) {
 //   읽기 한도의 마감과 목록 캐시의 유효 시간은 벽시계 그대로다 (결과 값이 아니라 언제 다시 읽을지를 정한다).
 // 결과는 평범한 데이터다 (structuredClone 가능). 다만 행의 events·turns·activity 는 수집원 내부 배열을 그대로 가리키므로
 // 다음 collect() 가 그 배열을 바꾼다. 결과는 다음 수집 전까지만 그대로라고 보고, 오래 둘 값이면 복사해서 쓴다.
-export function collect({ budgetBytes = Infinity, budgetMs = Infinity, prof = false, now: given, tabs = false, ...opts } = {}) {
+// ledger: 7일 장부를 여기서 읽지 않고 이 함수가 주는 마지막 값을 쓴다 (#462). 실시간 화면은 장부를 갱신 밖에서 나눠 읽는다 (ledger-run.mjs).
+//   이때 sessionsMore 와 more 는 같다 (장부의 덜 읽음은 장부 쪽이 따로 안다).
+export function collect({ budgetBytes = Infinity, budgetMs = Infinity, prof = false, now: given, tabs = false, ledger = null, ...opts } = {}) {
   const now = given ?? wall();
   const t0 = prof ? perfNow() : 0;
   // 이름별 읽기 한도. 'usage' 는 장부, 나머지는 도구별 세션 기록이다.
@@ -66,12 +68,15 @@ export function collect({ budgetBytes = Infinity, budgetMs = Infinity, prof = fa
   }
   // 장부는 세션 화면보다 덜 급하니 한 번 갱신에 세션 한도의 1/3 만 읽는다 (처음 한 번 다 읽은 뒤에는 캐시와 새 줄만 읽는다).
   let usage = null;
-  try {
-    usage = timed('usage', () => collectLedger({ now, budget: budgetOf('usage', budgetBytes / 3, budgetMs / 2) }));
-  } catch (err) {
-    errors.push(`usage: ${err.message}`);
+  if (ledger) usage = ledger();
+  else {
+    try {
+      usage = timed('usage', () => collectLedger({ now, budget: budgetOf('usage', budgetBytes / 3, budgetMs / 2) }));
+    } catch (err) {
+      errors.push(`usage: ${err.message}`);
+    }
+    if (prof) endedAt.usage = Date.now();
   }
-  if (prof) endedAt.usage = Date.now();
   sessions.sort(bySession);
   // 살아 있는 세션의 최근 40분 사건 시계열 (#461, 레인용). 읽은 기록에서 쌓인 것과 응답 대기 표본을 합친다.
   timed('series', () => attachSeries(sessions, now));

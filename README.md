@@ -810,6 +810,7 @@ See where each refresh spends its time when the screen feels slow.
 - Bytes read by agy are shown in one `agy` entry for both the CLI and the app. Only the time is split out as `agyApp`.
 - How many agy app logs the 7 day ledger checked again, in `counts`: full checks that also read the change counter and `-wal` (`agyAppFull`), and quick checks done with one stat of the main file (`agyAppQuick`). Refreshes with neither have no `counts`.
 - Draw time and block time per refresh (`syncMs`: from collecting to drawing).
+- The 7 day ledger is read between refreshes in slices of about 20 ms, not inside a refresh. Its time since the last line is in `usage` but not in `syncMs`; a slice that blocks shows up in the loop delay. Bytes and remaining budget are those of the last slice.
 - Loop delay is how late a 10 ms timer wakes (delays under 10 ms are not visible). The whole run `monitorEventLoopDelay` p50, p95 and max are also in the summary line.
 - Process checks made inside a source (`isSessionAlive` and the like) count toward that source. Cache writes (`flushCache` and the like) count toward no source, only toward the block time.
 - No session names, paths or log contents. Numbers only.
