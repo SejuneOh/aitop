@@ -69,7 +69,7 @@ test('pushEvent: 지시·도구·응답이 시계열에도 들어가고, 글이 
   assert.equal(st.series.length, 103, '시계열은 40분 창으로 따로 쌓인다');
 });
 
-test('Claude: 지시·도구 시작·도구 끝(오류 결과)·응답·API 오류를 시계열로, 캐시에도 남긴다', () => {
+test('Claude: 지시·도구 시작·도구 끝(오류 결과)·응답·API 오류를 시계열로(오류 줄은 error 하나), 캐시에도 남긴다', () => {
   const dir = mkdtempSync(join(tmpdir(), 'aitop-series-claude-'));
   const path = join(dir, 's.jsonl');
   const rows = [
@@ -88,8 +88,8 @@ test('Claude: 지시·도구 시작·도구 끝(오류 결과)·응답·API 오�
     { at: T + 5000, kind: 'toolEnd', err: 1 },
     { at: T + 6000, kind: 'reply' },
     { at: T + 7000, kind: 'error' },
-    { at: T + 7000, kind: 'reply' },
   ]);
+  assert.equal(t.events.at(-1).text, 'API Error', '활동 목록(events)에는 오류 글이 그대로 남는다');
   assert.deepEqual(t.snapshot().series, t.series);
 });
 
@@ -165,4 +165,28 @@ test('seriesBins: 30초 칸 80개, 종류별 수와 대기 걸침', () => {
   assert.equal(minute.length, 40, '칸 크기를 바꿀 수 있다 (레인의 + - 시간 폭)');
   assert.equal(minute[30].tool, 2);
   assert.equal(seriesBins(undefined, now).length, 80);
+});
+
+test('attachSeries → seriesBins: 40분 넘게 이어진 대기도 레인에 남는다 (#461 리뷰)', () => {
+  _resetSeries();
+  const row = (status) => ({ tool: 'claude', id: 'long', status, series: [] });
+  attachSeries([row('waiting')], T);
+  const still = row('waiting');
+  attachSeries([still], T + 45 * MIN);
+  assert.deepEqual(still.series, [{ at: T, kind: 'wait' }], '창 앞에서 시작해 아직 열린 대기의 wait 는 남긴다');
+  assert.equal(seriesBins(still.series, T + 45 * MIN).filter((b) => b.waiting).length, 80, '아직 대기 중이면 모든 칸');
+  const after = row('busy');
+  attachSeries([after], T + 50 * MIN);
+  assert.deepEqual(kinds(after.series), ['wait', 'waitEnd'], '끝난 대기도 시작을 남긴다');
+  assert.equal(seriesBins(after.series, T + 50 * MIN).filter((b) => b.waiting).length, 80, '대기 끝 칸까지 모두');
+  const later = row('busy');
+  attachSeries([later], T + 95 * MIN);
+  assert.deepEqual(later.series, [], '대기 끝도 창 밖이 되면 둘 다 버린다');
+});
+
+test('attachSeries: Claude 행의 waitSince 가 있으면 대기 시작 시각으로 쓴다', () => {
+  _resetSeries();
+  const s = { tool: 'claude', id: 'ws', status: 'waiting', waitSince: T - 5 * MIN, series: [] };
+  attachSeries([s], T);
+  assert.deepEqual(s.series, [{ at: T - 5 * MIN, kind: 'wait' }]);
 });

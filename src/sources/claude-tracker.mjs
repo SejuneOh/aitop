@@ -423,7 +423,7 @@ export class ClaudeTracker {
           pushEvent(this, x.timestamp, 'tool', this.lastTool);
           this.lastKind = 'tool';
         } else if (c.type === 'text' && c.text?.trim()) {
-          pushEvent(this, x.timestamp, 'reply', c.text);
+          pushEvent(this, x.timestamp, 'reply', c.text, !this.stopReason);
           this.lastKind = 'reply';
         }
       }

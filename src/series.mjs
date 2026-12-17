@@ -43,11 +43,13 @@ export function noteSeries(state, at, kind, err = false) {
 }
 
 // 지금(now) 기준 창 안의 사건만. 원 배열을 바꾸지 않는다.
+// 창 앞에서 시작해 창 안까지 이어진 대기는 그 'wait' 하나를 창 밖 시각 그대로 남긴다 (seriesBins 가 첫 칸부터 대기로 칠한다).
 export function seriesWindow(list, now, windowMs = SERIES_WINDOW_MS) {
   if (!Array.isArray(list) || !list.length) return [];
   const from = now - windowMs;
   let i = 0;
   while (i < list.length && list[i].at < from) i++;
+  if (i > 0 && list[i - 1].kind === 'wait') i--;
   let j = list.length;
   while (j > i && list[j - 1].at > now) j--;
   return i === 0 && j === list.length ? list.slice() : list.slice(i, j);
@@ -61,13 +63,24 @@ export function _resetSeries() {
   waits.clear();
 }
 
+// 대기 시작은 행의 waitSince(Claude 세션 파일의 statusUpdatedAt)가 있으면 그 시각을 쓴다. aitop 을 다시 켜도 시작이 재시작 시각으로 밀리지 않는다.
+// 대기 표본은 noteSeries 의 '가장 새 사건 기준' 자르기를 쓰지 않는다: 40분 넘게 이어진 대기의 시작이 끝을 적는 순간 버려지기 때문이다.
+// 대신 다음 사건까지 창 밖인 앞 사건만 버린다 (wait·waitEnd 가 번갈아 오므로 열린 대기의 wait 는 남는다).
 function noteWait(s, now) {
   const key = `${s.tool}:${s.id}`;
   let w = waits.get(key);
   if (!w) waits.set(key, (w = { on: false, series: [] }));
   const on = s.status === 'waiting';
-  if (on !== w.on) noteSeries(w, now, on ? 'wait' : 'waitEnd');
+  const list = w.series;
+  if (on !== w.on) {
+    const last = list.at(-1)?.at ?? -Infinity;
+    const since = on && Number.isFinite(s.waitSince) && s.waitSince <= now ? s.waitSince : now;
+    list.push({ at: Math.max(since, last), kind: on ? 'wait' : 'waitEnd' });
+  }
   w.on = on;
+  while (list.length > 1 && list[1].at < now - SERIES_WINDOW_MS) list.shift();
+  if (list.length && !on && list[0].kind === 'waitEnd' && list[0].at < now - SERIES_WINDOW_MS) list.shift();
+  if (list.length > MAX_SERIES) list.splice(0, list.length - MAX_SERIES);
   return w;
 }
 
