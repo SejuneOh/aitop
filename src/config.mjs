@@ -11,6 +11,7 @@ import { langValue, localeLang, t } from './i18n.mjs';
 import { EVENT_KINDS } from './notify.mjs';
 import { DIR_ENV, agyAppEnv, coworkEnv, pathLike, splitPaths } from './sources/dirs.mjs';
 import { LONG_FIELDS, PRICE_FIELDS, knownModel, priceKey } from './pricing.mjs';
+import { LAYOUT_FIELDS, LAYOUT_MAX, layoutLimits } from './ui/stage.mjs';
 
 const bool = (v) => typeof v === 'boolean';
 const oneOf = (...xs) => (v) => xs.includes(v);
@@ -144,6 +145,21 @@ export function checkPrices(v) {
   return { value, problems };
 }
 
+// 화면 크기 단계 기준 layout (#454, ui/stage.mjs sizeStage): { "full": [폭, 높이], "mini": [폭, 높이] }.
+// 모르는 항목이나 잘못된 값(1~LAYOUT_MAX 정수 두 개가 아님)은 그 항목만 무시하고 problems 에 남긴다. 빠진 항목은 기본값.
+const cells = (v) => Array.isArray(v) && v.length === 2 && v.every((n) => Number.isInteger(n) && n >= 1 && n <= LAYOUT_MAX);
+export function checkLayout(v) {
+  if (!v || typeof v !== 'object' || Array.isArray(v)) return { value: undefined, problems: [t('cfg.badValue', { key: 'layout', value: show(v), expect: t('cfg.layout') })] };
+  const value = {};
+  const problems = [];
+  for (const [k, e] of Object.entries(v)) {
+    if (!LAYOUT_FIELDS.includes(k)) problems.push(t('cfg.layoutBad', { field: show(stripControl(k)), why: t('cfg.layoutField') }));
+    else if (!cells(e)) problems.push(t('cfg.layoutBad', { field: k, why: t('cfg.layoutCells', { value: show(e), max: LAYOUT_MAX }) }));
+    else value[k] = e;
+  }
+  return { value, problems };
+}
+
 const BOOL = ['true', 'false'];
 // --theme, AITOP_THEME, 설정 파일 theme 이 받는 값 (#368). bin 의 --theme 검사도 이 목록을 쓴다.
 export const THEME_VALUES = ['auto', 'dark', 'light', 'contrast'];
@@ -194,6 +210,8 @@ export const KEYS = {
   remotes: { ok: remoteList, expect: 'cfg.remotes', def: null },
   // 모델별 설정 가격 (#457, pricing.mjs setCustomPrices). 설정 파일에만 있다. 항목별로 검사한다 (clean).
   prices: { clean: checkPrices, def: null },
+  // 화면 크기 단계 기준 (#454, ui/stage.mjs). 설정 파일에만 있다. 항목별로 검사한다 (clean). null 이면 기본값 (100x30, 60x16).
+  layout: { clean: checkLayout, def: null },
 };
 
 // Windows 는 XDG_CONFIG_HOME 이 없으면 %APPDATA%\aitop\config.json.
@@ -331,6 +349,12 @@ export function configText(cfg) {
     if (key === 'prices') {
       const n = value ? Object.keys(value).length : 0;
       out.push(`${key.padEnd(14)}${(n ? t('cfg.priceCount', { n }) : '-').padEnd(12)} ${source}`);
+      continue;
+    }
+    // 크기 단계 기준은 기본값과 합쳐 full=100x30,mini=60x16 처럼 적는다.
+    if (key === 'layout') {
+      const v = Object.entries(layoutLimits(value)).map(([k, [w, h]]) => `${k}=${w}x${h}`).join(',');
+      out.push(`${key.padEnd(14)}${v.padEnd(12)} ${source}`);
       continue;
     }
     // 배열(notify 의 종류, 기록 폴더)은 waiting,done 처럼 쉼표로 잇는다.
