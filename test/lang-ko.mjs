@@ -8,4 +8,4 @@ process.env.AITOP_COWORK_HOME ??= 'off';
 for (const k of ['ZELLIJ', 'ZELLIJ_SESSION_NAME', 'ZELLIJ_PANE_ID', 'HERDR_PANE_ID', 'TMUX', 'TMUX_PANE']) delete process.env[k];
 // 색 깊이(#456)는 개발자 터미널(GNU screen, Terminal.app, 리눅스 콘솔)에 따라 자동으로 낮아진다. 화면 스냅숏이 24비트로 고정되게 정한다.
 // 감지 규칙을 보는 테스트는 detectColorDepth 에 env 를 직접 넘기거나 자식 프로세스 env 를 덮어쓴다.
-process.env.AITOP_COLOR ??= 'truecolor';
+process.env.AITOP_COLOR = 'truecolor';
