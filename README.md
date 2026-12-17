@@ -95,6 +95,24 @@
 - aitop does not paint the screen background, so `contrast` is unreadable on a white terminal. `aitop --doctor` warns when `COLORFGBG` reports a light background.
 - Press `t` on the live screen (table, detail, lists, diff or source) to switch `dark` → `light` → `contrast` for this run only. With `--color-blind` the color blind palettes take part (`dark-cb` → `light-cb` → `contrast`). The config file is not changed. With `NO_COLOR` it only shows a note.
 
+**Color depth**
+
+> `aitop --color auto|truecolor|256|16|none`
+
+- aitop draws 24-bit colors. Some terminals cannot show them, so `auto` (default) lowers the depth only when it is sure:
+
+| Terminal | Depth |
+|---|---|
+| GNU screen (`STY` set, checked before `COLORTERM` because screen inherits the outer one) | 256 |
+| `COLORTERM=truecolor` or `24bit` | 24-bit |
+| macOS Terminal.app (`TERM_PROGRAM=Apple_Terminal`) | 256 |
+| Linux console (`TERM=linux`) | 16 |
+| anything else (including SSH sessions without `COLORTERM`, and tmux, which converts colors itself) | 24-bit, as before |
+
+- `256` turns each theme color into the nearest color of the 6×6×6 cube and gray ramp, keeping text contrast (4.5:1 or more, 7:1 for `contrast`). `16` picks the basic ANSI color of the same hue; light background bands (selected row, waiting row, diff) are not drawn there, and the row marks (`▶`, `◆`) remain.
+- `24bit` is the same as `truecolor`, `none` is the same as `NO_COLOR`. `NO_COLOR` always wins over `--color`.
+- Also `AITOP_COLOR` and config `color`. Order: option > `AITOP_COLOR` > config file > `auto`. `aitop --doctor` shows the depth in use and why (for example `256 colors · STY=…`).
+
 **Config file**
 
 - Settings can also go in `~/.config/aitop/config.json` (`%APPDATA%\aitop\config.json` on Windows).

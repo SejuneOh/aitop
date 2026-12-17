@@ -163,6 +163,8 @@ export function checkLayout(v) {
 const BOOL = ['true', 'false'];
 // --theme, AITOP_THEME, 설정 파일 theme 이 받는 값 (#368). bin 의 --theme 검사도 이 목록을 쓴다.
 export const THEME_VALUES = ['auto', 'dark', 'light', 'contrast'];
+// --color, AITOP_COLOR, 설정 파일 color 가 받는 값 (#456). 24bit 는 truecolor 와 같다 (COLORTERM 관례). none 은 NO_COLOR 와 같다.
+export const COLOR_VALUES = ['auto', 'truecolor', '24bit', '256', '16', 'none'];
 // 기록 폴더 목록: 절대 경로(또는 ~ 로 시작) 문자열 배열, 1~16개.
 const pathList = (v) => Array.isArray(v) && v.length > 0 && v.length <= 16 && v.every(pathLike);
 // expect, envExpect: 둘 중 하나면 [a, b], 아니면 i18n 키. 문구는 쓸 때 지금 언어로 만든다.
@@ -174,6 +176,8 @@ const expectText = (x) => (Array.isArray(x) ? t('cfg.either', { a: x[0], b: x[1]
 export const KEYS = {
   // theme: auto 는 COLORFGBG 자동 판별(기본값 null 과 같다)로, 값은 null 로 바꿔 둔다 (norm). 설정 파일의 theme 을 옵션·환경 변수로 되돌릴 때 쓴다.
   theme: { ok: oneOf(...THEME_VALUES), expect: 'cfg.theme', def: null, norm: (v) => (v === 'auto' ? null : v), env: ['AITOP_THEME', (v) => (THEME_VALUES.includes(v) ? v : undefined)] },
+  // color: 색 깊이 (#456, ui/theme.mjs pickColorDepth). auto(기본값 null)는 터미널을 보고 자동 감지, 24bit 는 truecolor 로 바꿔 둔다.
+  color: { ok: oneOf(...COLOR_VALUES), expect: 'cfg.color', def: null, norm: (v) => (v === 'auto' ? null : v === '24bit' ? 'truecolor' : v), env: ['AITOP_COLOR', (v) => (COLOR_VALUES.includes(v) ? v : undefined)], envProblem: true },
   icons: { ok: oneOf('plain', 'ascii'), expect: ['plain', 'ascii'], def: 'full', env: ['AITOP_ICONS', (v) => (v === 'plain' || v === 'ascii' ? v : undefined)] },
   bell: { ok: bool, expect: BOOL, def: false },
   showRequests: { ok: bool, expect: BOOL, def: false, env: ['AITOP_SHOW_REQUESTS', (v) => (v === '1' ? true : v === '0' ? false : undefined)] },
@@ -358,7 +362,7 @@ export function configText(cfg) {
       continue;
     }
     // 배열(notify 의 종류, 기록 폴더)은 waiting,done 처럼 쉼표로 잇는다.
-    const v = value == null ? (key === 'theme' ? 'auto' : '-') : typeof value === 'string' ? JSON.stringify(value) : Array.isArray(value) ? stripControl(value.join(',')) : String(value);
+    const v = value == null ? (key === 'theme' || key === 'color' ? 'auto' : '-') : typeof value === 'string' ? JSON.stringify(value) : Array.isArray(value) ? stripControl(value.join(',')) : String(value);
     out.push(`${key.padEnd(14)}${v.padEnd(12)} ${source}${cfg.values[key].env ? ` (${cfg.values[key].env})` : ''}`);
   }
   // 설정 가격을 쓰는 중이면 모델마다 덮어쓰기·추가와 단가를 보인다 (#457).

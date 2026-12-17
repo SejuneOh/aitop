@@ -11,7 +11,7 @@ if (slAt >= 0 && (dashAt < 0 || slAt < dashAt)) {
 }
 
 const { readFileSync } = await import('node:fs');
-const { configJson, configPath, configText, parseRemote, readConfigFile, resolveConfig, THEME_VALUES } = await import('../src/config.mjs');
+const { COLOR_VALUES, configJson, configPath, configText, parseRemote, readConfigFile, resolveConfig, THEME_VALUES } = await import('../src/config.mjs');
 const { langOption, pickLang, setLang, t } = await import('../src/i18n.mjs');
 const { notifyOptions } = await import('../src/notify.mjs');
 const { mask, setAmbiguous, stripControl } = await import('../src/text.mjs');
@@ -38,13 +38,17 @@ if (parsed.error) {
   process.stderr.write(`aitop: ${parsed.error}\n`);
   process.exit(2);
 }
-const { cli, budget, line, report, remote: remoteOpt, theme, args, helpAll, flag, notifyFlag, onWaitingFlag } = parsed;
-// 사용자가 준 NO_COLOR. 아래에서 파이프 출력이면 NO_COLOR 를 켜므로 그 전에 읽어 둔다 (tmux 의 #() 는 TTY 가 아니다).
-const userNoColor = Boolean(process.env.NO_COLOR);
+const { cli, budget, line, report, remote: remoteOpt, theme, color, args, helpAll, flag, notifyFlag, onWaitingFlag } = parsed;
 
-// 옵션 > 환경 변수 > 설정 파일 > 기본값. 잘못된 --theme 값은 아래에서 모르는 옵션으로 알린다.
-const config = resolveConfig({ flags: { theme: THEME_VALUES.includes(theme) ? theme : undefined, colorBlind: flag('color-blind'), bell: flag('bell'), showRequests: flag('show-requests'), all: flag('all'), debug: flag('debug'), skipFocused: flag('skip-focused'), notify: notifyFlag, onWaiting: onWaitingFlag, budgetDay: budget.value, lang: langOpt.value, remotes: remoteOpt.value }, file: cfgFile });
+// 옵션 > 환경 변수 > 설정 파일 > 기본값. 잘못된 --theme·--color 값은 아래에서 모르는 옵션으로 알린다.
+const config = resolveConfig({ flags: { theme: THEME_VALUES.includes(theme) ? theme : undefined, color: COLOR_VALUES.includes(color) ? color : undefined, colorBlind: flag('color-blind'), bell: flag('bell'), showRequests: flag('show-requests'), all: flag('all'), debug: flag('debug'), skipFocused: flag('skip-focused'), notify: notifyFlag, onWaiting: onWaitingFlag, budgetDay: budget.value, lang: langOpt.value, remotes: remoteOpt.value }, file: cfgFile });
 const opt = Object.fromEntries(Object.entries(config.values).map(([k, v]) => [k, v.value]));
+// 색 깊이 (#456): none 은 NO_COLOR 와 같다. 24비트·256·16 은 AITOP_COLOR 로 화면 모듈(ui/theme.mjs)에 넘기고, auto(null)면 지워 자동 감지로 간다.
+if (opt.color === 'none') process.env.NO_COLOR = '1';
+else if (opt.color) process.env.AITOP_COLOR = opt.color;
+else delete process.env.AITOP_COLOR;
+// 사용자가 준 NO_COLOR(--color none 포함). 아래에서 파이프 출력이면 NO_COLOR 를 켜므로 그 전에 읽어 둔다 (tmux 의 #() 는 TTY 가 아니다).
+const userNoColor = Boolean(process.env.NO_COLOR);
 // 설정 가격(#457)은 캐시·장부를 읽기 전에 정한다. 가격 지문(PRICE_TAG)이 바뀌어 캐시 폴더와 월별 보관함이 설정 가격으로 다시 계산된다.
 if (opt.prices) (await import('../src/pricing.mjs')).setCustomPrices(opt.prices);
 // 알림은 설정 파일 값(onWaiting 은 권한 검사를 통과한 것만)을 깔고 명령줄 옵션이 덮는다.
@@ -83,8 +87,8 @@ process.on('unhandledRejection', (reason) => {
 // --help 문구는 i18n.mjs 의 hsum.*(요약)와 hall.*(--help all) 블록을 help.mjs 의 helpText 가 이어 붙인다.
 const HELP = () => helpText({ all: helpAll, logo: BRAND.logo, logPath: logPath(), configPath: config.path });
 
-// 값이 빠진 --theme, 잘못된 --theme 값, 모르는 옵션은 여기서 알리고 2 로 끝낸다.
-const bad = unknownMessage({ args, theme });
+// 값이 빠진 --theme·--color, 잘못된 값, 모르는 옵션은 여기서 알리고 2 로 끝낸다.
+const bad = unknownMessage({ args, theme, color });
 if (bad) {
   process.stderr.write(bad);
   process.exit(2);
@@ -134,13 +138,13 @@ if ((cli.notify || cli.onWaiting) && (args.has('--once') || args.has('--json') |
   process.stderr.write(`aitop: ${t('cli.notifyLiveOnly')}\n`);
 }
 
-const { checkTools, doctorText, toolsJson } = await import('../src/doctor.mjs');
+const { checkTools, colorCheck, doctorText, toolsJson } = await import('../src/doctor.mjs');
 if (mode === 'doctor') {
   // 진단은 한 번 돌고 끝나므로 Windows 의 첫 PowerShell CIM 호출을 더 오래 기다린다 (procs.mjs WIN_DOCTOR_TIMEOUT_MS).
   const { setFirstScanTimeout, WIN_DOCTOR_TIMEOUT_MS } = await import('../src/procs.mjs');
   setFirstScanTimeout(WIN_DOCTOR_TIMEOUT_MS);
   const { limitsCheck } = await import('../src/limits.mjs');
-  const result = { ...checkTools(), config: configJson(config), log: { on: log.on, path: log.path }, remotes: (opt.remotes ?? []).map((n) => parseRemote(n)?.name).filter(Boolean), limits: limitsCheck() };
+  const result = { ...checkTools(), color: colorCheck({ noColor: userNoColor }), config: configJson(config), log: { on: log.on, path: log.path }, remotes: (opt.remotes ?? []).map((n) => parseRemote(n)?.name).filter(Boolean), limits: limitsCheck() };
   await printAndExit(args.has('--json') ? JSON.stringify({ version: VERSION, ...result, tools: toolsJson(result.tools) }, null, 2) : doctorText(result, VERSION));
 }
 
