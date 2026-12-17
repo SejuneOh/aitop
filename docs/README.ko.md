@@ -1199,6 +1199,28 @@ Claude Desktop 의 에이전트 모드(Cowork) 세션도 표에 보인다. TOOL 
 | `agyApp` | true (기본, 저절로 찾음) · false · 경로 배열 | `AITOP_AGY_APP_HOME` (`off` 또는 절대 경로, 여러 개는 Linux·macOS `:`, Windows `;`). [Antigravity 데스크톱 앱](#antigravity-데스크톱-앱) |
 | `cowork` | true (기본, 저절로 찾음) · false · 경로 배열 | `AITOP_COWORK_HOME` (`off` 또는 앱 폴더 절대 경로). [Claude Desktop Cowork](#claude-desktop-cowork) |
 | `remotes` | SSH 호스트 또는 `wsl:<배포판>` 배열, 1~16개 | `--remote <목록>` · `--remote=<목록>` · `--no-remote`. [원격 호스트와 WSL 배포판](#원격-호스트와-wsl-배포판) |
+| `prices` | 모델 이름 → 단가 객체 (USD / 100만 토큰) | 없음. 코드 가격표보다 먼저 쓴다. 아래 [설정 가격](#설정-가격-prices) |
+
+### 설정 가격 (`prices`)
+
+새 모델이나 가격 변경을 aitop 업데이트 없이 반영한다. 네트워크에서 가격을 받아 오지 않는다.
+
+```json
+{
+  "prices": {
+    "claude-opus-5-5": { "input": 3, "output": 15 },
+    "my-local-model": { "input": 0.5, "output": 2 }
+  }
+}
+```
+
+- 필드: `input`, `output`, `cacheRead`, `fast` (fast 모드 배수), `long` (`{ "over", "input", "output", "cacheRead" }`, 프롬프트가 `over` 토큰을 넘는 요청의 단가). 단위는 USD / 100만 토큰.
+- 코드 가격표에 있는 모델(덮어쓰기)은 적은 필드만 바뀌고 나머지는 코드 단가를 쓴다. Gemini 는 날짜와 상관없이 같은 값을 쓴다.
+- 가격표에 없는 모델(추가)은 `input` 과 `output` 이 있어야 한다. `cacheRead` 가 없으면 입력가의 0.1배.
+- 모델 이름은 코드 가격표와 같은 규칙으로 찾는다 (`claude-opus-5-5[1m]`, Bedrock 접두사, `-latest`·날짜 꼬리는 떼고 찾는다).
+- 음수, 숫자가 아닌 값, 모르는 필드가 있는 항목은 그 항목만 무시하고 `aitop --doctor`·`aitop --print-config` 에 알린다.
+- 설정 가격을 쓰는 중이면 `--print-config` 가 모델마다 덮어쓰기·추가와 단가를 보이고, 화면 헤더의 비용 기준 표시가 `API 환산·설정가` (좁으면 `API*`) 로 바뀐다.
+- `prices` 를 바꾸면 캐시에 저장된 비용과 월별 보관함이 새 가격으로 다시 계산된다.
 
 <details>
 <summary>세부: <code>showRequests</code>, <code>onWaiting</code> 권한</summary>
