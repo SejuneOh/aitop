@@ -198,6 +198,11 @@ const TICK_MS = 60;
 const CATCH_UP_MS = 15;
 // 처음 읽는 동안은 캐시를 자주 저장해, 도중에 끝내도 읽은 만큼은 남게 한다.
 const LOADING_FLUSH_MS = 3000;
+// 7일 장부 (#462): 실시간 화면은 갱신 안에서 읽지 않고, 갱신 사이 빈 때에 시간 한도(20ms)씩 나눠 읽는다 (ledger-run.mjs).
+// 갱신은 마지막으로 계산된 값을 쓴다. 한 조각의 읽기 바이트 한도는 예전 갱신 안의 장부 몫(세션 한도의 1/3)과 같다.
+const { createLedgerRunner } = await import('../src/ledger-run.mjs');
+const ledgerRun = once ? null : createLedgerRunner({ bytes: TICK_BUDGET / 3, onError: (err) => debug('aitop', 'usage', err) });
+const ledgerUsage = () => ledgerRun.usage;
 
 const attention = createAttention();
 let tools = null;
@@ -220,7 +225,8 @@ const eventWatch = notifier && eventKinds.length ? createEventWatch({ doneMs: op
 // throttle: 주기 갱신(tick)에서만 참이다. 로딩 중에는 loading.mjs 의 admit 이 허락할 때만 화면 데이터를 바꾼다.
 // 알림(벨·--notify·--on-waiting)은 화면에 올리지 않은 갱신에서도 그대로 돈다. 돌려주는 값은 화면 데이터를 바꿨는지.
 function refreshNow({ throttle = false } = {}) {
-  const data = collect({ showEnded: view.showEnded, selectedId: view.selectedId, budgetBytes: once ? Infinity : TICK_BUDGET, budgetMs: once ? Infinity : TICK_MS, prof: prof.on, tabs: !once });
+  const data = collect({ showEnded: view.showEnded, selectedId: view.selectedId, budgetBytes: once ? Infinity : TICK_BUDGET, budgetMs: once ? Infinity : TICK_MS, prof: prof.on, tabs: !once, ledger: ledgerRun ? ledgerUsage : null });
+  if (ledgerRun?.error) data.errors.push(`usage: ${ledgerRun.error.message}`);
   if (prof.on) profRun.data = data;
   // 원격 결과를 붙인다. 새로 붙은 원격의 세션은 응답 대기 알림의 기준선으로만 넣는다 (remote.mjs mergeRemote).
   if (poller) timed('remote', () => mergeRemote(data, poller, waitWatch));
@@ -294,7 +300,10 @@ function refresh(o = {}) {
 function writeProf(cause, syncMs = profRun.refreshMs) {
   if (!prof.on) return;
   const d = profRun.data;
-  recordTick({ start: profRun.start, cause, ready: loading.ready, more: d?.more, shown: profRun.shown, sessions: d?.sessions.length ?? 0, syncMs, refreshMs: profRun.refreshMs, collectMs: d?.prof?.ms ?? 0, budgets: d?.prof?.budgets });
+  // 장부는 갱신 밖에서 읽으므로 (#462) 그 시간은 이 줄의 usage 에만 들고 syncMs 에는 들지 않는다 (막힘은 루프 지연 lag 에 보인다).
+  // 읽은 바이트·남은 한도는 마지막 조각의 것이다.
+  const budgets = ledgerRun?.budget ? { ...d?.prof?.budgets, usage: ledgerRun.budget } : d?.prof?.budgets;
+  recordTick({ start: profRun.start, cause, ready: loading.ready, more: d?.more, shown: profRun.shown, sessions: d?.sessions.length ?? 0, syncMs, refreshMs: profRun.refreshMs, collectMs: d?.prof?.ms ?? 0, budgets });
 }
 
 // 키 줄 왼쪽에 잠깐 보이는 알림 (y 복사 결과, 알림 켜기 힌트). ms 가 지나면 지운다.
@@ -445,6 +454,7 @@ restore = () => {
 };
 
 function quit() {
+  ledgerRun?.stop();
   poller?.stop();
   notifier?.killAll();
   leaveScreen();
@@ -611,7 +621,9 @@ function tick() {
   sampleSys();
   if (loading.ready && view.data) writeSummaryThrottled(view.data.sessions.filter((s) => !s.host));
   const more = lastMore;
-  if (more ? Date.now() - lastFlush > LOADING_FLUSH_MS : Date.now() - lastFlush > 15_000) {
+  // 7일 장부를 따라잡는 중('집계 중')에도 캐시를 자주 저장한다 (예전에는 장부 한도 소진이 more 에 들어 있었다).
+  const settlingLedger = view.data?.usage?.loading != null;
+  if (more || settlingLedger ? Date.now() - lastFlush > LOADING_FLUSH_MS : Date.now() - lastFlush > 15_000) {
     flushCache();
     lastFlush = Date.now();
   }
@@ -621,6 +633,8 @@ function tick() {
   setTimeout(tick, more ? CATCH_UP_MS : 1000);
 }
 
+// 장부 첫 조각은 첫 갱신 전에 돌아, 첫 화면부터 (집계 중이라도) 사용량 값이 있게 한다.
+ledgerRun.start(0);
 setTimeout(tick, 30);
 // 원격은 화면에 들어간 뒤 뒤에서 부른다. 결과는 다음 갱신(1초 안)에 붙는다.
 poller?.start();

@@ -116,80 +116,125 @@ let listed = { at: 0, files: [], days: 0 };
 // now: days 일 범위를 재는 기준 시각 (장부를 부른 쪽의 now). 목록 재사용(LIST_TTL_MS)은 벽시계로 본다 (#394).
 function recentFiles(days = DAYS, now = Date.now()) {
   if (listed.days === days && Date.now() - listed.at < LIST_TTL_MS) return listed.files;
+  const scan = startScan(days, now);
+  while (scan.jobs.length) scan.jobs.shift()();
+  return finishScan(scan);
+}
+
+// 목록 만들기를 작은 일(설정 폴더 읽기, 프로젝트 폴더 하나, Cowork)로 나눈다. 나눠 읽기(stepLedger)는 이것을 여러 번에 나눠 한다 (#462).
+function startScan(days, now) {
   const cutoff = now - days * 86400_000;
   const found = [];
+  const jobs = [];
+  const scan = { days, found, jobs };
   for (const root of claudeProjectRoots()) {
     const add = (p, key) => {
       try {
-        const mtime = statSync(p).mtimeMs;
-        if (mtime >= cutoff) found.push({ key, path: p, mtime });
+        const st = statSync(p);
+        // size: 나눠 읽기의 첫 바퀴에서 아직 다루지 않은 기록도 '집계 중' 진행률에 들게 남긴다 (syncTrackers).
+        if (st.mtimeMs >= cutoff) found.push({ key, path: p, mtime: st.mtimeMs, size: st.size });
       } catch {}
     };
-    let dirs = [];
-    try {
-      dirs = readdirSync(root);
-    } catch (e) {
-      debugIo('ledger', 'claude projects read failed', e, root);
-    }
-    for (const dir of dirs) {
-      let names = [];
+    jobs.push(() => {
+      let dirs = [];
       try {
-        names = readdirSync(join(root, dir));
+        dirs = readdirSync(root);
       } catch (e) {
-        debugIo('ledger', 'claude project folder read failed', e, dir);
-        continue;
+        debugIo('ledger', 'claude projects read failed', e, root);
       }
-      for (const n of names) {
-        const p = join(root, dir, n);
-        if (n.endsWith('.jsonl')) add(p, `${dir}/${n}`);
-        else if (existsSync(join(p, 'subagents'))) {
-          try {
-            for (const s of readdirSync(join(p, 'subagents'))) if (s.endsWith('.jsonl')) add(join(p, 'subagents', s), `${dir}/${n}/${s}`);
-          } catch {}
+      // 프로젝트 폴더마다 일 하나. 폴더 차례대로 찾은 기록을 넣도록 Cowork 일 앞에 끼운다.
+      const dirJobs = dirs.map((dir) => () => {
+        let names = [];
+        try {
+          names = readdirSync(join(root, dir));
+        } catch (e) {
+          debugIo('ledger', 'claude project folder read failed', e, dir);
+          return;
         }
-      }
-    }
+        for (const n of names) {
+          const p = join(root, dir, n);
+          if (n.endsWith('.jsonl')) add(p, `${dir}/${n}`);
+          else if (existsSync(join(p, 'subagents'))) {
+            try {
+              for (const s of readdirSync(join(p, 'subagents'))) if (s.endsWith('.jsonl')) add(join(p, 'subagents', s), `${dir}/${n}/${s}`);
+            } catch {}
+          }
+        }
+      });
+      jobs.unshift(...dirJobs);
+    });
   }
   // Claude Desktop Cowork 기록도 Claude 몫으로 함께 센다 (#304). key 가 같은 모양이라 ~/.claude/projects 에도 같은 기록이 있으면 한 번만.
   // audit.jsonl 의 total_cost_usd 는 쓰지 않는다 (기록의 사용량으로만 센다).
-  try {
-    found.push(...coworkLedgerFiles(days, now));
-  } catch (e) {
-    debugIo('ledger', 'cowork files failed', e);
-  }
-  const files = dedupeBy(found).map((f) => f.path);
-  listed = { at: Date.now(), files, days };
+  jobs.push(() => {
+    try {
+      found.push(...coworkLedgerFiles(days, now));
+    } catch (e) {
+      debugIo('ledger', 'cowork files failed', e);
+    }
+  });
+  return scan;
+}
+
+function finishScan(scan) {
+  const files = dedupeBy(scan.found).map((f) => f.path);
+  const sizes = new Map(scan.found.filter((f) => f.size != null).map((f) => [f.path, f.size]));
+  listed = { at: Date.now(), files, days: scan.days, sizes };
   return files;
 }
 
 const trackers = new Map();
 
-// 최근 days 일 안에 바뀐 기록(Claude + agy + Codex)을 읽는다. books 는 기록마다 { tool, days }.
-function gather({ budget, now, days = DAYS }) {
-  const files = recentFiles(days, now);
+// 목록에서 빠진 기록의 장부를 버리고, 새 기록의 장부를 만든다.
+// prefill (나눠 읽기, #462): 새 장부에 목록에서 본 크기를 넣어 둔다. 기록의 크기는 처음 읽을 때(update) 알게 되는데,
+// 나눠 읽으면 바퀴 뒤쪽 기록은 한참 뒤에 읽혀 그동안 남은 바이트(pending)가 0 으로 보이고 '집계 중' 이 빠진다.
+// 목록에 크기가 없는 기록(Cowork)만 여기서 stat 한다.
+function syncTrackers(files, prefill = false) {
   const keep = new Set(files);
   for (const p of trackers.keys()) if (!keep.has(p)) trackers.delete(p);
+  for (const p of files) {
+    if (trackers.has(p)) continue;
+    const t = new UsageTracker(p);
+    trackers.set(p, t);
+    if (!prefill) continue;
+    let size = listed.sizes?.get(p);
+    if (size == null) {
+      try {
+        size = statSync(p).size;
+      } catch {}
+    }
+    if (size != null) t.tail.size = size;
+  }
+}
+
+// agy·Codex 장부를 읽는다. 돌려주는 값은 assemble 이 Claude 장부와 합친다.
+function readOthers({ budget, now, days }) {
+  return [
+    ['agy', collectAgyLedger({ budget, now, days })],
+    ['codex', collectCodexLedger({ budget, now, days })],
+  ];
+}
+
+// 지금 장부들(Claude 기록 장부 전부 + agy·Codex 결과 others)을 하나로 모은다. 읽지는 않는다.
+// books 는 기록마다 { tool, days }. 더하는 순서는 장부를 만든 순서다 (한 번에 읽든 나눠 읽든 합계가 같게).
+function assemble(others) {
   let pending = 0;
   let size = 0;
   // 아직 목록에 넣지 못했거나 이번 실행에서 확인을 마치지 못한 기록 수와 그 바탕이 되는 기록 수 (agy 앱 폴더, #356).
   let waiting = 0;
-  let count = files.length;
-  for (const p of files) {
-    let t = trackers.get(p);
-    if (!t) trackers.set(p, (t = new UsageTracker(p)));
-    t.update(budget);
+  let count = trackers.size;
+  const books = [];
+  const slots = [];
+  const hours = [];
+  for (const [p, t] of trackers) {
     pending += t.pending;
     size += t.tail.size;
+    // path: 리포트 --by project 가 기록 파일에서 프로젝트를 찾을 때 쓴다 (projects.mjs).
+    books.push({ tool: 'claude', path: p, days: t.days });
+    slots.push(t.slots);
+    // 시간 단위 비용 칸 (#460). 도구별로 나눠 보이도록 도구 이름을 붙인다.
+    hours.push({ tool: 'claude', hours: t.hours });
   }
-  const others = [
-    ['agy', collectAgyLedger({ budget, now, days })],
-    ['codex', collectCodexLedger({ budget, now, days })],
-  ];
-  // path: 리포트 --by project 가 기록 파일에서 프로젝트를 찾을 때 쓴다 (projects.mjs).
-  const books = [...trackers.entries()].map(([path, t]) => ({ tool: 'claude', path, days: t.days }));
-  const slots = [...trackers.values()].map((t) => t.slots);
-  // 시간 단위 비용 칸 (#460). 도구별로 나눠 보이도록 도구 이름을 붙인다.
-  const hours = [...trackers.values()].map((t) => ({ tool: 'claude', hours: t.hours }));
   for (const [tool, o] of others) {
     pending += o.pending;
     size += o.size;
@@ -201,6 +246,15 @@ function gather({ budget, now, days = DAYS }) {
     hours.push(...o.hours.map((h) => ({ tool, hours: h })));
   }
   return { books, slots, hours, pending, size, waiting, count };
+}
+
+// 최근 days 일 안에 바뀐 기록(Claude + agy + Codex)을 한 번에 읽는다.
+function gather({ budget, now, days = DAYS }) {
+  const files = recentFiles(days, now);
+  syncTrackers(files);
+  for (const p of files) trackers.get(p).update(budget);
+  const others = readOthers({ budget, now, days });
+  return assemble(others);
 }
 
 // 기간 리포트용: 최근 days 일(최대 KEEP_DAYS) 안에 바뀐 기록의 날짜별·모델별 장부.
@@ -266,9 +320,85 @@ function foldLedger(books, now) {
 // fold: 지난 날을 월별 보관함에 접을지 (평소 켠다).
 export function collectLedger({ budget, now = Date.now(), fold = true } = {}) {
   const g = gather({ budget, now });
-  const { pending, size, waiting, count } = g;
   // 캐시 값으로 보이지만 이번 실행에서 아직 확인하지 않은 agy 앱 기록이 있으면(unverified) 접지 않는다 (#362).
-  if (fold && !budget?.exhausted && !budget?.unverified && !pending && !waiting) foldLedger(g.books, now);
+  if (fold && !budget?.exhausted && !budget?.unverified && !g.pending && !g.waiting) foldLedger(g.books, now);
+  return summarize(g, now);
+}
+
+// 실시간 화면용 나눠 읽기 (#462). collectLedger 를 한 번에 하면 기록 수백 개의 stat 과 읽기가 갱신 한 번을 수백 ms 막는다.
+// stepLedger 는 한 번에 시간 한도(budget) 안에서 할 만큼만 하고, 다음 부름에서 이어 간다. 한 바퀴(pass)는
+// agy·Codex 장부를 읽은 뒤 Claude 기록을 목록 순서대로 하나씩 갱신한다. 기록 하나를 읽다 한도에 걸리면 그 기록에서 이어 읽는다.
+// 매번 지금까지의 장부로 합계를 낸다 (덜 읽은 동안의 '집계 중' 규칙은 collectLedger 와 같다).
+// 한 바퀴를 끝까지 돌면 collectLedger 를 한 번 부른 것과 같은 장부·합계가 된다. 지난 날 접기도 한 바퀴를 깨끗이 끝냈을 때만 한다.
+let pass = { files: null, i: 0, others: null, othersDone: false, codex: false, clean: true, scan: null };
+// 시간 한도는 읽은 바이트가 없어도 본다 (stat 만 하는 기록이 수백 개라 그것만으로 한도를 넘는다).
+const spent = (b) => b.left <= 0 || Date.now() >= (b.deadline ?? Infinity);
+
+export function stepLedger({ budget, now = Date.now(), fold = true } = {}) {
+  if (!pass.files) {
+    // 목록을 다시 만들 때가 됐으면(LIST_TTL_MS) 폴더 훑기도 한도 안에서 나눠 하고, 다 훑은 뒤 바퀴를 시작한다.
+    // 처음 만드는 목록은 한 번에 만든다 (첫 화면의 값이 비지 않게).
+    const stale = !(listed.days === DAYS && Date.now() - listed.at < LIST_TTL_MS);
+    if (stale && listed.days === DAYS && pass.others) {
+      pass.scan ??= startScan(DAYS, now);
+      for (let n = 0; pass.scan.jobs.length && (n === 0 || !spent(budget)); n++) pass.scan.jobs.shift()();
+      if (pass.scan.jobs.length) return { usage: summarize(assemble(pass.others), now), done: false };
+      finishScan(pass.scan);
+      pass.scan = null;
+    }
+    pass.files = recentFiles(DAYS, now);
+    syncTrackers(pass.files, true);
+    pass.i = 0;
+    pass.othersDone = false;
+    pass.codex = false;
+    pass.clean = true;
+  }
+  let first = true;
+  if (!pass.othersDone) {
+    // agy 는 CLI 기록 확인이 한도를 넘으면 다음 부름에서 이어 간다 (split). Codex 는 가벼워 한 번에 읽고, 읽기 한도에 걸렸으면
+    // 다음 부름에서 다시 읽는다 (그 전까지는 지난 값).
+    const agy = collectAgyLedger({ budget, now, days: DAYS, split: true });
+    let codex = pass.others?.[1]?.[1];
+    if (!pass.codex || !codex) {
+      const was = budget.exhausted;
+      budget.exhausted = false;
+      codex = collectCodexLedger({ budget, now, days: DAYS });
+      pass.codex = !budget.exhausted;
+      budget.exhausted ||= was;
+    }
+    pass.others = [
+      ['agy', agy],
+      ['codex', codex],
+    ];
+    pass.othersDone = agy.cliDone && pass.codex;
+    first = false;
+    // 캐시 값으로 보이지만 이번 실행에서 아직 확인하지 않은 agy 앱 기록이 있으면(unverified) 접지 않는다 (#362).
+    if (budget.exhausted || budget.unverified) pass.clean = false;
+  }
+  // 한 번에 적어도 기록 하나는 갱신한다 (한도가 아주 작아도 한 바퀴가 끝나게). agy 를 이어 읽는 중이면 Claude 기록은 다음 부름에 본다.
+  if (!pass.othersDone) return { usage: summarize(assemble(pass.others), now), done: false };
+  while (pass.i < pass.files.length && (first || !spent(budget))) {
+    first = false;
+    const t = trackers.get(pass.files[pass.i]);
+    t?.update(budget);
+    if (t && t.pending > 0 && spent(budget)) {
+      pass.clean = false;
+      break;
+    }
+    pass.i++;
+  }
+  const done = pass.i >= pass.files.length;
+  const g = assemble(pass.others);
+  if (done) {
+    if (fold && pass.clean && !g.pending && !g.waiting) foldLedger(g.books, now);
+    pass.files = null;
+  }
+  return { usage: summarize(g, now), done };
+}
+
+// 모은 장부(assemble 결과)로 화면·--json 이 쓰는 합계를 만든다.
+function summarize(g, now) {
+  const { pending, size, waiting, count } = g;
   const books = g.books.map((b) => b.days);
   const slots = g.slots;
   const sum = (keys) => {
@@ -323,4 +453,11 @@ function weekBooks(books, now) {
   return out;
 }
 
-export const _test = { lastDays, resetFold: () => (folded = { hi: null, retry: 0 }) };
+export const _test = {
+  lastDays,
+  resetFold: () => (folded = { hi: null, retry: 0 }),
+  // 나눠 읽기와 장부를 처음으로 (다시 켠 것처럼. 캐시는 그대로).
+  // 목록 재사용 시간이 지난 것처럼 한다 (다음 바퀴가 폴더를 다시 훑는다).
+  relist: () => (listed.at = 0),
+  resetStep: () => ((pass = { files: null, i: 0, others: null, othersDone: false, codex: false, clean: true, scan: null }), trackers.clear(), (listed = { at: 0, files: [], days: 0 })),
+};

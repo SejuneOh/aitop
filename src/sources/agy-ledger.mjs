@@ -266,8 +266,17 @@ const inApp = (p) => apps.has(dirname(p));
 //   돌아가며 다시 stat 한다 (적어도 MIN_APP_CHECKS 개). 다시 쓰이기 시작하면 대개 -wal 이 생겨 바로 잡힌다.
 // 한도가 없으면(--once·--json·리포트처럼 days 가 긴 때) 예전처럼 모두 stat 해 정확히 판정한다. CLI 폴더는 늘 모두 stat 한다.
 // now: days 일 범위를 재는 기준 시각. 목록 재사용(LIST_TTL_MS)과 stat 시간 한도는 벽시계로 본다 (#394).
-function recentFiles(days = DAYS, roots = agyRoots(), budget, now = Date.now()) {
+//
+// split (#462, 실시간 화면의 나눠 읽기): CLI 폴더의 기록 stat(수천 개)을 여러 번의 부름에 나눠 한다 (sweepCli).
+// 다 볼 때까지는 지난 목록을 그대로 쓰고(목록 재사용 시간이 조금 길어진 것과 같다), 다 보면 그 stat 으로 목록을 만든다.
+// 처음 만드는 목록(지난 목록이 없음)은 예전처럼 바로 stat 한다.
+function recentFiles(days = DAYS, roots = agyRoots(), budget, now = Date.now(), split = false) {
   if (listed.days === days && Date.now() - listed.at < LIST_TTL_MS) return listed.files;
+  let pre = null;
+  if (split && listed.built && listed.days === days) {
+    pre = sweepCli(roots, budget);
+    if (!pre) return listed.files;
+  }
   apps = new Set(roots.filter((r) => r.source === 'app').map((r) => join(r.dir, 'conversations')));
   loadAppList();
   const cutoff = now - days * 86400_000;
@@ -283,6 +292,9 @@ function recentFiles(days = DAYS, roots = agyRoots(), budget, now = Date.now()) 
   const unknown = [];
   listStats = new Map();
   const look = (p) => {
+    // 나눠서 미리 본 CLI 기록 stat (split). 그 뒤에 생긴 기록만 여기서 stat 한다.
+    const seen = pre?.get(p);
+    if (seen !== undefined) return seen;
     try {
       const st = statSync(p);
       const m = st.mtimeMs;
@@ -377,8 +389,42 @@ function recentFiles(days = DAYS, roots = agyRoots(), budget, now = Date.now()) 
   saveAppList();
   appWals = wals;
   // 미룬 이름이나 다시 보지 않은 지난 실행의 값이 있으면 다음 갱신에 목록을 다시 만든다 (LIST_TTL_MS 를 기다리지 않는다).
-  listed = { at: deferred || unseen ? 0 : Date.now(), files, days, unlisted: deferred };
+  listed = { at: deferred || unseen ? 0 : Date.now(), files, days, unlisted: deferred, built: true };
   return files;
+}
+
+// CLI 폴더 기록 stat 을 시간 한도 안에서 이어 한다 (#462). 다 봤으면 { 경로 → 수정 시각(없으면 null) }, 아직이면 null.
+// 다 본 결과는 LIST_TTL_MS 동안 다시 쓴다 (앱 기록 때문에 목록을 곧 다시 만들 때 또 훑지 않게).
+let sweep = null;
+let swept = { at: 0, map: null };
+function sweepCli(roots, budget) {
+  if (swept.map && Date.now() - swept.at < LIST_TTL_MS) return swept.map;
+  if (!sweep) {
+    const paths = [];
+    for (const r of roots) {
+      if (r.source === 'app') continue;
+      const dir = join(r.dir, 'conversations');
+      let names = [];
+      try {
+        names = readdirSync(dir);
+      } catch {}
+      for (const f of names) if (f.endsWith('.db')) paths.push(join(dir, f));
+    }
+    sweep = { paths, i: 0, map: new Map() };
+  }
+  const deadline = budget?.deadline ?? Infinity;
+  for (let n = 0; sweep.i < sweep.paths.length; n++) {
+    if (n >= MIN_LIST_STATS && Date.now() >= deadline) return null;
+    const p = sweep.paths[sweep.i++];
+    let m = null;
+    try {
+      m = statSync(p).mtimeMs;
+    } catch {}
+    sweep.map.set(p, m);
+  }
+  swept = { at: Date.now(), map: sweep.map };
+  sweep = null;
+  return swept.map;
 }
 
 // 앱 폴더 기록마다 지난번 목록에서 쓴 수정 시각과 그것을 stat 으로 본 때 ({ mtime, at, size }).
@@ -555,10 +601,12 @@ let tries = 0;
 // 기록마다 마지막 갱신이 실패했으면 빠졌을 수 있는 첫날(stale, 아니면 null).
 // node:sqlite 를 못 쓰는 Node 에서는 비어 있다 (agy 는 프로세스만 보인다).
 // now: days 일 범위의 기준 시각 (장부를 부른 쪽의 now). 아래 walSeenAt 같은 내부 기록 시각은 벽시계다.
-export function collectAgyLedger({ budget, days = DAYS, now: at = Date.now() } = {}) {
-  const out = { days: [], slots: [], hours: [], paths: [], stale: [], pending: 0, size: 0 };
+// split (#462): 실시간 화면의 나눠 읽기. CLI 기록 확인을 시간 한도 안에서만 하고 다음 부름에서 이어 간다.
+// 한 바퀴(목록의 CLI 기록을 모두 확인)를 마친 부름에서 out.cliDone 이 참이다. split 이 아니면 늘 참이다 (예전처럼 모두 본다).
+export function collectAgyLedger({ budget, days = DAYS, now: at = Date.now(), split = false } = {}) {
+  const out = { days: [], slots: [], hours: [], paths: [], stale: [], pending: 0, size: 0, cliDone: true };
   if (!loadSqlite() || !agyRoots().some((r) => existsSync(join(r.dir, 'conversations')))) return out;
-  const files = recentFiles(days, agyRoots(), budget, at);
+  const files = recentFiles(days, agyRoots(), budget, at, split);
   const keep = new Set(files);
   for (const p of books.keys()) if (!keep.has(p)) books.delete(p);
   for (const p of files) if (!books.has(p)) books.set(p, new AgyBook(p));
@@ -567,7 +615,8 @@ export function collectAgyLedger({ budget, days = DAYS, now: at = Date.now() } =
   for (const p of files) if (inApp(p) && writing(p)) books.get(p).walSeenAt = now;
   const checked = recheckApps(files, budget);
   // CLI 폴더의 기록은 예전처럼 갱신마다 모두 본다 (읽기 한도에 걸리면 update 가 stat 뒤에 멈춘다).
-  for (const p of files) if (!inApp(p) && !checked.has(p)) books.get(p).update(budget);
+  if (split) out.cliDone = updateCli(files, checked, budget);
+  else for (const p of files) if (!inApp(p) && !checked.has(p)) books.get(p).update(budget);
   // 앱 폴더(/mnt/c 일 수 있음)의 기록은 지금 서명까지 다 읽었거나(sig), 실패로 멈춰 둔 서명(failSig)이면
   // TTL 안에서는 다시 stat·열기를 하지 않고 지난 값을 쓴다. 읽기 한도에 걸려 덜 읽었으면 다음 갱신에 이어 읽는다 (checkApps).
   // TTL 이 끝났어도 이번 갱신의 확인(recheckApps)에 들지 못했으면 지난 값을 쓰고 다음 갱신에 확인한다 (#326).
@@ -601,6 +650,29 @@ export function collectAgyLedger({ budget, days = DAYS, now: at = Date.now() } =
   return out;
 }
 
+// 나눠 읽기의 CLI 기록 확인 (#462). 이번 바퀴에서 아직 보지 않은 기록을 목록 차례대로 시간 한도까지 (적어도 하나는) 본다.
+// 본 기록은 경로로 기억한다: 앱 기록을 미뤘거나 확인 전이면(#356, #362) 부를 때마다 목록 배열을 새로 만들므로,
+// 배열 자리로 이어 가면 처음으로 되돌아가 첫 기록만 거듭 보고 바퀴가 끝나지 않는다.
+// 기록 하나를 읽다 읽기 한도에 걸리면 다음 부름에서 그 기록부터 다시 본다. 목록의 CLI 기록을 다 봤으면 true (다음 부름은 새 바퀴).
+let cliSeen = new Set();
+function updateCli(files, checked, budget) {
+  const deadline = budget?.deadline ?? Infinity;
+  let n = 0;
+  for (const p of files) {
+    if (inApp(p) || checked.has(p) || cliSeen.has(p)) continue;
+    if (n++ > 0 && Date.now() >= deadline) return false;
+    const was = budget.exhausted;
+    budget.exhausted = false;
+    books.get(p).update(budget);
+    const hit = budget.exhausted;
+    budget.exhausted ||= was;
+    if (hit) return false;
+    cliSeen.add(p);
+  }
+  cliSeen = new Set();
+  return true;
+}
+
 // 테스트용: 기록을 연 횟수.
 let opens = 0;
 // 앱·CLI 기록의 전체 확인(sigStat) 수와 앱 기록의 싼 확인 수 (#385). 테스트와 AITOP_PROF 가 쓴다.
@@ -609,7 +681,7 @@ let quicks = 0;
 export const checkCounts = () => ({ full: fulls, quick: quicks });
 export const _test = {
   // 다시 켠 것처럼 메모리를 비운다 (캐시는 그대로라 다음 목록이 캐시에서 불러온다).
-  reset: () => ((listed = { at: 0, files: [], days: 0 }), (appMtimes = new Map()), (appWals = new Set()), (listLoaded = new Set()), (listSaved = { at: 0, map: new Map() }), books.clear()),
+  reset: () => ((listed = { at: 0, files: [], days: 0 }), (sweep = null), (swept = { at: 0, map: null }), (cliSeen = new Set()), (appMtimes = new Map()), (appWals = new Set()), (listLoaded = new Set()), (listSaved = { at: 0, map: new Map() }), books.clear()),
   opens: () => opens,
   counts: checkCounts,
   // 기록 하나의 장부 (확인 시각 checkedAt 등을 보거나 바꾼다).
