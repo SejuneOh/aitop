@@ -5,6 +5,7 @@ import { box, line, segsWidth } from './draw.mjs';
 import { glyphs, legendMark } from './glyphs.mjs';
 import { BAR, COMMON, VIEWS, firstRunKeys, helpContext, keysLine, options, settingsLine, viewText } from '../help.mjs';
 import { sectionOf } from './layout.mjs';
+import { screenOf } from './route.mjs';
 import { getLang, t } from '../i18n.mjs';
 import { resumeCmd } from '../resume.mjs';
 
@@ -281,12 +282,13 @@ export function footer(view, W, matched, sel) {
     { k: 'q', t: t('key.quit'), keep: true },
   ];
   const ended = { k: 'e', t: t(view.showEnded ? 'foot.hideEnded' : 'foot.showEnded') };
-  // 도움말이 열려 있으면 ↑↓ 는 도움말을 스크롤하고 ? · Esc 는 닫는다.
-  if (view.help) return hintBar([{ k: '↑↓', t: t('key.scroll') }, { k: 'Home End', t: t('key.ends') }, { k: '?', t: t('foot.closeHelp'), keep: true }, { k: 'Esc', t: t('key.close') }, { k: 'q', t: t('key.quit'), keep: true }], W, RO);
+  // 키 줄은 맨 위 경로(#453)를 따른다. 도움말이 열려 있으면 ↑↓ 는 도움말을 스크롤하고 ? · Esc 는 닫는다.
+  const at = screenOf(view);
+  if (at === 'help') return hintBar([{ k: '↑↓', t: t('key.scroll') }, { k: 'Home End', t: t('key.ends') }, { k: '?', t: t('foot.closeHelp'), keep: true }, { k: 'Esc', t: t('key.close') }, { k: 'q', t: t('key.quit'), keep: true }], W, RO);
   // 기간 보기(#392)가 열려 있으면 ↑↓ 는 스크롤, r · Esc 는 닫기.
-  if (view.period) return hintBar([{ k: '↑↓', t: t('key.scroll') }, { k: 'Esc', t: t('key.close'), keep: true }, { k: 'r', t: t('key.close') }, { k: '?', t: t('foot.help'), keep: true }, { k: 'q', t: t('key.quit'), keep: true }], W, RO);
+  if (at === 'period') return hintBar([{ k: '↑↓', t: t('key.scroll') }, { k: 'Esc', t: t('key.close'), keep: true }, { k: 'r', t: t('key.close') }, { k: '?', t: t('foot.help'), keep: true }, { k: 'q', t: t('key.quit'), keep: true }], W, RO);
   // 모니터(#441)가 열려 있으면 ↑↓ 는 세션 고르기, ⏎ 는 그 세션 상세, m · Esc 는 닫기.
-  if (view.monitor) return hintBar([...toast, { k: '↑↓', t: t('key.select') }, { k: '⏎', t: t('key.detail') }, { k: 'm', t: t('key.close'), keep: true }, { k: 'Esc', t: t('key.close') }, ...tail], W, RO);
+  if (at === 'monitor') return hintBar([...toast, { k: '↑↓', t: t('key.select') }, { k: '⏎', t: t('key.detail') }, { k: 'm', t: t('key.close'), keep: true }, { k: 'Esc', t: t('key.close') }, ...tail], W, RO);
   if (view.searching) {
     const input = NO_COLOR ? [{ t: '[/]' }] : [{ t: ' / ', fg: PALETTE.onChip, bg: PALETTE.focus, bold: true }];
     return hintBar([{ segs: [...input, { t: ` ${view.filter ?? ''}`, fg: PALETTE.text, bold: true }, { t: glyphs().cursor, fg: PALETTE.focus }, { t: `  ${t('foot.count', { n: matched })}   `, fg: PALETTE.muted }], keep: true }, { k: '⏎', t: t('key.apply'), keep: true }, { k: 'Esc', t: t('foot.clear'), keep: true }], W);
@@ -299,7 +301,7 @@ export function footer(view, W, matched, sel) {
     artifacts: () => [{ k: '↑↓', t: t('foot.pickArtifact') }, { k: '⏎', t: t('foot.viewSource') }, { k: 'Esc', t: t('foot.toDetail'), keep: true }],
     detail: () => detailChips(view, sel),
   };
-  if (DEPTH_KEYS[view.focus]) return hintBar([...toast, ...DEPTH_KEYS[view.focus](), ...tail], W, RO);
+  if (Object.hasOwn(DEPTH_KEYS, at)) return hintBar([...toast, ...DEPTH_KEYS[at](), ...tail], W, RO);
   // 세션이 하나도 없으면 쓸 수 있는 키만 남긴다.
   if (!view.filter && !view.data?.sessions?.length) return hintBar([...toast, ended, ...tail], W, RO);
   // 검색어가 걸려 있으면 / 칩 자리에 검색어와 지우기 묶음을 둔다 (늘 남김).

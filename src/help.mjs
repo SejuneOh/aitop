@@ -3,6 +3,7 @@
 // 화면 이름, 키 설명, 키 짧은 이름은 i18n.mjs 표에 있다. 표(VIEWS)에는 ko 값을 두고, 화면 안 도움말과 --help 는 지금 언어로 바꾼다.
 import { STRINGS, getLang, t } from './i18n.mjs';
 import { fmtAgo } from './text.mjs';
+import { routeOf, top } from './ui/route.mjs';
 
 const ko = (key) => STRINGS.ko[key];
 
@@ -210,12 +211,10 @@ export const options = (lang = getLang()) => OPTION_IDS.map(([o, d]) => [o.start
 export const OPTIONS = options('ko');
 
 // 지금 보는 화면: 상세·파일 목록·diff·아티팩트 목록·원본에 들어가 있으면 그 화면, 아니면 세션 표. 검색어는 표에 붙는 것이라 helpSections 가 따로 본다.
+// 도움말 아래에 있는 경로(#453)로 정한다. 기간 보기·모니터는 어느 깊이 위에나 덮이므로 포커스보다 위에 있다.
 export function helpContext(view) {
-  // 기간 보기는 어느 깊이 위에나 덮이는 모달이라 포커스보다 먼저 본다.
-  if (view.period) return 'period';
-  if (view.monitor) return 'monitor';
-  if (['detail', 'diff', 'files', 'artifacts', 'artifact'].includes(view.focus)) return view.focus;
-  return 'table';
+  const name = top(routeOf({ ...view, help: false })).name;
+  return name === 'dashboard' ? 'table' : name;
 }
 
 const cliKey = ([k, , , cli]) => cli ?? k.split(' ')[0];
