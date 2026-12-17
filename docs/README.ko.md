@@ -153,6 +153,7 @@ AI 코딩 에이전트를 위한 `top`. 내 PC 의 Claude Code · Codex CLI · A
 
 - 0 이면 숨기고, 폭이 모자라면 가장 먼저 뺀다.
 - `--json` 에는 `usage.lastHour` 로 나간다.
+- 최근 48시간을 로컬 1시간 칸으로 나눈 비용은 화면에는 아직 없고, `--json` 에 `usage.last48hours.hourly: [{ at, tokens, cost, unknown, tools, models }]` (오래된 칸 → 지금 칸, `at` 은 칸 시작 시각)로 나간다. 날짜별 합계와 같은 줄에서 세므로 오늘 칸을 더하면 `usage.today` 와 같다. DST 로 겹친 시각은 두 칸, 없는 시각은 칸이 없다.
 
 **하루 예산**
 
@@ -1058,7 +1059,7 @@ Claude Desktop 의 에이전트 모드(Cowork) 세션도 표에 보인다. TOOL 
 
 **다른 필드가 설명된 곳**
 
-- `cacheExpiresAt`, `toolStartedAt`, `usage.last7days.daily`, `usage.lastHour`, `usage.budget`: [화면](#화면).
+- `cacheExpiresAt`, `toolStartedAt`, `usage.last7days.daily`, `usage.lastHour`, `usage.last48hours`, `usage.budget`: [화면](#화면).
 - `stalled`, `startedAt`, `lastActivityAt`, `entrypoint`, `auto`, `parentId`: [서브에이전트](#서브에이전트).
 - `resumeCmd`: [이어 열기](#이어-열기).
 - `where`: [세션 위치](#세션-위치).
