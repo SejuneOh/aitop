@@ -281,11 +281,18 @@ export function createProcStat({
 
   function samplePs(roots) {
     if (psPending) return;
-    psPending = Promise.resolve()
-      .then(runPs)
+    // ps 는 지금 바로 띄운다 (마이크로태스크로 미루면 prime 의 ps 가 동기 수집이 끝난 뒤에야 떠서 두 표본 간격이 ps 한 번 시간이 된다).
+    // 표본 시각은 ps 가 끝난 때가 아니라 띄운 때로 잡는다 (표가 그 순간의 CPU 시간에 가깝다).
+    const t = now();
+    let run;
+    try {
+      run = Promise.resolve(runPs());
+    } catch (err) {
+      run = Promise.reject(err);
+    }
+    psPending = run
       .then(
         (text) => {
-          const t = now();
           last = { at: t, byPid: fromTable(parsePsTable(text), roots, t) };
         },
         // 실패(시간 초과 등)는 다음 차례에 다시 해 본다. 그 사이 cpu 는 직전 값과 멀어져 모른다.

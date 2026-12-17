@@ -240,6 +240,35 @@ test('macOS: ps 표 한 번을 뒤에서 부르고, 두 번째 표본부터 cpu 
   assert.equal(calls, 2);
 });
 
+test('macOS prime: ps 를 수집 전에 바로 띄워, 두 표본 간격이 수집 시간에 가깝다 (--json)', async () => {
+  const c = clock();
+  let cpuSec = 0;
+  const started = [];
+  // ps 는 시작 순간의 표를 내고 40ms 뒤에 끝난다.
+  const runPs = () => {
+    started.push(c.t);
+    const text = `  10     1  2048   0:${cpuSec.toFixed(2).padStart(5, '0')}\n`;
+    return new Promise((resolve) => setTimeout(() => {
+      c.tick(40);
+      resolve(text);
+    }, 0));
+  };
+  const ps = createProcStat({ platform: 'darwin', now: c, runPs, selfPid: 1 });
+  ps.prime();
+  // 동기 수집 500ms. 그동안 에이전트가 0.25초 CPU 를 썼다.
+  c.tick(500);
+  cpuSec = 0.25;
+  await ps.settle();
+  const s = [live(10)];
+  ps.sample(s, { force: true });
+  await ps.settle();
+  ps.attach(s);
+  assert.equal(started.length, 2);
+  assert.ok(started[1] - started[0] >= 500, `두 ps 시작 간격 ${started[1] - started[0]}ms`);
+  assert.notEqual(s[0].resources.cpu, null);
+  assert.ok(Math.abs(s[0].resources.cpu - 46.3) < 1, `cpu ${s[0].resources.cpu}`);
+});
+
 test('macOS: ps 가 실패하면 값을 붙이지 않고 다음 차례에 다시 해 본다', async () => {
   const c = clock();
   let fail = true;
