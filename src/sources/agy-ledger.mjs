@@ -7,7 +7,7 @@ import { basename, dirname, join } from 'node:path';
 import { agyRoots, readCalls, sigOf, sigStat, maxIdx, APP_TTL_MS, settledAt, cachedAppWal } from './antigravity.mjs';
 import { openReadOnly, loadSqlite } from '../sqlite.mjs';
 import { loadCache, markDirty } from '../cache.mjs';
-import { dayKey, addSlot, addModel, recentDays } from './common.mjs';
+import { dayKey, addSlot, addModel, addHour, copyHours, hoursMissing, recentDays } from './common.mjs';
 import { debugIo } from '../log.mjs';
 import { bump } from '../prof.mjs';
 
@@ -54,6 +54,8 @@ export class AgyBook {
     this.days = {};
     // 지출 속도용 5분 칸 (common.mjs addSlot).
     this.slots = {};
+    // 시간 단위 비용 칸 (common.mjs addHour, #460).
+    this.hours = {};
     // 한 번이라도 끝까지 읽었는지. 처음 읽는 동안만 '집계 중' 진행률에 들어간다.
     this.complete = false;
     // 마지막 갱신이 실패했는지 (열지 못함, 읽는 중 agy 가 씀, 예외). 캐시에서 불러온 값이 낡았을 수 있어
@@ -68,12 +70,15 @@ export class AgyBook {
     // 캐시에 남긴(또는 캐시에서 불러온) 서명. 끝까지 읽은 서명이 이것과 다르면 캐시를 다시 쓴다.
     this.savedSig = null;
     // 캐시를 불러올 때 기록 파일을 stat 하지 않는다 (/mnt/c 는 stat 이 느리다, #362). 처음 서명을 볼 때 그 stat 의 ino 로 견준다 (update).
-    const c = loadCache(path, KIND, { stat: false });
+    let c = loadCache(path, KIND, { stat: false });
+    // #460 전의 캐시에는 시간 칸이 없다. 마지막으로 끝까지 읽은 때(okAt)가 최근 48시간 안이면 버리고 다시 읽는다 (stat 하지 않는다).
+    if (c && hoursMissing(c, c.okAt ?? NaN)) c = null;
     if (c) {
       this.idx = c.idx ?? -1;
       this.model = c.model ?? null;
       this.days = c.days ?? {};
       this.slots = c.slots ?? {};
+      this.hours = c.hours ?? {};
       this.okAt = c.okAt ?? null;
       this.complete = true;
       this.ino = c.ino;
@@ -87,7 +92,7 @@ export class AgyBook {
 
   // 캐시를 남긴 뒤 기록 파일이 바뀌어 들어섰으면(ino 가 다름) 불러온 장부를 버리고 처음부터 읽는다.
   dropCache() {
-    Object.assign(this, { idx: -1, model: null, days: {}, slots: {}, okAt: null, complete: false, sig: null, savedSig: null, sigAt: undefined, okSigAt: undefined });
+    Object.assign(this, { idx: -1, model: null, days: {}, slots: {}, hours: {}, okAt: null, complete: false, sig: null, savedSig: null, sigAt: undefined, okSigAt: undefined });
   }
 
   // 빠졌을 수 있는 첫날. 끝까지 읽은 적이 있으면 그때의 날, 없으면 파일이 생긴 날, 그것도 모르면 맨 처음부터.
@@ -169,7 +174,7 @@ export class AgyBook {
     // 읽은 뒤 이 본 파일 서명과 견줘, 읽는 동안 agy 가 썼는지 본다.
     const mainSig = s.main;
     const mtime = s.st.mtimeMs;
-    let n = { idx: this.idx, model: this.model, days: copyDays(this.days), slots: copyDays(this.slots) };
+    let n = { idx: this.idx, model: this.model, days: copyDays(this.days), slots: copyDays(this.slots), hours: copyHours(this.hours) };
     let db;
     let result = null;
     try {
@@ -182,7 +187,7 @@ export class AgyBook {
       const has = db.prepare("select 1 from sqlite_master where type = 'table' and name = 'gen_metadata'").get();
       const last = has ? maxIdx(db, 'gen_metadata') : -1;
       // 마지막 줄 번호가 줄었으면 기록이 새로 쓰인 것이니 처음부터 다시 센다.
-      if (last < n.idx) n = { idx: -1, model: null, days: {}, slots: {} };
+      if (last < n.idx) n = { idx: -1, model: null, days: {}, slots: {}, hours: {} };
       result = has
         ? readCalls(db, n, last, budget, mtime, ({ model, usage: u, cost, at }) => {
             const fresh = !n.days[dayKey(at)];
@@ -201,6 +206,7 @@ export class AgyBook {
             addModel(day, model, tokens, cost?.total ?? 0, !cost && tokens > 0, [u.input, u.output, u.cacheRead, u.cacheWrite, 0]);
             if (!cost && tokens > 0) day.unknown = true;
             addSlot(n.slots, at, cost?.total ?? 0, cost?.noCache ?? 0, !cost && tokens > 0);
+            addHour(n.hours, at, model, tokens, cost?.total ?? 0, !cost && tokens > 0);
           })
         : 'done';
       // 읽는 동안 agy 가 본 파일에 썼으면 읽은 내용을 버리고 다음 갱신에 다시 읽는다.
@@ -239,7 +245,7 @@ export class AgyBook {
   snapshot() {
     const sig = this.whole ? this.sig : null;
     this.savedSig = sig;
-    return { offset: 0, idx: this.idx, model: this.model, days: recentDays(this.days), slots: this.slots, okAt: this.okAt, ...(sig ? { sig, ...(Number.isFinite(this.okSigAt) ? { sigAt: this.okSigAt } : {}) } : {}) };
+    return { offset: 0, idx: this.idx, model: this.model, days: recentDays(this.days), slots: this.slots, hours: this.hours, okAt: this.okAt, ...(sig ? { sig, ...(Number.isFinite(this.okSigAt) ? { sigAt: this.okSigAt } : {}) } : {}) };
   }
 }
 
@@ -550,7 +556,7 @@ let tries = 0;
 // node:sqlite 를 못 쓰는 Node 에서는 비어 있다 (agy 는 프로세스만 보인다).
 // now: days 일 범위의 기준 시각 (장부를 부른 쪽의 now). 아래 walSeenAt 같은 내부 기록 시각은 벽시계다.
 export function collectAgyLedger({ budget, days = DAYS, now: at = Date.now() } = {}) {
-  const out = { days: [], slots: [], paths: [], stale: [], pending: 0, size: 0 };
+  const out = { days: [], slots: [], hours: [], paths: [], stale: [], pending: 0, size: 0 };
   if (!loadSqlite() || !agyRoots().some((r) => existsSync(join(r.dir, 'conversations')))) return out;
   const files = recentFiles(days, agyRoots(), budget, at);
   const keep = new Set(files);
@@ -590,6 +596,7 @@ export function collectAgyLedger({ budget, days = DAYS, now: at = Date.now() } =
     out.days.push(b.days);
     out.paths.push(p);
     out.slots.push(b.slots);
+    out.hours.push(b.hours);
   }
   return out;
 }

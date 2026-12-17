@@ -10,7 +10,7 @@ import { loadCache, markDirty } from '../cache.mjs';
 import { codexCost } from '../pricing.mjs';
 import { allDayDirs } from './codex.mjs';
 import { dedupeBy } from './dirs.mjs';
-import { dayKey, addSlot, addModel, recentDays } from './common.mjs';
+import { dayKey, addSlot, addModel, addHour, hoursMissing, recentDays } from './common.mjs';
 import { debugIo } from '../log.mjs';
 import { plainName, rolloutNames } from '../zstd.mjs';
 
@@ -36,13 +36,16 @@ export class CodexBook {
     this.tail = new JsonlTail(path);
     this.tail.onReset = () => this.clear();
     this.clear();
-    const c = loadCache(path, KIND);
+    let c = loadCache(path, KIND);
+    // #460 전의 캐시에는 시간 칸이 없다. 최근 48시간 안에 바뀐 기록이면 버리고 다시 읽는다.
+    if (c && hoursMissing(c, mtimeOf(path))) c = null;
     if (c) {
       this.tail.offset = c.offset;
       this.model = c.model ?? null;
       this.last = c.last ?? null;
       this.days = c.days ?? {};
       this.slots = c.slots ?? {};
+      this.hours = c.hours ?? {};
       this.cwd = c.cwd ?? null;
       this.metaCwd = c.metaCwd ?? null;
     }
@@ -54,6 +57,8 @@ export class CodexBook {
     this.days = {};
     // 지출 속도용 5분 칸 (common.mjs addSlot).
     this.slots = {};
+    // 시간 단위 비용 칸 (common.mjs addHour, #460).
+    this.hours = {};
     // 리포트 --by project 용 작업 폴더: 첫 turn_context.cwd, 없으면 session_meta.cwd (projects.mjs codexProject 와 같은 규칙).
     // 압축 기록은 앞부분만 읽을 수 없어 장부가 읽으면서 기억해 둔다.
     this.cwd = null;
@@ -71,7 +76,7 @@ export class CodexBook {
   }
 
   snapshot() {
-    return { offset: this.tail.lineOffset, model: this.model, last: this.last, days: recentDays(this.days), slots: this.slots, cwd: this.cwd, metaCwd: this.metaCwd };
+    return { offset: this.tail.lineOffset, model: this.model, last: this.last, days: recentDays(this.days), slots: this.slots, hours: this.hours, cwd: this.cwd, metaCwd: this.metaCwd };
   }
 
   apply(x) {
@@ -97,8 +102,17 @@ export class CodexBook {
     addModel(day, this.model, tokens, cost?.total ?? 0, !cost, [d.input, d.output, d.cacheRead, 0, 0]);
     if (!cost) day.unknown = true;
     addSlot(this.slots, at, cost?.total ?? 0, cost?.noCache ?? 0, !cost);
+    addHour(this.hours, at, this.model, tokens, cost?.total ?? 0, !cost);
   }
 }
+
+const mtimeOf = (p) => {
+  try {
+    return statSync(p).mtimeMs;
+  } catch {
+    return NaN;
+  }
+};
 
 let listed = { at: 0, files: [], days: 0 };
 
@@ -136,7 +150,7 @@ const books = new Map();
 // 기록마다 날짜별 합계(days)와 5분 칸(slots), 아직 읽지 않은 크기(pending)·전체 크기(size).
 // days: 최근 며칠 안에 바뀐 기록을 볼지 (평소 7일, 리포트는 더 길게).
 export function collectCodexLedger({ budget, days = DAYS, now = Date.now() } = {}) {
-  const out = { days: [], slots: [], paths: [], cwds: [], pending: 0, size: 0 };
+  const out = { days: [], slots: [], hours: [], paths: [], cwds: [], pending: 0, size: 0 };
   const files = recentFiles(days, now);
   const keep = new Set(files);
   for (const p of books.keys()) if (!keep.has(p)) books.delete(p);
@@ -150,6 +164,7 @@ export function collectCodexLedger({ budget, days = DAYS, now = Date.now() } = {
     out.paths.push(p);
     out.cwds.push(b.cwd ?? b.metaCwd ?? null);
     out.slots.push(b.slots);
+    out.hours.push(b.hours);
   }
   return out;
 }

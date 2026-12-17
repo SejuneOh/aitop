@@ -167,6 +167,81 @@ export function recentTodayOf(books, now = Date.now()) {
   return { ...slotsSince(books, start), ms: Math.max(0, now - start) };
 }
 
+// 시간 단위 비용 장부 (#460): 날짜별 장부와 같은 줄에서 비용·토큰을 로컬 시각 1시간 칸에 모델별로 나눠 모은다.
+// 키는 칸 시작 시각(ms)이고, 칸은 로컬 시계의 정각부터 다음 정각까지다 (KST 처럼 시차가 정수 시간이 아닌 곳도 로컬 정각).
+// DST 로 01시가 두 번 오면 두 칸, 02시가 없어지면 그 칸이 없다 (칸 하나는 늘 실제 1시간 안이고 로컬 하루 안이다).
+// 그래서 어떤 날 D 의 칸을 더하면 날짜별 장부의 D 합계와 같다 (칸이 남아 있는 한).
+export const HOUR_MS = 3600_000;
+// 장부마다 남기는 칸 수. 가장 새 칸(시계보다 앞선 칸 제외)부터 이만큼 앞의 칸은 지운다.
+export const HOUR_KEEP = 48;
+
+// ms 가 든 로컬 1시간 칸의 시작 시각. 로컬 분·초·밀리초만큼 뺀다 (setMinutes 는 DST 로 겹친 시각을 앞쪽으로 풀어서 쓰지 않는다).
+export function hourStart(ms) {
+  const d = new Date(ms);
+  return ms - (d.getMinutes() * 60_000 + d.getSeconds() * 1000 + d.getMilliseconds());
+}
+
+// 칸 k 바로 앞 칸의 시작 시각.
+export const prevHour = (k) => hourStart(k - 1);
+
+// 장부(hours)의 at 이 든 칸에 모델 몫을 더한다. 칸 값: { tokens, cost, unknown, models: { 이름: { tokens, cost, unknown? } } }.
+// tokens·cost 는 날짜별 장부(addModel)에 더하는 것과 같은 차이값이라 음수일 수도 있다.
+export function addHour(hours, at, model, tokens, cost, unknown = false) {
+  if (!Number.isFinite(at)) return;
+  const k = hourStart(at);
+  let h = hours[k];
+  if (!h) {
+    // 시계가 앞선 줄 하나가 앞 칸을 모두 지우지 않게, 지울 기준은 지금 + ACT_SKEW_MS 를 넘지 않는다.
+    const cap = Date.now() + ACT_SKEW_MS;
+    let newest = k <= cap ? k : -Infinity;
+    for (const key of Object.keys(hours)) if (Number(key) > newest && Number(key) <= cap) newest = Number(key);
+    const lo = newest - HOUR_KEEP * HOUR_MS;
+    if (k <= lo) return;
+    for (const key of Object.keys(hours)) if (Number(key) <= lo) delete hours[key];
+    h = hours[k] = { tokens: 0, cost: 0, unknown: false, models: {} };
+  }
+  h.tokens += tokens;
+  h.cost += cost;
+  if (unknown) h.unknown = true;
+  const m = (h.models[String(model || 'unknown')] ??= { tokens: 0, cost: 0 });
+  m.tokens += tokens;
+  m.cost += cost;
+  if (unknown) m.unknown = true;
+}
+
+// 장부 캐시에 시간 칸이 없을 때(#460 전의 캐시) 그 캐시를 버리고 다시 읽어야 하는지.
+// 최근 HOUR_KEEP 시간 안에 바뀐 기록만 다시 읽는다 (그보다 오래된 기록에는 남길 칸이 없다).
+export const hoursMissing = (c, mtime) => Boolean(c) && !c.hours && !(mtime < Date.now() - HOUR_KEEP * HOUR_MS);
+
+// 시간 칸 장부를 복사한다 (agy 장부가 읽다가 버릴 때 원래 장부가 바뀌지 않게).
+export const copyHours = (hours) => Object.fromEntries(Object.entries(hours ?? {}).map(([k, h]) => [k, { ...h, models: Object.fromEntries(Object.entries(h.models ?? {}).map(([m, x]) => [m, { ...x }])) }]));
+
+// books: [{ tool, hours }]. now 가 든 칸까지 거꾸로 n 칸(오래된 칸 → 지금 칸)의 합계와 도구별·모델별 몫.
+// 칸: { at(칸 시작 ms), tokens, cost, unknown, tools: { 도구: { tokens, cost, unknown } }, models: { 모델: { … } } }.
+// 몫에는 토큰이나 비용이 있는 도구·모델만 둔다.
+export function hourlyOf(books, now = Date.now(), n = HOUR_KEEP) {
+  const out = [];
+  for (let k = hourStart(now), i = 0; i < n; i++, k = prevHour(k)) out.unshift({ at: k, tokens: 0, cost: 0, unknown: false, tools: {}, models: {} });
+  const at = new Map(out.map((b) => [b.at, b]));
+  const put = (o, x) => {
+    o.tokens += x.tokens;
+    o.cost += x.cost;
+    if (x.unknown) o.unknown = true;
+  };
+  for (const { tool, hours } of books)
+    for (const [k, h] of Object.entries(hours ?? {})) {
+      const b = at.get(Number(k));
+      if (!b) continue;
+      put(b, h);
+      put((b.tools[tool] ??= { tokens: 0, cost: 0, unknown: false }), h);
+      for (const [m, x] of Object.entries(h.models ?? {})) put((b.models[m] ??= { tokens: 0, cost: 0, unknown: false }), x);
+    }
+  for (const b of out)
+    for (const part of [b.tools, b.models])
+      for (const [name, x] of Object.entries(part)) if (!x.tokens && !x.cost) delete part[name];
+  return out;
+}
+
 // 세션별 활동 장부: 토큰을 1시간 칸(키 = 칸 시작 시각 ms)에 모은다. 상세 패널의 24시간 막대가 쓴다.
 // 기준은 장부 안 가장 새 칸이라 처음 읽기 중에도 칸 수가 ACT_HOURS 를 넘지 않는다 (세션 하나에 숫자 24개).
 export const ACT_MS = 3600_000;
