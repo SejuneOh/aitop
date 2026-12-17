@@ -19,6 +19,9 @@ const money = (x) => (typeof x === 'number' ? Math.round(x * 1e4) / 1e4 : (x ?? 
 const lastHourOf = (h) => (h ? { cost: money(h.cost), costNoCache: money(h.costNoCache), unknown: Boolean(h.unknown) } : null);
 // last7days.daily: 날짜별 API 환산 비용 (오래된 날 → 오늘). unknown 은 가격표에 없는 모델이 섞인 날.
 const dailyOf = (days) => (days ? { daily: days.map((d) => ({ date: d.date, cost: money(d.cost), unknown: Boolean(d.unknown) })) } : {});
+// last48hours.hourly (#460): 로컬 1시간 칸 48개 (오래된 칸 → 지금 칸). at 은 칸 시작 ISO 시각, tools·models 는 그 칸의 도구별·모델별 몫.
+const partsOf = (o) => Object.fromEntries(Object.entries(o ?? {}).map(([k, x]) => [k, { tokens: x.tokens, cost: money(x.cost), unknown: Boolean(x.unknown) }]));
+const hourlyOf = (h) => (h ? { hourly: h.map((b) => ({ at: iso(b.at), tokens: b.tokens, cost: money(b.cost), unknown: Boolean(b.unknown), tools: partsOf(b.tools), models: partsOf(b.models) })) } : null);
 const usageOf = (u) => (u ? { ...u, ...('cost' in u ? { cost: money(u.cost) } : {}) } : u);
 
 // version 은 aitop 버전, tools 는 aitop --doctor 와 같은 도구별 점검 결과다.
@@ -54,7 +57,7 @@ export function toJson(data, version = null, opts = {}) {
     at: iso(data.at),
     // 도구 점검 결과는 수집 밖 값이라 opts.tools 로 받는다 (#394). 예전처럼 data.tools 에 붙여 줘도 본다.
     tools: toolsJson((opts.tools ?? data.tools)?.tools),
-    usage: data.usage ? { today: usageOf(data.usage.today), last7days: { ...usageOf(data.usage.week), ...dailyOf(data.usage.days7) }, lastHour: lastHourOf(data.usage.lastHour), complete: data.usage.loading == null, ...(b ? { budget: { day: b.day, projected: money(b.projected), unknown: b.unknown, level: b.level } } : {}) } : null,
+    usage: data.usage ? { today: usageOf(data.usage.today), last7days: { ...usageOf(data.usage.week), ...dailyOf(data.usage.days7) }, lastHour: lastHourOf(data.usage.lastHour), last48hours: hourlyOf(data.usage.hourly), complete: data.usage.loading == null, ...(b ? { budget: { day: b.day, projected: money(b.projected), unknown: b.unknown, level: b.level } } : {}) } : null,
     // 이 기기의 Claude 남은 사용 한도 (aitop --statusline 을 Claude Code 상태줄에 넣었을 때만 값이 있다).
     limits: { claude: limitsJson(data.limits, now) },
     // --remote 로 모은 원격마다 마지막 결과 (#308). 원격을 켜지 않으면 빈 배열. at 은 마지막으로 성공한 시각.

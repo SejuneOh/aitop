@@ -7,7 +7,7 @@ import { join } from 'node:path';
 import { JsonlTail } from '../tail.mjs';
 import { loadCache, markDirty } from '../cache.mjs';
 import { claudeCost, claudeLong, claudeVec } from '../pricing.mjs';
-import { dayKey, lastDays, addSlot, addModel, lastHourOf, lastHourBinsOf, recentTodayOf, recentDays, KEEP_DAYS } from './common.mjs';
+import { dayKey, lastDays, addSlot, addModel, addHour, hourlyOf, hoursMissing, lastHourOf, lastHourBinsOf, recentTodayOf, recentDays, KEEP_DAYS } from './common.mjs';
 import { collectAgyLedger } from './agy-ledger.mjs';
 import { collectCodexLedger } from './codex-ledger.mjs';
 import { debugIo } from '../log.mjs';
@@ -32,16 +32,22 @@ export class UsageTracker {
       this.recent = new Map();
       this.days = {};
       this.slots = {};
+      this.hours = {};
     };
     this.recent = new Map();
     this.days = {};
     // 지출 속도용 5분 칸 (common.mjs addSlot).
     this.slots = {};
-    const c = loadCache(path, KIND);
+    // 시간 단위 비용 칸 (common.mjs addHour, #460).
+    this.hours = {};
+    let c = loadCache(path, KIND);
+    // #460 전의 캐시에는 시간 칸이 없다. 최근 48시간 안에 바뀐 기록이면 버리고 다시 읽는다.
+    if (c && hoursMissing(c, mtimeOf(path))) c = null;
     if (c) {
       this.tail.offset = c.offset;
       this.days = c.days ?? {};
       this.slots = c.slots ?? {};
+      this.hours = c.hours ?? {};
       this.recent = new Map(c.recent ?? []);
     }
   }
@@ -57,7 +63,7 @@ export class UsageTracker {
   }
 
   snapshot() {
-    return { offset: this.tail.lineOffset, days: recentDays(this.days), slots: this.slots, recent: [...this.recent] };
+    return { offset: this.tail.lineOffset, days: recentDays(this.days), slots: this.slots, hours: this.hours, recent: [...this.recent] };
   }
 
   // 같은 message.id 가 여러 줄로 반복되므로 직전 값과의 차이만, 그 줄의 날짜와 5분 칸에 더한다.
@@ -88,11 +94,20 @@ export class UsageTracker {
     day.costNoCache = (day.costNoCache ?? 0) + (cost?.noCache ?? 0) - (prev?.costNoCache ?? 0);
     if (unknown) day.unknown = true;
     addSlot(this.slots, at, dCost, dNoCache, unknown);
+    addHour(this.hours, at, m.model, dTokens, dCost, unknown);
     this.recent.delete(m.id);
     this.recent.set(m.id, { u, cost: cost?.total ?? 0, costNoCache: cost?.noCache ?? 0 });
     if (this.recent.size > RECENT_IDS) this.recent.delete(this.recent.keys().next().value);
   }
 }
+
+const mtimeOf = (p) => {
+  try {
+    return statSync(p).mtimeMs;
+  } catch {
+    return NaN;
+  }
+};
 
 let listed = { at: 0, files: [], days: 0 };
 
@@ -173,6 +188,8 @@ function gather({ budget, now, days = DAYS }) {
   // path: 리포트 --by project 가 기록 파일에서 프로젝트를 찾을 때 쓴다 (projects.mjs).
   const books = [...trackers.entries()].map(([path, t]) => ({ tool: 'claude', path, days: t.days }));
   const slots = [...trackers.values()].map((t) => t.slots);
+  // 시간 단위 비용 칸 (#460). 도구별로 나눠 보이도록 도구 이름을 붙인다.
+  const hours = [...trackers.values()].map((t) => ({ tool: 'claude', hours: t.hours }));
   for (const [tool, o] of others) {
     pending += o.pending;
     size += o.size;
@@ -181,8 +198,9 @@ function gather({ budget, now, days = DAYS }) {
     // cwd: 장부가 읽으면서 기억한 작업 폴더 (Codex 압축 기록의 프로젝트를 찾을 때 쓴다, projects.mjs).
     books.push(...o.days.map((d, i) => ({ tool, path: o.paths[i], days: d, ...(o.stale?.[i] ? { staleFrom: o.stale[i] } : {}), ...(o.cwds?.[i] ? { cwd: o.cwds[i] } : {}) })));
     slots.push(...o.slots);
+    hours.push(...o.hours.map((h) => ({ tool, hours: h })));
   }
-  return { books, slots, pending, size, waiting, count };
+  return { books, slots, hours, pending, size, waiting, count };
 }
 
 // 기간 리포트용: 최근 days 일(최대 KEEP_DAYS) 안에 바뀐 기록의 날짜별·모델별 장부.
@@ -278,6 +296,9 @@ export function collectLedger({ budget, now = Date.now(), fold = true } = {}) {
     // 헤더 지출 스파크라인용 10분 칸 6개 (오래된 칸 → 지금 칸). 합이 lastHour 와 같다 (#390).
     lastHourBins: lastHourBinsOf(slots, now),
     recentToday: recentTodayOf(slots, now),
+    // 비용 패널 24시간 그래프용 로컬 1시간 칸 48개 (오래된 칸 → 지금 칸, #460). 칸마다 도구별·모델별 몫.
+    // 날짜별 장부와 같은 줄에서 같은 값으로 세므로, 오늘 칸을 더하면 today 와 같다. 화면에는 아직 쓰지 않는다 (M1).
+    hourly: hourlyOf(g.hours, now),
     // 살아 있는 세션은 계속 조금씩 늘어나므로, 많이 밀렸을 때만 '집계 중' 으로 본다.
     // 앱 폴더 기록을 아직 목록에 다 넣지 못했거나 확인하지 못했으면(waiting) 크기와 상관없이 '집계 중' 으로 본다 (#356).
     loading: (pending > LOADING_MIN_BYTES && size) || waiting ? Math.min(size ? 1 - pending / size : 1, count ? 1 - waiting / count : 1) : null,
