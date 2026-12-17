@@ -3,6 +3,7 @@ import { openSync, readSync, closeSync, fstatSync } from 'node:fs';
 import { JsonlTail } from '../tail.mjs';
 import { loadCache, markDirty } from '../cache.mjs';
 import { claudeCost } from '../pricing.mjs';
+import { noteSeries } from '../series.mjs';
 import { addActivity, emptyTokens, pushEvent, describeTool, toolDetail, isNoisePrompt, parseTs, sessionName } from './common.mjs';
 import { debugIo } from '../log.mjs';
 import { addChange } from './files.mjs';
@@ -226,7 +227,7 @@ export class ClaudeTracker {
     if (c) {
       this.tail.offset = c.offset;
       this.srcFrom = c.offset;
-      Object.assign(this, { tokens: c.tokens, cost: c.cost, costNoCache: c.costNoCache, costUnknown: c.costUnknown, context: c.context, model: c.model, title: c.title, customTitle: c.customTitle ?? null, branch: c.branch, events: c.events, lastTool: c.lastTool, lastKind: c.lastKind, files: c.files ?? [], turns: c.turns ?? [], turnCount: c.turnCount ?? 0, firstAt: c.firstAt ?? null, activity: c.activity ?? {}, stopReason: c.stopReason ?? null, cacheAt: c.cacheAt ?? null, cacheTtl: c.cacheTtl ?? null, inputAt: c.inputAt ?? null, inputFor: c.inputFor ?? null, artifacts: c.artifacts ?? [] });
+      Object.assign(this, { tokens: c.tokens, cost: c.cost, costNoCache: c.costNoCache, costUnknown: c.costUnknown, context: c.context, model: c.model, title: c.title, customTitle: c.customTitle ?? null, branch: c.branch, events: c.events, series: c.series ?? [], lastTool: c.lastTool, lastKind: c.lastKind, files: c.files ?? [], turns: c.turns ?? [], turnCount: c.turnCount ?? 0, firstAt: c.firstAt ?? null, activity: c.activity ?? {}, stopReason: c.stopReason ?? null, cacheAt: c.cacheAt ?? null, cacheTtl: c.cacheTtl ?? null, inputAt: c.inputAt ?? null, inputFor: c.inputFor ?? null, artifacts: c.artifacts ?? [] });
       this.artCalls = new Map(c.artCalls ?? []);
       this.recent = new Map(c.recent);
       this.pending = new Map(c.pending);
@@ -269,6 +270,8 @@ export class ClaudeTracker {
     this.context = 0;
     this.model = null;
     this.events = [];
+    // 사건 시계열 (#461, series.mjs): { at, kind, err? } 최근 40분.
+    this.series = [];
     this.lastTool = null;
     this.pending = new Map();
     this.lastKind = null;
@@ -344,6 +347,7 @@ export class ClaudeTracker {
       branch: this.branch,
       entrypoint: this.entrypoint,
       events: this.events,
+      series: this.series,
       lastTool: this.lastTool,
       lastKind: this.lastKind,
       recent: [...this.recent],
@@ -396,6 +400,7 @@ export class ClaudeTracker {
 
     if ((x.type === 'assistant' || x.type === 'user') && x.message) {
       this.stopReason = stopReasonOf(x);
+      if (this.stopReason) noteSeries(this, parseTs(x.timestamp), 'error');
       cacheStep(this, x);
     }
 
@@ -427,7 +432,12 @@ export class ClaudeTracker {
     if (x.type === 'user' && x.message) {
       if (x.toolUseResult) addChange(this.files, x.toolUseResult, x.timestamp);
       const c = x.message.content;
-      if (Array.isArray(c)) for (const p of c) if (p.type === 'tool_result') this.pending.delete(p.tool_use_id);
+      if (Array.isArray(c))
+        for (const p of c)
+          if (p.type === 'tool_result') {
+            this.pending.delete(p.tool_use_id);
+            noteSeries(this, parseTs(x.timestamp), 'toolEnd', p.is_error === true);
+          }
       if (Array.isArray(c) && this.artCalls.size) this.applyArtifact(x, c);
       const text = typeof c === 'string' ? c : Array.isArray(c) ? c.filter((p) => p.type === 'text').map((p) => p.text).join(' ') : '';
       if (text && !isNoisePrompt(text)) {

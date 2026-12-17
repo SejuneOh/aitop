@@ -1,5 +1,6 @@
 import { basename } from 'node:path';
 import { mask, maskStrict, oneLine, plainText, stripControl, STRICT_NAME } from '../text.mjs';
+import { noteSeries } from '../series.mjs';
 
 export const MAX_EVENTS = 40;
 // 끝난 서브에이전트(팀원)는 이 시간 동안 "완료"로 보였다가 목록에서 사라진다.
@@ -285,6 +286,8 @@ export function pushEvent(state, at, kind, text) {
   const e = { at: parseTs(at), kind, text: t };
   state.events.push(e);
   if (state.events.length > MAX_EVENTS) state.events.shift();
+  // 레인용 시계열 (#461): 글 없이 시각과 종류만 40분 창으로 따로 둔다.
+  noteSeries(state, e.at, kind);
   return e;
 }
 

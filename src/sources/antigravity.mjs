@@ -287,6 +287,8 @@ const fresh = () => ({
   step: -1,
   seen: [],
   events: [],
+  // 사건 시계열 (#461, series.mjs)
+  series: [],
   turns: [],
   turnCount: 0,
   // 읽은 단계 가운데 가장 이른 만든 시각 (서브에이전트 경과 시간의 기준).
@@ -537,7 +539,7 @@ export function readConversation(id, budget, root = AGY_ROOT, ttl = 0) {
   }
   const mtime = mtimeOf(path);
   // 복사본에 더하고, 끝까지 탈 없이 읽었을 때만 반영한다.
-  let n = { ...g, tokens: { ...g.tokens }, activity: { ...g.activity }, events: [...g.events], turns: [...g.turns], seen: [...g.seen] };
+  let n = { ...g, tokens: { ...g.tokens }, activity: { ...g.activity }, events: [...g.events], series: [...(g.series ?? [])], turns: [...g.turns], seen: [...g.seen] };
   let db;
   let ok = false;
   try {
@@ -1062,6 +1064,7 @@ export function collectAgy({ showEnded, budget, roots = agyRoots(), now = Date.n
       tokens,
       context: { used: g.prompt, window: contextWindow(g.model, g.prompt) },
       events: g.events,
+      series: g.series ?? [],
       files: [],
       turns: g.turns,
       activity: mergeActivity([g.activity, ...kidUsage.map((u) => u.activity)]),
