@@ -121,6 +121,8 @@ const HELP_KO = {
     notify 에 ["waiting", "done", "context"] 처럼 종류를 주면 그 종류만 알린다. doneMinutes: done 알림 기준 작업 시간(분, 기본 3)
     skipFocused: 보고 있는 Zellij pane 의 done 데스크톱 알림을 생략한다 (기본 true, false 면 늘 알린다)
     hideIdleTools: 실행 중 세션이 없고 7일 동안 쓰지 않은 도구를 헤더 아래 도구 줄에서 숨긴다 (기본 true, false 면 늘 셋 다)
+    prices: 모델별 가격(USD / 100만 토큰)을 덮어쓰거나 더한다. 예) "prices": { "claude-opus-5-5": { "input": 3, "output": 15 } }
+      필드 input, output, cacheRead, fast, long. 잘못된 항목은 그 항목만 무시한다. 쓰는 중이면 헤더에 'API 환산·설정가'
     claudeDirs, codexHomes: 읽을 Claude 설정 폴더·Codex 홈 목록 (예: ["~/.claude", "~/.claude-work"], 기본 ~/.claude, ~/.codex).
       AITOP_CLAUDE_DIRS, AITOP_CODEX_HOMES 에 경로를 : (Windows 는 ;) 로 이어 주면 설정 파일보다 먼저 쓴다.
       설정 파일 목록이 있으면 물려받은 CLAUDE_CONFIG_DIR, CODEX_HOME 은 쓰지 않는다 (없으면 그 경로를 읽는다)
@@ -199,6 +201,8 @@ const HELP_EN = {
     notify can also be a list like ["waiting", "done", "context"] to pick the kinds. doneMinutes: busy time (minutes, default 3) before a done notice
     skipFocused: skip the done desktop notification for a Zellij pane you are looking at (default true, false always notifies)
     hideIdleTools: hide tools with no running session and no use in 7 days from the tool line under the header (default true, false always shows all)
+    prices: override or add model prices (USD per 1M tokens). e.g. "prices": { "claude-opus-5-5": { "input": 3, "output": 15 } }
+      Fields input, output, cacheRead, fast, long. A bad entry is skipped on its own. While in use the header reads 'API cost·custom'
     claudeDirs, codexHomes: Claude config folders and Codex homes to read (e.g. ["~/.claude", "~/.claude-work"], default ~/.claude, ~/.codex).
       AITOP_CLAUDE_DIRS and AITOP_CODEX_HOMES take paths joined with : (; on Windows) and win over the config file.
       With a config list, an inherited CLAUDE_CONFIG_DIR or CODEX_HOME is not used (without one, that path is read)
@@ -484,6 +488,19 @@ export const STRINGS = {
     'cfg.file': '설정 파일: {path} ({state})',
     'cfg.exists': '있음',
     'cfg.missing': '없음',
+    'cfg.prices': '모델 이름을 키로, 단가 객체를 값으로 둔 객체',
+    'cfg.priceBad': 'prices 의 {model} 항목을 무시합니다 ({why})',
+    'cfg.priceModel': '모델 이름이 비었거나 공백·제어문자가 있음',
+    'cfg.priceShape': 'input·output·cacheRead·fast·long 중 하나 이상을 담은 객체여야 함',
+    'cfg.priceField': '모르는 필드 {field}',
+    'cfg.priceNumber': '{field} 값 {value} 은 0 이상의 수여야 함 (fast 는 0 보다 큰 배수)',
+    'cfg.priceLong': 'long 은 { over, input, output, cacheRead? } 모양의 0 이상의 수 (over 는 0 보다 큼)',
+    'cfg.priceNew': '가격표에 없는 모델은 input 과 output 이 있어야 함',
+    'cfg.priceMany': 'prices 는 모델 {n}개까지만 읽습니다',
+    'cfg.priceCount': '{n}개 모델',
+    'cfg.pricesUsed': '설정 가격 사용 중 (USD / 100만 토큰, 코드 가격표보다 먼저 씀):',
+    'cfg.priceOverride': '덮어쓰기',
+    'cfg.priceAdded': '추가',
 
     'doctor.title': '{logo} aitop {version} 연결 점검 ({os})',
     'doctor.os': '{platform}, 프로세스 {state}',
@@ -606,6 +623,7 @@ export const STRINGS = {
     'hdr.apiShort': 'API',
     'hdr.netLong': '캐시 제외',
     'hdr.netShort': '캐시제외',
+    'hdr.cfgPrice': '·설정가',
 
     'tools.missing': '미설치',
     'tools.hiddenMissing': '미설치: {list}',
@@ -1187,6 +1205,19 @@ export const STRINGS = {
     'cfg.file': 'Config file: {path} ({state})',
     'cfg.exists': 'found',
     'cfg.missing': 'not found',
+    'cfg.prices': 'an object of model name to price object',
+    'cfg.priceBad': 'ignoring prices entry {model} ({why})',
+    'cfg.priceModel': 'model name is empty or has spaces or control characters',
+    'cfg.priceShape': 'must be an object with one or more of input, output, cacheRead, fast, long',
+    'cfg.priceField': 'unknown field {field}',
+    'cfg.priceNumber': '{field} value {value} must be a number of 0 or more (fast: a multiplier above 0)',
+    'cfg.priceLong': 'long must be { over, input, output, cacheRead? } with numbers of 0 or more (over above 0)',
+    'cfg.priceNew': 'a model not in the price table needs input and output',
+    'cfg.priceMany': 'reading only the first {n} models in prices',
+    'cfg.priceCount': '{n} models',
+    'cfg.pricesUsed': 'Custom prices in use (USD per 1M tokens, used before the built-in table):',
+    'cfg.priceOverride': 'override',
+    'cfg.priceAdded': 'added',
 
     'doctor.title': '{logo} aitop {version} setup check ({os})',
     'doctor.os': '{platform}, processes {state}',
@@ -1300,6 +1331,7 @@ export const STRINGS = {
     'hdr.apiShort': 'API',
     'hdr.netLong': 'no cache',
     'hdr.netShort': 'no cache',
+    'hdr.cfgPrice': '·custom',
 
     'tools.missing': 'not installed',
     'tools.hiddenMissing': 'not installed: {list}',
