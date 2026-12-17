@@ -1122,6 +1122,22 @@ Claude Desktop 의 에이전트 모드(Cowork) 세션도 표에 보인다. TOOL 
 - 적록 색약(1형·2형)용 색. `--theme` 과 따로 고르며 밝은·어두운 배경 모두 있다.
 - `AITOP_COLOR_BLIND=1`, 설정 파일 `colorBlind`. [색약 팔레트](#색약-팔레트) 참고.
 
+> `aitop --color auto|truecolor|256|16|none`
+
+- 색 깊이. aitop 는 24비트 색으로 그리는데 이를 못 그리는 터미널이 있어, `auto`(기본)는 확실할 때만 낮춘다.
+
+| 터미널 | 깊이 |
+|---|---|
+| GNU screen (`STY` 가 있음. screen 은 바깥 `COLORTERM` 을 물려받으므로 `COLORTERM` 보다 먼저 본다) | 256 |
+| `COLORTERM=truecolor` 또는 `24bit` | 24비트 |
+| macOS Terminal.app (`TERM_PROGRAM=Apple_Terminal`) | 256 |
+| 리눅스 콘솔 (`TERM=linux`) | 16 |
+| 그 밖 (`COLORTERM` 없이 SSH 로 들어온 세션, 색을 스스로 바꿔 주는 tmux 포함) | 지금처럼 24비트 |
+
+- `256` 은 테마 색을 6×6×6 큐브·회색 띠에서 가장 가까운 색으로 바꾸되 글자 대비(4.5:1 이상, `contrast` 는 7:1 이상)를 지킨다. `16` 은 같은 색 계열의 기본 ANSI 색을 고르고, 옅은 배경 띠(선택 행·대기 행·diff)는 그리지 않는다. 행 기호(`▶`, `◆`)는 그대로 남는다.
+- `24bit` 는 `truecolor` 와 같고, `none` 은 `NO_COLOR` 와 같다. `NO_COLOR` 가 있으면 `--color` 와 상관없이 색을 끈다.
+- 순서: 옵션 > `AITOP_COLOR` 환경변수 > 설정 파일의 `color` > `auto`. `aitop --doctor` 가 쓰는 깊이와 근거를 보인다 (예: `256색 · STY=…`).
+
 > `aitop --show-requests`
 
 - 응답 대기 요청 전체(명령·경로)를 상세 패널과 `--json`(`waitDetail`)에 보인다. `AITOP_SHOW_REQUESTS=1` 과 같다.
@@ -1181,6 +1197,7 @@ Claude Desktop 의 에이전트 모드(Cowork) 세션도 표에 보인다. TOOL 
 |---|---|---|
 | `theme` | `auto` · `dark` · `light` · `contrast` | `--theme`, `AITOP_THEME` |
 | `colorBlind` | true · false | `--color-blind` · `--no-color-blind`, `AITOP_COLOR_BLIND=1`·`0` |
+| `color` | `auto` · `truecolor` · `24bit` · `256` · `16` · `none` | `--color`, `AITOP_COLOR` |
 | `icons` | `plain` · `ascii` | `AITOP_ICONS` |
 | `bell` | true · false | `--bell` · `--no-bell` |
 | `showRequests` | true · false | `--show-requests` · `--no-show-requests`, `AITOP_SHOW_REQUESTS=1`·`0` |
