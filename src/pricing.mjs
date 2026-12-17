@@ -154,14 +154,19 @@ function overlay(base, custom) {
   if (!custom) return base;
   return base ? { ...base, ...custom } : withCacheRead(custom);
 }
-// 설정 가격 찾기. 이름이 똑같을 때, 또는 도구별 규칙(norm)으로 다듬은 이름이 똑같을 때.
-function customOf(model, norm) {
+// 설정 가격의 열쇠. 설정 키와 세션 모델 이름을 같은 규칙으로 다듬는다: Claude 규칙(claudeKey: Bedrock 접두사·판 번호, [1m], -latest,
+// 8자리 날짜, -0) 다음 Codex 규칙(openaiKey: -latest, YYYY-MM-DD 날짜). 그래서 설정에 "claude-opus-5-5-latest" 나
+// "gpt-5.5-2026-01-01" 로 적어도 claude-opus-5-5, gpt-5.5 세션에 쓰인다 (#457 리뷰). 덮어쓰기·추가 판정(knownModel)과 지문도 이 열쇠를 쓴다.
+export const priceKey = (model) => openaiKey(claudeKey(model));
+// 설정 가격 찾기. 세션 모델 이름을 priceKey 로 다듬어 찾는다 (CUSTOM 의 키는 setCustomPrices 가 이미 다듬어 두었다).
+function customOf(model) {
   if (!model || !hasCustomPrices()) return null;
-  return (Object.hasOwn(CUSTOM, model) ? CUSTOM[model] : null) ?? (norm && Object.hasOwn(CUSTOM, norm(model)) ? CUSTOM[norm(model)] : null);
+  const k = priceKey(model);
+  return Object.hasOwn(CUSTOM, k) ? CUSTOM[k] : null;
 }
 
 function priceOf(model) {
-  return overlay(lookup(PRICES, model), customOf(model, claudeKey));
+  return overlay(lookup(PRICES, model), customOf(model));
 }
 
 // 사용량 벡터: [입력(캐시 제외), 출력, 캐시 읽기, 캐시 쓰기 5분, 캐시 쓰기 1시간]. 월별 보관함(monthly.mjs)이
@@ -258,7 +263,7 @@ const OPENAI_PRICES = {
 const openaiKey = (model) => model.replace(/-(latest|\d{4}-\d{2}-\d{2})$/, '');
 export function openaiPrice(model) {
   if (!model) return null;
-  return overlay(OPENAI_PRICES[model] ?? OPENAI_PRICES[openaiKey(model)] ?? null, customOf(model, openaiKey));
+  return overlay(OPENAI_PRICES[model] ?? OPENAI_PRICES[openaiKey(model)] ?? null, customOf(model));
 }
 
 // 가격표가 바뀌면 이 값이 바뀌고, 캐시 폴더도 바뀌어 예전 비용이 다시 계산된다 (월별 보관함도 다시 계산한다).
@@ -277,16 +282,20 @@ const sorted = (o) => (o && typeof o === 'object' && !Array.isArray(o) ? Object.
 
 // 설정 가격을 정한다 (bin/aitop.mjs 가 설정을 읽은 뒤, 캐시를 읽기 전에 한 번 부른다). 비우면 코드 가격표로 돌아간다.
 // prices 는 config.mjs checkPrices 를 통과한 값이어야 한다.
+// 키는 priceKey 로 다듬어 둔다. 다듬은 결과가 겹치면 먼저 적은 쪽만 쓴다 (config.mjs checkPrices 가 뒤의 것을 이미 경고하고 뺀다).
 export function setCustomPrices(prices) {
-  CUSTOM = prices && typeof prices === 'object' ? structuredClone(prices) : {};
+  CUSTOM = {};
+  if (prices && typeof prices === 'object') for (const [model, e] of Object.entries(prices)) if (!Object.hasOwn(CUSTOM, priceKey(model))) CUSTOM[priceKey(model)] = structuredClone(e);
   customOn = Object.keys(CUSTOM).length > 0;
   PRICE_TAG = hasCustomPrices() ? priceTag([...PRICE_TABLES, LOOKUP_REV, { custom: sorted(CUSTOM) }]) : BASE_TAG;
   return PRICE_TAG;
 }
 
 // 모델이 코드 가격표 어딘가에 있는지 (설정 가격의 덮어쓰기·추가 구분, 추가면 input·output 이 꼭 있어야 한다).
+// 설정 키를 priceKey 로 다듬은 뒤 찾는다 (customOf 와 같은 기준).
 export function knownModel(model) {
-  return Boolean(lookup(PRICES, model) || OPENAI_PRICES[model] || OPENAI_PRICES[openaiKey(model)] || GEMINI_PRICES[model]);
+  const k = priceKey(model);
+  return Boolean(PRICES[k] || OPENAI_PRICES[k] || GEMINI_PRICES[k]);
 }
 
 // Codex 세션 누적 토큰(tokens: input 은 캐시 제외, cacheRead, output)의 환산 비용. 가격표에 없는 모델이면 null.

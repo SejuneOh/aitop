@@ -10,7 +10,7 @@ import { stripControl } from './text.mjs';
 import { langValue, localeLang, t } from './i18n.mjs';
 import { EVENT_KINDS } from './notify.mjs';
 import { DIR_ENV, agyAppEnv, coworkEnv, pathLike, splitPaths } from './sources/dirs.mjs';
-import { LONG_FIELDS, PRICE_FIELDS, knownModel } from './pricing.mjs';
+import { LONG_FIELDS, PRICE_FIELDS, knownModel, priceKey } from './pricing.mjs';
 
 const bool = (v) => typeof v === 'boolean';
 const oneOf = (...xs) => (v) => xs.includes(v);
@@ -129,10 +129,17 @@ export function checkPrices(v) {
   const problems = [];
   const entries = Object.entries(v);
   if (entries.length > PRICES_MAX) problems.push(t('cfg.priceMany', { n: PRICES_MAX }));
+  // 다듬은 열쇠(pricing.mjs priceKey)가 같은 항목이 둘 이상이면 먼저 적은 것만 쓴다.
+  const seen = new Map();
   for (const [model, e] of entries.slice(0, PRICES_MAX)) {
     const bad = priceEntryProblem(model, e);
+    const key = bad ? null : priceKey(model);
     if (bad) problems.push(t('cfg.priceBad', { model: show(stripControl(model)), why: t(bad[0], bad[1]) }));
-    else value[model] = e;
+    else if (seen.has(key)) problems.push(t('cfg.priceBad', { model: show(stripControl(model)), why: t('cfg.priceDup', { other: show(stripControl(seen.get(key))), key: show(key) }) }));
+    else {
+      seen.set(key, model);
+      value[model] = e;
+    }
   }
   return { value, problems };
 }
@@ -334,7 +341,11 @@ export function configText(cfg) {
   const prices = cfg.values.prices?.value;
   if (prices && Object.keys(prices).length) {
     out.push('', t('cfg.pricesUsed'));
-    for (const [model, e] of Object.entries(prices)) out.push(`  ${stripControl(model)}  ${t(knownModel(model) ? 'cfg.priceOverride' : 'cfg.priceAdded')}  ${stripControl(JSON.stringify(e))}`);
+    // 다듬어 찾는 이름이 다르면 그 이름도 보인다 (claude-opus-5-5-latest → claude-opus-5-5).
+    for (const [model, e] of Object.entries(prices)) {
+      const key = priceKey(model);
+      out.push(`  ${stripControl(model)}${key !== model ? ` → ${stripControl(key)}` : ''}  ${t(knownModel(model) ? 'cfg.priceOverride' : 'cfg.priceAdded')}  ${stripControl(JSON.stringify(e))}`);
+    }
   }
   if (cfg.problems.length) out.push('', ...cfg.problems.map((p) => `! ${stripControl(p)}`));
   return out.join('\n');

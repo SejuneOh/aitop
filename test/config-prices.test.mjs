@@ -171,3 +171,44 @@ test('헤더의 API 표시 뒤에 설정 가격 표지가 붙는다 (쓰지 않�
     setCustomPrices(null);
   }
 });
+
+test('설정 키도 세션 모델과 같은 규칙으로 다듬는다: 덮어쓰기로 보이는 키는 실제 비용도 바꾼다 (#457 리뷰)', () => {
+  const base = claudeCost('claude-opus-5-5', u(M, 0)).total;
+  assert.equal(base, 4);
+  for (const key of ['claude-opus-5-5-latest', 'anthropic.claude-opus-5-5-v1:0', 'claude-opus-5-5[1m]']) {
+    const c = checkPrices({ [key]: { input: 3 } });
+    assert.deepEqual(c.problems, [], key);
+    assert.ok(pricing.knownModel(key), `${key} 는 덮어쓰기`);
+    assert.match(configText(resolveConfig({ env: {}, file: fileOf({ prices: { [key]: { input: 3 } } }) })), /→ claude-opus-5-5 +덮어쓰기/, key);
+    setCustomPrices(c.value);
+    try {
+      assert.equal(claudeCost('claude-opus-5-5', u(M, 0)).total, 3, key);
+      assert.equal(claudeCost('us.anthropic.claude-opus-5-5', u(M, 0)).total, 3, key);
+      assert.equal(pricing.PRICE_TAG, priceTag([...PRICE_TABLES, LOOKUP_REV, { custom: { 'claude-opus-5-5': { input: 3 } } }]), `${key}: 지문은 다듬은 키 기준`);
+    } finally {
+      setCustomPrices(null);
+    }
+  }
+  const c = checkPrices({ 'gpt-5.5-2026-01-01': { input: 1 } });
+  assert.deepEqual(c.problems, []);
+  setCustomPrices(c.value);
+  try {
+    assert.equal(codexCost('gpt-5.5', { input: M, output: 0, cacheRead: 0 }).total, 1);
+  } finally {
+    setCustomPrices(null);
+  }
+  assert.equal(codexCost('gpt-5.5', { input: M, output: 0, cacheRead: 0 }).total, 5);
+});
+
+test('다듬은 키가 겹치면 먼저 적은 항목만 쓰고 나머지는 알린다', () => {
+  const c = checkPrices({ 'claude-opus-5-5': { input: 3 }, 'claude-opus-5-5-latest': { input: 9 } });
+  assert.deepEqual(Object.keys(c.value), ['claude-opus-5-5']);
+  assert.equal(c.problems.length, 1);
+  assert.match(c.problems[0], /"claude-opus-5-5-latest"/);
+  setCustomPrices({ 'claude-opus-5-5': { input: 3 }, 'claude-opus-5-5-latest': { input: 9 } });
+  try {
+    assert.equal(claudeCost('claude-opus-5-5', u(M, 0)).total, 3, 'setCustomPrices 도 먼저 적은 쪽');
+  } finally {
+    setCustomPrices(null);
+  }
+});
