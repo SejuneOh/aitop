@@ -52,10 +52,16 @@ test('좁은 헤더는 live 수와 ○ 대기를 먼저 빼서 오늘 비용을 
   assert.match(draw(view(list), 160)[0], /세션 4 +⠿ 1 작업 중 +○ 2 지시 대기/, '넓으면 그대로 보인다');
 });
 
-test('좁은 헤더: 빼고 나서 남는 상태 수가 없으면 live 수를 남긴다', () => {
-  // ○ 짧은 말 '쉼'(#455)은 한 글자라 좁아도 잘 빠지지 않는다. 어느 폭에서든 상태 수나 live 수 하나는 남는다.
+test('좁은 헤더: ○ 쉼까지 빼서 남는 상태 수가 없으면 live 수를 남기고, 어느 폭이든 수 하나는 남는다', () => {
+  // ○ 짧은 말 '쉼'(#455)은 한 글자라 24칸부터는 '○ 1 쉼' 이 남는다. 23칸 이하에서만 ○ 를 빼고 live 수를 남기는 분기를 지난다.
   for (const costMode of ['net', 'api']) {
-    for (let W = 26; W <= 40; W++) {
+    for (let W = 20; W <= 23; W++) {
+      const head = draw(view([sess('i1')], { costMode }), W)[0];
+      assert.ok(width(head) <= W);
+      assert.match(head, /세션 1/, `W=${W} ${costMode}: ${head}`);
+      assert.doesNotMatch(head, /○/, `W=${W} ${costMode}: ${head}`);
+    }
+    for (let W = 24; W <= 40; W++) {
       const head = draw(view([sess('i1')], { costMode }), W)[0];
       assert.ok(width(head) <= W);
       assert.match(head, /세션 1|○ 1 쉼/, `W=${W} ${costMode}: ${head}`);
