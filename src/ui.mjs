@@ -1,8 +1,9 @@
 // 화면 그리기: 상단 요약 바 → 세션 표(팀원 트리 포함) → 선택한 세션 상세 → 단축키 바.
+// 실시간 화면이 dashboard 크기면 시작 화면은 Overview 대시보드다 (#480, ui/overview/dashboard.mjs).
 import { width } from './text.mjs';
 import { BRAND } from './brand.mjs';
 import { PALETTE } from './ui/theme.mjs';
-import { glyphMoves, line, setNow } from './ui/draw.mjs';
+import { NOW, glyphMoves, line, setNow } from './ui/draw.mjs';
 import { glyphs } from './ui/glyphs.mjs';
 import { TABLE_BOX_H, columns, emptyLines, filterSessions, groupRow, header, memberRow, remoteRow, sessionRow, tableBox, tableHeader, toolStrip, topCost } from './ui/table.mjs';
 import { detail, diffScreen, previewLines } from './ui/detail.mjs';
@@ -12,7 +13,8 @@ import { footer, help } from './ui/chrome.mjs';
 import { periodScreen } from './ui/period.mjs';
 import { monitorScreen, monitorSessions } from './ui/monitor.mjs';
 import { DETAIL_ROWS, detailOpen, layoutOf, tableWindow, wideSplit } from './ui/layout.mjs';
-import { screenOf } from './ui/route.mjs';
+import { atOverview, screenOf } from './ui/route.mjs';
+import { dashboardScreen } from './ui/overview/dashboard.mjs';
 import { arrange } from './order.mjs';
 import { callsYou, isStopped, markUnseen } from './attention.mjs';
 import { t } from './i18n.mjs';
@@ -116,7 +118,8 @@ function drawScreen(view, W, H, now) {
   const remotes = view.data.remotes ?? [];
   const { sessions, groups, hosts } = arrange(filterSessions(view.data.sessions, view.filter), { ...view, remotes });
   const boxed = H >= TABLE_BOX_H && W >= 60;
-  // 그릴 화면은 맨 위 경로가 정한다 (#453): help · monitor · period · diff · artifact, 그 밖(dashboard · detail · files · artifacts)은 표와 상세.
+  // 그릴 화면은 맨 위 경로가 정한다 (#453): help · monitor · period · diff · artifact, dashboard 크기의 대시보드는 Overview (#480),
+  // 그 밖(작은 화면의 dashboard · table · detail · files · artifacts)은 표와 상세.
   const at = screenOf(view);
   if (at === 'help') {
     lines.push(header(view, W), ...help(W, Math.max(3, H - 2), view, detailOpen(view, W, H)));
@@ -138,6 +141,8 @@ function drawScreen(view, W, H, now) {
     lines.push(footer(view, W, sessions.length));
     return lines;
   }
+  // Overview 대시보드 (#480): 맨 위가 대시보드이고 화면이 dashboard 크기일 때. 그보다 작으면 아래 표를 그린다 (M3 전까지).
+  if (atOverview(view, W, H)) return dashboardScreen(view, W, H, NOW);
   // 본문(diff·아티팩트 원본, #374)은 머리 줄과 키 줄 사이 전체를 쓴다. 보던 것을 못 찾으면 표를 그리고 다음 fixFocus 가 깊이를 맞춘다.
   const body = bodyFor(view, at, W, Math.max(3, H - 2));
   if (body) {

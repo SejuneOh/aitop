@@ -10,8 +10,12 @@ import { nextGroup, nextSort, togglePin } from './order.mjs';
 import { openArtifactSource } from './sources/artifact-source.mjs';
 import { filterSessions } from './ui/table.mjs';
 import { screenOf } from './ui/route.mjs';
+import { overviewOn } from './ui/stage.mjs';
+import { PANELS, pickIds } from './ui/overview/dashboard.mjs';
+import { markUnseen } from './attention.mjs';
+import { NOW } from './ui/draw.mjs';
 
-export const KEY = { up: '\x1b[A', down: '\x1b[B', right: '\x1b[C', left: '\x1b[D', pageUp: '\x1b[5~', pageDown: '\x1b[6~', home: '\x1b[H', end: '\x1b[F', esc: '\x1b', enter: '\r', tab: '\t', ctrlC: '\x03', backspace: '\x7f' };
+export const KEY = { up: '\x1b[A', down: '\x1b[B', right: '\x1b[C', left: '\x1b[D', pageUp: '\x1b[5~', pageDown: '\x1b[6~', home: '\x1b[H', end: '\x1b[F', esc: '\x1b', enter: '\r', tab: '\t', backTab: '\x1b[Z', ctrlC: '\x03', backspace: '\x7f' };
 
 const isUp = (k) => k === KEY.up || k === 'k';
 const isDown = (k) => k === KEY.down || k === 'j';
@@ -283,6 +287,8 @@ function tableKey(view, key, act) {
   }
   if (key === 'v') return enterArtifacts(view, act);
   if (key === '/') {
+    // 검색은 세션 표에서 한다. 대시보드 크기에서 상세·목록(표를 켜지 않고 대시보드에서 연 것)이면 표를 켠다 (#480).
+    if (overviewOn(view)) view.table = true;
     view.searching = true;
     view.filter = '';
     toTable(view);
@@ -395,6 +401,75 @@ function periodKey(view, key) {
   }
 }
 
+// Overview 대시보드 (#480). 섹션 전체 화면(M2) 전까지 1-4·⏎ 는 지금 화면으로 잇는다:
+//   1 진행 상황 → 세션 표, 2 비용 → 기간 보기(r), 3 컴퓨터 리소스 → 모니터(m), 4 한도·컨텍스트 → 세션 표(CONTEXT 칸).
+//   진행 상황 패널에서 고른 세션(↑↓ · n)이 있으면 ⏎ 는 그 세션 상세. 연 화면에서 Esc 로 대시보드로 돌아온다.
+// 옛 키: 뜻이 같은 것(n y o a c e r m t ? q)은 대시보드에서 바로, 표를 전제로 한 것(s g d p /)은 세션 표를 열고 그 위에서,
+// f·v 는 상세의 목록으로 바로 들어간다. 할 일이 없으면 토스트로 알린다 (조용히 버리지 않는다).
+const SECTION_OPEN = {
+  progress: (view) => (view.table = true),
+  cost: (view, act) => tableKey(view, 'r', act),
+  resources: (view, act) => openMonitor(view, act),
+  limits: (view) => (view.table = true),
+};
+const TO_TABLE = new Set(['s', 'g', 'd', 'p', '/']);
+
+function openSection(view, i, act) {
+  view.panel = i;
+  SECTION_OPEN[PANELS[i]](view, act);
+}
+
+// 진행 상황 패널에서 고를 수 있는 세션 (그린 순서). 확인 전 표시를 덧씌운 세션으로 센다 (그리는 쪽과 같게).
+const pickable = (view) => pickIds(markUnseen(view.data?.sessions ?? [], view.unseen ?? new Set()), NOW);
+
+function overviewKey(view, key, act) {
+  const panel = Math.min(PANELS.length - 1, Math.max(0, view.panel ?? 0));
+  if (key === KEY.tab || key === KEY.backTab) {
+    view.panel = (panel + (key === KEY.tab ? 1 : PANELS.length - 1)) % PANELS.length;
+    return;
+  }
+  if (/^[1-4]$/.test(key)) return openSection(view, Number(key) - 1, act);
+  if (isEnter(key)) {
+    if (panel === 0 && view.selectedId != null && pickable(view).includes(view.selectedId)) return enterDetail(view, act);
+    return openSection(view, panel, act);
+  }
+  const step = stepOf(key, 10);
+  if (step) {
+    if (panel !== 0) return act.notice?.('foot.ovNoRows');
+    const ids = pickable(view);
+    if (!ids.length) return act.notice?.('foot.ovNoPick');
+    const i = ids.indexOf(view.selectedId);
+    const id = i < 0 ? ids[step > 0 ? 0 : ids.length - 1] : ids[Math.min(ids.length - 1, Math.max(0, i + step))];
+    if (act.select) act.select(id);
+    else view.selectedId = id;
+    return;
+  }
+  if (key === ':') return act.notice?.('foot.noCommand');
+  // n: 다음 볼 세션을 고르고 진행 상황 패널로 포커스를 옮긴다 (고른 세션이 그 패널에 보인다).
+  if (key === 'n') {
+    view.panel = 0;
+    return act.next();
+  }
+  if (key === 'f' || key === 'v') {
+    tableKey(view, key, act);
+    if (!view.focus) act.notice?.(key === 'f' ? 'foot.noFiles' : 'foot.noArtifacts');
+    return;
+  }
+  if (TO_TABLE.has(key)) view.table = true;
+  // Tab 은 위에서 받았다. 나머지(Esc 검색어 지우기, y o a c e r m 등)는 표와 같은 뜻으로 바로.
+  return tableKey(view, key, act);
+}
+
+// Overview 에서 연 세션 표 (#480): Esc·h 는 검색어가 있으면 지우고, 없으면 대시보드로 돌아간다. 나머지는 표 그대로.
+// 창이 대시보드 크기보다 작으면 돌아갈 대시보드가 없어 표 상태를 그대로 둔다 (다시 키우면 표가 남아 있다).
+function sessionsKey(view, key, act) {
+  if (isBack(key) && !view.filter && overviewOn(view)) {
+    view.table = false;
+    return;
+  }
+  return tableKey(view, key, act);
+}
+
 // 키를 받을 화면은 맨 위 경로가 정한다 (#453, src/ui/route.mjs). 검색 입력은 경로가 아니라 표 위의 입력 상태다.
 // 상세·목록에서 받지 않은 키는 표(대시보드)로 넘긴다.
 const ROUTE_KEYS = {
@@ -405,7 +480,9 @@ const ROUTE_KEYS = {
   files: (view, key, act) => listKey(view, key, act) || tableKey(view, key, act),
   artifacts: (view, key, act) => listKey(view, key, act) || tableKey(view, key, act),
   detail: (view, key, act) => detailKey(view, key, act) || tableKey(view, key, act),
-  dashboard: tableKey,
+  table: sessionsKey,
+  // 대시보드는 Overview 크기(마지막으로 그린 크기 기준)면 Overview, 아니면 지금 표.
+  dashboard: (view, key, act) => (overviewOn(view) ? overviewKey(view, key, act) : tableKey(view, key, act)),
 };
 
 function dispatch(view, key, act) {
