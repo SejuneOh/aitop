@@ -336,6 +336,6 @@ export function createProcStat({
   };
 }
 
-// 화면이 세션별 리소스를 보여 주는지. 지금은 그런 화면이 없어 늘 거짓이다: v2 리소스 섹션(M1/M2)이 view.wantResources 를 켠다.
+// 화면이 세션별 리소스를 보여 주는지. Overview 대시보드(리소스 패널)가 보일 때 bin 이 view.wantResources 를 켠다 (#480).
 // 거짓이면 실시간 화면은 아무것도 재지 않는다 (--json 은 따로 잰다).
 export const wantsResources = (view) => Boolean(view?.wantResources);

@@ -3,7 +3,7 @@
 //   mini:      미니멀 요약 (기본 60x16 이상)
 //   pick:      섹션 고르기 (그보다 작을 때)
 // 기준값은 설정 layout ({ "full": [폭, 높이], "mini": [폭, 높이] }) 으로 덮어쓴다. 설정 검사는 config.mjs checkLayout.
-// 아직 화면 그리기에는 쓰지 않는다 (새 단계 화면은 M1·M3).
+// dashboard 단계는 #480 부터 실시간 화면의 시작 화면(Overview 2x2)을 고른다 (overviewOn). mini·pick 화면은 M3.
 // 아무 모듈도 불러오지 않는다 (config.mjs 가 불러오고, config.mjs 는 테마를 고르는 화면 모듈을 불러오지 않는다).
 
 export const STAGES = Object.freeze(['dashboard', 'mini', 'pick']);
@@ -25,3 +25,7 @@ export function sizeStage(cols, rows, layoutCfg = null) {
   if (fits(cols, rows, lim.mini)) return 'mini';
   return 'pick';
 }
+
+// Overview 대시보드를 그릴지 (#480): 실시간 화면(bin 이 view.overview 를 켠다)이고 화면이 dashboard 단계일 때만.
+// --once·파이프 출력·시험 픽스처는 view.overview 가 없어 지금 표 그대로다. W·H 를 주지 않으면 마지막으로 그린 크기(view.cols·rows)로 본다.
+export const overviewOn = (view, W = view?.cols ?? Infinity, H = view?.rows ?? Infinity) => view?.overview === true && sizeStage(W, H, view.layout ?? null) === 'dashboard';

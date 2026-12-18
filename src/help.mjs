@@ -214,6 +214,7 @@ export const OPTIONS = options('ko');
 // 도움말 아래에 있는 경로(#453)로 정한다. 기간 보기·모니터는 어느 깊이 위에나 덮이므로 포커스보다 위에 있다.
 export function helpContext(view) {
   const name = top(routeOf({ ...view, help: false })).name;
+  // Overview 대시보드(#480)의 옛 키는 표 키와 같아 표 목록을 보인다. Overview 에서 연 세션 표(table)도 같다.
   return name === 'dashboard' ? 'table' : name;
 }
 

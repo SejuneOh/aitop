@@ -200,7 +200,7 @@ const TOAST_HINT = ['foot.notifyHint', 'foot.firstRun', 'foot.notifyOff', 'foot.
 const toastColor = (key) => (TOAST_OK.includes(key) ? PALETTE.ok : TOAST_HINT.includes(key) ? PALETTE.focus : PALETTE.caution);
 // 첫 실행 토스트(#375)의 키 글은 그릴 때 만든다. 최소 배치(#373)에서는 ⏎ 가 상세를 열지 못하므로 빼고 안내한다.
 const firstRunOn = (view, now = Date.now()) => view.toast?.key === 'foot.firstRun' && now < view.toast.until;
-function toastItem(view, now = Date.now()) {
+export function toastItem(view, now = Date.now()) {
   const x = view.toast;
   if (!x || now >= x.until) return [];
   const vars = x.key === 'foot.firstRun' ? { keys: firstRunKeys(getLang(), { enter: view.detailToggle !== false }) } : x.vars;
@@ -309,5 +309,8 @@ export function footer(view, W, matched, sel) {
   // 첫 실행 토스트가 떠 있는 동안은 그 글이 말하는 ⏎ 칩을 뺀다 (80칸에 ? q 가 온전히 남게).
   const chips = tableChips(view, sel).filter((c) => !(firstRunOn(view) && c.id === 'enter'));
   // ⊘ 읽기전용은 덜 쓰는 칩(r e c y a)보다 먼저 남긴다. 140칸에서도 보이게.
-  return hintBar([...toast, ...search, ...chips], W, RO, 7);
+  // Overview 에서 연 세션 표(#480)는 Esc 로 대시보드로 돌아간다. 검색어가 걸려 있으면 Esc 는 먼저 검색어를 지운다 (검색어 묶음이 안내한다).
+  // 고정(p, 7) 보다 먼저, 끝남 보기(e, 8) 다음에 빠진다.
+  const back = at === 'table' && !view.filter ? [{ k: 'Esc', t: t('foot.toDashboard'), prio: 7.5 }] : [];
+  return hintBar([...toast, ...search, ...back, ...chips], W, RO, 7);
 }
