@@ -4,7 +4,7 @@
 // 행: { name, short?, value, by, group, help, summary }
 //   value: null(값 없음) | 'required'(값을 받음) | 'optional'(--x 또는 --x=<값>)
 //   by: 이 옵션을 꺼내는 곳. bin(바로 Set 으로 봄), lang(i18n langOption), notify(notifyOptions), budget(budgetDayOption),
-//       line(lineOption), report(reportOption), remote(remoteOption), theme(cli/args.mjs), statusline(bin 맨 앞 빠른 길)
+//       line(lineOption), report(reportOption), remote(remoteOption), theme·color(cli/args.mjs), statusline(bin 맨 앞 빠른 길)
 //   group: 사람이 읽는 묶음 이름. 코드에서는 쓰지 않는다 (표를 훑을 때 비슷한 옵션을 알아보기 위한 설명용)
 //   help: --help all 에서 이 옵션을 설명하는 블록의 i18n 키, summary: --help 요약의 블록 키. 없으면 null.
 //
@@ -50,6 +50,8 @@ export const OPTION_TABLE = [
   { name: '--statusline', value: null, by: 'statusline', group: 'line', help: 'hall.statusline', summary: null },
   { name: '--skip-focused', value: null, by: 'bin', group: 'alert', help: 'hall.skipFocused', summary: null },
   { name: '--no-skip-focused', value: null, by: 'bin', group: 'off', help: 'hall.noFlags', summary: null },
+  // 맨 뒤에 둔다: 앞에 두면 같은 거리의 오타 제안이 바뀐다 (위 설명).
+  { name: '--color', value: 'required', by: 'color', group: 'look', help: 'hall.color', summary: null },
 ];
 
 // bin 이 Set 으로 바로 보는 값 없는 옵션 (짧은 이름 포함). 다른 모듈이 먼저 꺼내는 옵션은 들어가지 않는다.

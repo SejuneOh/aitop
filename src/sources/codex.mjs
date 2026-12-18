@@ -6,6 +6,7 @@ import { join, basename } from 'node:path';
 import { JsonlTail } from '../tail.mjs';
 import { loadCache, markDirty } from '../cache.mjs';
 import { canListProcesses, findProcesses, isCodex, isCodexAppServer, openFiles, processStart } from '../procs.mjs';
+import { noteSeries } from '../series.mjs';
 import { addActivity, emptyTokens, parseTs, pushEvent, describeTool, isNoisePrompt, sessionName } from './common.mjs';
 import { MAIN_AGENT, addChange, mergeFiles } from './files.mjs';
 import { codexCost } from '../pricing.mjs';
@@ -274,10 +275,10 @@ function indexName(path, id) {
   return null;
 }
 
-const SAVED = ['id', 'threadName', 'originator', 'source', 'cwd', 'branch', 'model', 'busy', 'tokens', 'context', 'window', 'events', 'lastTool', 'startedAt', 'lastKind', 'files', 'turns', 'turnCount', 'activity', 'pendingAt'];
+const SAVED = ['id', 'threadName', 'originator', 'source', 'cwd', 'branch', 'model', 'busy', 'tokens', 'context', 'window', 'events', 'lastTool', 'startedAt', 'lastKind', 'files', 'turns', 'turnCount', 'activity', 'pendingAt', 'series'];
 
 function newState(path) {
-  const st = { tail: new JsonlTail(path), id: basename(path), threadName: null, originator: null, source: null, cwd: null, branch: null, model: null, busy: false, tokens: emptyTokens(), context: 0, window: 0, events: [], lastTool: null, startedAt: null, pending: new Map(), lastKind: null, files: [], turns: [], turnCount: 0, patches: {}, activity: {}, pendingAt: {} };
+  const st = { tail: new JsonlTail(path), id: basename(path), threadName: null, originator: null, source: null, cwd: null, branch: null, model: null, busy: false, tokens: emptyTokens(), context: 0, window: 0, events: [], lastTool: null, startedAt: null, pending: new Map(), lastKind: null, files: [], turns: [], turnCount: 0, patches: {}, activity: {}, pendingAt: {}, series: [] };
   const c = loadCache(path);
   if (c) {
     st.tail.offset = c.offset;
@@ -338,6 +339,7 @@ function applyLine(st, x) {
       case 'task_complete':
       case 'turn_aborted':
         st.busy = false;
+        noteSeries(st, parseTs(x.timestamp), 'end');
         st.pending.clear();
         st.pendingAt = {};
         st.patches = {};
@@ -399,6 +401,7 @@ function applyLine(st, x) {
         if (patchSucceeded(p.output)) for (const r of parsePatch(patch.text, st.cwd)) addChange(st.files, r, patch.at);
       }
       st.pending.delete(p.call_id);
+      noteSeries(st, parseTs(x.timestamp), 'toolEnd');
       if (st.pendingAt) delete st.pendingAt[p.call_id];
       st.lastKind = 'result';
     }
@@ -613,6 +616,7 @@ export function collectCodex({ showEnded, budget, now = Date.now(), filesOf = op
       tokens: { ...st.tokens, sub: 0 },
       context: { used: st.context, window: st.window || 258_400 },
       events: st.events,
+      series: st.series,
       files: mergeFiles([{ agent: MAIN_AGENT, files: st.files }]),
       turns: st.turns,
       activity: st.activity,

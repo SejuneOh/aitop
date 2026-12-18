@@ -11,7 +11,7 @@
 // OS 별 출처:
 //   CPU: os.cpus() 시간 차이 (모든 OS). RAM: os.totalmem()·os.freemem() (Linux 의 freemem 은 MemAvailable).
 //   네트워크: Linux·WSL /proc/net/dev (lo 제외 합). macOS netstat -ib (2초에 한 번, 뒤에서, 시간 제한). Windows 없음.
-//   세션별 프로세스 CPU·RAM 은 #448 에서 화면과 함께 뺐다 (프로세스 목록을 더 읽지 않는다).
+//   세션별 프로세스 CPU·RAM 은 #448 에서 화면과 함께 뺐고, #459 부터 procstat.mjs 가 따로 잰다 (여기서는 프로세스 목록을 읽지 않는다).
 import * as nodeOs from 'node:os';
 import { readFileSync } from 'node:fs';
 import { execFile } from 'node:child_process';

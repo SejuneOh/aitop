@@ -95,9 +95,41 @@
 - aitop does not paint the screen background, so `contrast` is unreadable on a white terminal. `aitop --doctor` warns when `COLORFGBG` reports a light background.
 - Press `t` on the live screen (table, detail, lists, diff or source) to switch `dark` → `light` → `contrast` for this run only. With `--color-blind` the color blind palettes take part (`dark-cb` → `light-cb` → `contrast`). The config file is not changed. With `NO_COLOR` it only shows a note.
 
+**Color depth**
+
+> `aitop --color auto|truecolor|256|16|none`
+
+- aitop draws 24-bit colors. Some terminals cannot show them, so `auto` (default) lowers the depth only when it is sure:
+
+| Terminal | Depth |
+|---|---|
+| GNU screen (`STY` set, checked before `COLORTERM` because screen inherits the outer one) | 256 |
+| `COLORTERM=truecolor` or `24bit` | 24-bit |
+| macOS Terminal.app (`TERM_PROGRAM=Apple_Terminal`) | 256 |
+| Linux console (`TERM=linux`) | 16 |
+| anything else (including SSH sessions without `COLORTERM`, and tmux, which converts colors itself) | 24-bit, as before |
+
+- `256` turns each theme color into the nearest color of the 6×6×6 cube and gray ramp, keeping text contrast (4.5:1 or more, 7:1 for `contrast`). `16` picks the basic ANSI color of the same hue; light background bands (selected row, waiting row, diff) are not drawn there, and the row marks (`▶`, `◆`) remain.
+- `24bit` is the same as `truecolor`, `none` is the same as `NO_COLOR`. `NO_COLOR` always wins over `--color`.
+- Also `AITOP_COLOR` and config `color`. Order: option > `AITOP_COLOR` > config file > `auto`. `aitop --doctor` shows the depth in use and why (for example `256 colors · STY=…`).
+
 **Config file**
 
 - Settings can also go in `~/.config/aitop/config.json` (`%APPDATA%\aitop\config.json` on Windows).
+- `prices` overrides or adds model prices (USD per 1M tokens) without waiting for an aitop update. Fields: `input`, `output`, `cacheRead`, `fast` (multiplier), `long` (`{ "over", "input", "output", "cacheRead" }`). A model already in the built-in table takes only the fields you give; a new model needs `input` and `output` (`cacheRead` defaults to 0.1 × `input`). Names follow the same matching as the built-in table (`claude-opus-5-5[1m]` uses `claude-opus-5-5`). Nothing is fetched from the network.
+
+  ```json
+  { "prices": { "claude-opus-5-5": { "input": 3, "output": 15 }, "my-local-model": { "input": 0.5, "output": 2 } } }
+  ```
+
+  An entry with a negative or non-numeric value or an unknown field is skipped on its own and reported by `aitop --doctor` and `aitop --print-config`. While custom prices are in use, `--print-config` lists them (override or added) and the header label reads `API cost·custom` (`API*` when narrow). Changing `prices` recalculates cached costs and the monthly archive.
+- `layout` sets the screen size steps for the coming Overview screen: `full` is the smallest `[cols, rows]` for the 2x2 dashboard (default `[100, 30]`), `mini` the smallest for the minimal summary (default `[60, 16]`); anything smaller shows the section picker. Both width and height must reach the size. Leave out an entry to keep its default. The current screens do not use it yet.
+
+  ```json
+  { "layout": { "full": [120, 40], "mini": [60, 16] } }
+  ```
+
+  An entry that is not two integers from 1 to 1000, or a name other than `full` and `mini`, is skipped on its own and reported by `aitop --doctor` and `aitop --print-config`. `--print-config` shows the steps in use (`full=120x40,mini=60x16`).
 - See `aitop --help all` or the [detailed manual (Korean)](https://github.com/SejuneOh/aitop/blob/main/docs/README.ko.md).
 
 ## Features
@@ -778,6 +810,7 @@ See where each refresh spends its time when the screen feels slow.
 - Bytes read by agy are shown in one `agy` entry for both the CLI and the app. Only the time is split out as `agyApp`.
 - How many agy app logs the 7 day ledger checked again, in `counts`: full checks that also read the change counter and `-wal` (`agyAppFull`), and quick checks done with one stat of the main file (`agyAppQuick`). Refreshes with neither have no `counts`.
 - Draw time and block time per refresh (`syncMs`: from collecting to drawing).
+- The 7 day ledger is read between refreshes in slices of about 20 ms, not inside a refresh. Its time since the last line is in `usage` but not in `syncMs`; a slice that blocks shows up in the loop delay. Bytes and remaining budget are those of the last slice.
 - Loop delay is how late a 10 ms timer wakes (delays under 10 ms are not visible). The whole run `monitorEventLoopDelay` p50, p95 and max are also in the summary line.
 - Process checks made inside a source (`isSessionAlive` and the like) count toward that source. Cache writes (`flushCache` and the like) count toward no source, only toward the block time.
 - No session names, paths or log contents. Numbers only.

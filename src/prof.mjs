@@ -18,8 +18,9 @@ export const LIMIT = { syncP95: 100, lagMax: 300 };
 export const LAG_MS = 10;
 // 읽기 한도가 있는 단위(src)와 시간만 있는 단위(ms).
 export const SRC_NAMES = ['claude', 'cowork', 'codex', 'gemini', 'agy', 'usage'];
-// sysstat: 모니터 수집 (#441, bin 의 갱신에서 잰다).
-export const MS_NAMES = ['agyApp', 'procs', 'limits', 'tools', 'remote', 'sysstat'];
+// sysstat: 모니터 수집 (#441, bin 의 갱신에서 잰다). resources: 세션별 CPU·메모리 표본 (#459, 보이는 화면이 있을 때만).
+// series: 세션별 사건 시계열 붙이기 (#461).
+export const MS_NAMES = ['agyApp', 'procs', 'limits', 'tools', 'remote', 'sysstat', 'resources', 'series'];
 
 export const prof = { on: false };
 // 꺼 둔 상태에서 timed 를 부를 때마다 함수를 만들지 않게 모듈 상수로 둔다.

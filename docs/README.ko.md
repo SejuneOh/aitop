@@ -153,6 +153,7 @@ AI 코딩 에이전트를 위한 `top`. 내 PC 의 Claude Code · Codex CLI · A
 
 - 0 이면 숨기고, 폭이 모자라면 가장 먼저 뺀다.
 - `--json` 에는 `usage.lastHour` 로 나간다.
+- 최근 48시간을 로컬 1시간 칸으로 나눈 비용은 화면에는 아직 없고, `--json` 에 `usage.last48hours.hourly: [{ at, tokens, cost, unknown, tools, models }]` (오래된 칸 → 지금 칸, `at` 은 칸 시작 시각)로 나간다. 날짜별 합계와 같은 줄에서 세므로 오늘 칸을 더하면 `usage.today` 와 같다 (칸마다 소수 4자리로 반올림하므로 끝자리는 조금 다를 수 있다). DST 로 겹친 시각은 두 칸, 없는 시각은 칸이 없다.
 
 **하루 예산**
 
@@ -1058,7 +1059,7 @@ Claude Desktop 의 에이전트 모드(Cowork) 세션도 표에 보인다. TOOL 
 
 **다른 필드가 설명된 곳**
 
-- `cacheExpiresAt`, `toolStartedAt`, `usage.last7days.daily`, `usage.lastHour`, `usage.budget`: [화면](#화면).
+- `cacheExpiresAt`, `toolStartedAt`, `usage.last7days.daily`, `usage.lastHour`, `usage.last48hours`, `usage.budget`: [화면](#화면).
 - `stalled`, `startedAt`, `lastActivityAt`, `entrypoint`, `auto`, `parentId`: [서브에이전트](#서브에이전트).
 - `resumeCmd`: [이어 열기](#이어-열기).
 - `where`: [세션 위치](#세션-위치).
@@ -1122,6 +1123,22 @@ Claude Desktop 의 에이전트 모드(Cowork) 세션도 표에 보인다. TOOL 
 - 적록 색약(1형·2형)용 색. `--theme` 과 따로 고르며 밝은·어두운 배경 모두 있다.
 - `AITOP_COLOR_BLIND=1`, 설정 파일 `colorBlind`. [색약 팔레트](#색약-팔레트) 참고.
 
+> `aitop --color auto|truecolor|256|16|none`
+
+- 색 깊이. aitop 는 24비트 색으로 그리는데 이를 못 그리는 터미널이 있어, `auto`(기본)는 확실할 때만 낮춘다.
+
+| 터미널 | 깊이 |
+|---|---|
+| GNU screen (`STY` 가 있음. screen 은 바깥 `COLORTERM` 을 물려받으므로 `COLORTERM` 보다 먼저 본다) | 256 |
+| `COLORTERM=truecolor` 또는 `24bit` | 24비트 |
+| macOS Terminal.app (`TERM_PROGRAM=Apple_Terminal`) | 256 |
+| 리눅스 콘솔 (`TERM=linux`) | 16 |
+| 그 밖 (`COLORTERM` 없이 SSH 로 들어온 세션, 색을 스스로 바꿔 주는 tmux 포함) | 지금처럼 24비트 |
+
+- `256` 은 테마 색을 6×6×6 큐브·회색 띠에서 가장 가까운 색으로 바꾸되 글자 대비(4.5:1 이상, `contrast` 는 7:1 이상)를 지킨다. `16` 은 같은 색 계열의 기본 ANSI 색을 고르고, 옅은 배경 띠(선택 행·대기 행·diff)는 그리지 않는다. 행 기호(`▶`, `◆`)는 그대로 남는다.
+- `24bit` 는 `truecolor` 와 같고, `none` 은 `NO_COLOR` 와 같다. `NO_COLOR` 가 있으면 `--color` 와 상관없이 색을 끈다.
+- 순서: 옵션 > `AITOP_COLOR` 환경변수 > 설정 파일의 `color` > `auto`. `aitop --doctor` 가 쓰는 깊이와 근거를 보인다 (예: `256색 · STY=…`).
+
 > `aitop --show-requests`
 
 - 응답 대기 요청 전체(명령·경로)를 상세 패널과 `--json`(`waitDetail`)에 보인다. `AITOP_SHOW_REQUESTS=1` 과 같다.
@@ -1181,6 +1198,7 @@ Claude Desktop 의 에이전트 모드(Cowork) 세션도 표에 보인다. TOOL 
 |---|---|---|
 | `theme` | `auto` · `dark` · `light` · `contrast` | `--theme`, `AITOP_THEME` |
 | `colorBlind` | true · false | `--color-blind` · `--no-color-blind`, `AITOP_COLOR_BLIND=1`·`0` |
+| `color` | `auto` · `truecolor` · `24bit` · `256` · `16` · `none` | `--color`, `AITOP_COLOR` |
 | `icons` | `plain` · `ascii` | `AITOP_ICONS` |
 | `bell` | true · false | `--bell` · `--no-bell` |
 | `showRequests` | true · false | `--show-requests` · `--no-show-requests`, `AITOP_SHOW_REQUESTS=1`·`0` |
@@ -1199,6 +1217,45 @@ Claude Desktop 의 에이전트 모드(Cowork) 세션도 표에 보인다. TOOL 
 | `agyApp` | true (기본, 저절로 찾음) · false · 경로 배열 | `AITOP_AGY_APP_HOME` (`off` 또는 절대 경로, 여러 개는 Linux·macOS `:`, Windows `;`). [Antigravity 데스크톱 앱](#antigravity-데스크톱-앱) |
 | `cowork` | true (기본, 저절로 찾음) · false · 경로 배열 | `AITOP_COWORK_HOME` (`off` 또는 앱 폴더 절대 경로). [Claude Desktop Cowork](#claude-desktop-cowork) |
 | `remotes` | SSH 호스트 또는 `wsl:<배포판>` 배열, 1~16개 | `--remote <목록>` · `--remote=<목록>` · `--no-remote`. [원격 호스트와 WSL 배포판](#원격-호스트와-wsl-배포판) |
+| `prices` | 모델 이름 → 단가 객체 (USD / 100만 토큰) | 없음. 코드 가격표보다 먼저 쓴다. 아래 [설정 가격](#설정-가격-prices) |
+| `layout` | `{ "full": [폭, 높이], "mini": [폭, 높이] }` | 없음. 화면 크기 단계 기준. 아래 [화면 크기 단계](#화면-크기-단계-layout) |
+
+### 설정 가격 (`prices`)
+
+새 모델이나 가격 변경을 aitop 업데이트 없이 반영한다. 네트워크에서 가격을 받아 오지 않는다.
+
+```json
+{
+  "prices": {
+    "claude-opus-5-5": { "input": 3, "output": 15 },
+    "my-local-model": { "input": 0.5, "output": 2 }
+  }
+}
+```
+
+- 필드: `input`, `output`, `cacheRead`, `fast` (fast 모드 배수), `long` (`{ "over", "input", "output", "cacheRead" }`, 프롬프트가 `over` 토큰을 넘는 요청의 단가). 단위는 USD / 100만 토큰.
+- 코드 가격표에 있는 모델(덮어쓰기)은 적은 필드만 바뀌고 나머지는 코드 단가를 쓴다. Gemini 는 날짜와 상관없이 같은 값을 쓴다.
+- 가격표에 없는 모델(추가)은 `input` 과 `output` 이 있어야 한다. `cacheRead` 가 없으면 입력가의 0.1배.
+- 모델 이름은 코드 가격표와 같은 규칙으로 찾는다 (`claude-opus-5-5[1m]`, Bedrock 접두사, `-latest`·날짜 꼬리는 떼고 찾는다).
+- 음수, 숫자가 아닌 값, 모르는 필드가 있는 항목은 그 항목만 무시하고 `aitop --doctor`·`aitop --print-config` 에 알린다.
+- 설정 가격을 쓰는 중이면 `--print-config` 가 모델마다 덮어쓰기·추가와 단가를 보이고, 화면 헤더의 비용 기준 표시가 `API 환산·설정가` (좁으면 `API*`) 로 바뀐다.
+- `prices` 를 바꾸면 캐시에 저장된 비용과 월별 보관함이 새 가격으로 다시 계산된다.
+
+### 화면 크기 단계 (`layout`)
+
+앞으로 나올 Overview 화면이 터미널 크기에 따라 모양을 고르는 기준이다. 지금 화면은 아직 이 값을 쓰지 않는다.
+
+```json
+{
+  "layout": { "full": [120, 40], "mini": [60, 16] }
+}
+```
+
+- `full`: 섹션 4개를 2x2 대시보드로 보이는 가장 작은 `[폭, 높이]`. 기본 `[100, 30]`.
+- `mini`: 미니멀 요약을 보이는 가장 작은 `[폭, 높이]`. 기본 `[60, 16]`. 그보다 작으면 섹션 고르기 화면.
+- 폭과 높이가 모두 기준 이상이어야 그 단계다. 빠진 항목은 기본값을 쓴다.
+- 1~1000 정수 두 개가 아닌 값이나 `full`·`mini` 가 아닌 항목은 그 항목만 무시하고 `aitop --doctor`·`aitop --print-config` 에 알린다.
+- `--print-config` 는 쓰는 기준을 `full=120x40,mini=60x16` 처럼 보인다.
 
 <details>
 <summary>세부: <code>showRequests</code>, <code>onWaiting</code> 권한</summary>
@@ -1257,6 +1314,7 @@ CLI 기록 형식이 바뀌어 값이 비어 보일 때 쓴다.
 - agy 의 읽은 바이트는 CLI 와 앱을 합쳐 `agy` 한 칸에 보인다. 시간만 `agyApp` 으로 나눈다.
 - 7일 장부가 앱 기록을 다시 확인한 수를 `counts` 에 남긴다: 변경 카운터·`-wal` 까지 본 전체 확인 `agyAppFull`, 본 파일 stat 하나로 끝낸 확인 `agyAppQuick`. 없던 갱신에는 `counts` 가 없다.
 - 갱신마다 그리기 시간과 동기 시간(`syncMs`: 수집부터 그리기까지 루프를 막은 시간).
+- 7일 장부는 갱신 안이 아니라 갱신 사이에 약 20ms 조각으로 나눠 읽는다. 지난 줄 이후 그 시간은 `usage` 에 들고 `syncMs` 에는 들지 않는다. 조각이 막은 시간은 루프 지연에 보인다. 읽은 바이트·남은 한도는 마지막 조각의 것이다.
 - 루프 지연은 10ms 타이머가 늦게 깬 만큼으로 잰다 (10ms 아래는 보이지 않는다). 실행 전체의 `monitorEventLoopDelay` p50·p95·max 도 요약 줄에 남긴다.
 - 수집원 안에서 부르는 프로세스 확인(`isSessionAlive` 등)은 그 수집원 시간에 들어간다. 캐시 쓰기(`flushCache` 등)는 어느 수집원 칸에도 들어가지 않고 동기 시간에만 들어간다.
 - 세션 이름·경로·기록 내용은 쓰지 않는다. 숫자만 쓴다.

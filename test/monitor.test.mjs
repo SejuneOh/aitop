@@ -38,7 +38,7 @@ test('120x30: 머리 줄(WSL·상태별 수·시각), PC 한 줄, 잔디 제목�
   const s = screen(v, 120, 30);
   assert.equal(s.length, 30);
   for (const l of s) assert.equal(width(l), 120, '줄마다 화면 폭');
-  assert.match(s[0], /^ aitop · 모니터 · WSL +◆ 대기 1 {2}⠿ 작업 2 {2}○ 쉼 2 {2}· {2}\d\d:\d\d:42 $/);
+  assert.match(s[0], /^ aitop · 모니터 · WSL +◆ 응답 1 {2}⠿ 작업 2 {2}○ 쉼 2 {2}· {2}\d\d:\d\d:42 $/);
   assert.match(s[1], /^ CPU ▕[█░]{10}▏ 37% {3}RAM ▕[█░]{10}▏ 41% 12\.7\/31\.0G {3}↓ 1\.2MB\/s {2}↑ 84KB\/s {3}오늘 \$5\.38 · 3\.6M 토큰 *$/);
   assert.match(s[3], /^ ── 세션별 활동 ─+ 지난 24시간 · 1칸 1시간 · 토큰 ─ $/);
   const rows = rowsOf(s);
@@ -49,7 +49,7 @@ test('120x30: 머리 줄(WSL·상태별 수·시각), PC 한 줄, 잔디 제목�
   assert.ok(rows[1].startsWith('▌'), '고른 세션 표시');
   assert.match(rows[0], /^ ◆ docs-cleanup +claude {2}(■ ){24} +\d+(\.\d)?k +~\$0\.\d\d$/, '추정 비용은 ~ 를 붙이고 줄 오른쪽 끝에 맞춘다');
   assert.match(rows[4], /^ ◐ gemini-cli +gemini {2}(■ ){24} +- +-$/, '토큰 장부가 없는 도구는 빈 칸과 -');
-  assert.match(s.find((l) => l.includes('적음')), /적음 ■ ■ ■ ■ ■ 많음 +◆ 대기 {2}⠿ 작업 {2}○ 쉼/);
+  assert.match(s.find((l) => l.includes('적음')), /적음 ■ ■ ■ ■ ■ 많음 +◆ 응답 {2}⠿ 작업 {2}○ 쉼/);
   const pick = s.findIndex((l) => l.includes('고른 세션'));
   assert.match(s[pick], /^ ── fix-login ─+ 고른 세션 ─ $/);
   assert.match(s[pick + 1], /^ {3}도구 실행 · Bash \$ npm test {3}오늘 .+ 토큰 · ~\$\d\.\d\d · 가장 바쁜 시간 (\d\d)~(\d\d)시 \(82\.0k\)/);

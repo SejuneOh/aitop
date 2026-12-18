@@ -10,6 +10,8 @@ import { stripControl } from './text.mjs';
 import { langValue, localeLang, t } from './i18n.mjs';
 import { EVENT_KINDS } from './notify.mjs';
 import { DIR_ENV, agyAppEnv, coworkEnv, pathLike, splitPaths } from './sources/dirs.mjs';
+import { LONG_FIELDS, PRICE_FIELDS, knownModel, priceKey } from './pricing.mjs';
+import { LAYOUT_FIELDS, LAYOUT_MAX, layoutLimits } from './ui/stage.mjs';
 
 const bool = (v) => typeof v === 'boolean';
 const oneOf = (...xs) => (v) => xs.includes(v);
@@ -98,9 +100,71 @@ export function remoteOption(argv) {
   return { value, rest, error };
 }
 
+// 설정 가격 prices (#457): { "<모델>": { input, output, cacheRead, fast, long } } (USD / 100만 토큰, fast 는 배수).
+// 잘못된 모델 항목(모르는 필드, 음수, 숫자 아님, 코드 표에 없는 모델인데 input·output 이 빠짐)은 그 항목만 무시하고 problems 에 남긴다.
+export const PRICES_MAX = 200;
+const price = (v) => typeof v === 'number' && Number.isFinite(v) && v >= 0;
+const modelName = (k) => k.length > 0 && k.length <= 120 && !/[\u0000-\u001f\u007f\s]/.test(k);
+// 항목 하나의 문제(i18n 인자) 또는 null.
+function priceEntryProblem(model, e) {
+  if (!modelName(model)) return ['cfg.priceModel', {}];
+  if (!e || typeof e !== 'object' || Array.isArray(e)) return ['cfg.priceShape', {}];
+  const keys = Object.keys(e);
+  if (!keys.length) return ['cfg.priceShape', {}];
+  for (const f of keys) {
+    if (!PRICE_FIELDS.includes(f)) return ['cfg.priceField', { field: show(f) }];
+    const v = e[f];
+    if (f === 'long') {
+      if (!v || typeof v !== 'object' || Array.isArray(v)) return ['cfg.priceLong', {}];
+      for (const g of Object.keys(v)) if (!LONG_FIELDS.includes(g)) return ['cfg.priceField', { field: show(`long.${g}`) }];
+      if (!(price(v.over) && v.over > 0) || !price(v.input) || !price(v.output) || (v.cacheRead !== undefined && !price(v.cacheRead))) return ['cfg.priceLong', {}];
+    } else if (f === 'fast' ? !(price(v) && v > 0) : !price(v)) return ['cfg.priceNumber', { field: f, value: show(v) }];
+  }
+  if (!knownModel(model) && (e.input === undefined || e.output === undefined)) return ['cfg.priceNew', {}];
+  return null;
+}
+// prices 값 → { value: 통과한 항목만, problems }. 객체가 아니면 value 는 undefined (키 전체를 무시).
+export function checkPrices(v) {
+  if (!v || typeof v !== 'object' || Array.isArray(v)) return { value: undefined, problems: [t('cfg.badValue', { key: 'prices', value: show(v), expect: t('cfg.prices') })] };
+  const value = {};
+  const problems = [];
+  const entries = Object.entries(v);
+  if (entries.length > PRICES_MAX) problems.push(t('cfg.priceMany', { n: PRICES_MAX }));
+  // 다듬은 열쇠(pricing.mjs priceKey)가 같은 항목이 둘 이상이면 먼저 적은 것만 쓴다.
+  const seen = new Map();
+  for (const [model, e] of entries.slice(0, PRICES_MAX)) {
+    const bad = priceEntryProblem(model, e);
+    const key = bad ? null : priceKey(model);
+    if (bad) problems.push(t('cfg.priceBad', { model: show(stripControl(model)), why: t(bad[0], bad[1]) }));
+    else if (seen.has(key)) problems.push(t('cfg.priceBad', { model: show(stripControl(model)), why: t('cfg.priceDup', { other: show(stripControl(seen.get(key))), key: show(key) }) }));
+    else {
+      seen.set(key, model);
+      value[model] = e;
+    }
+  }
+  return { value, problems };
+}
+
+// 화면 크기 단계 기준 layout (#454, ui/stage.mjs sizeStage): { "full": [폭, 높이], "mini": [폭, 높이] }.
+// 모르는 항목이나 잘못된 값(1~LAYOUT_MAX 정수 두 개가 아님)은 그 항목만 무시하고 problems 에 남긴다. 빠진 항목은 기본값.
+const cells = (v) => Array.isArray(v) && v.length === 2 && v.every((n) => Number.isInteger(n) && n >= 1 && n <= LAYOUT_MAX);
+export function checkLayout(v) {
+  if (!v || typeof v !== 'object' || Array.isArray(v)) return { value: undefined, problems: [t('cfg.badValue', { key: 'layout', value: show(v), expect: t('cfg.layout') })] };
+  const value = {};
+  const problems = [];
+  for (const [k, e] of Object.entries(v)) {
+    if (!LAYOUT_FIELDS.includes(k)) problems.push(t('cfg.layoutBad', { field: show(stripControl(k)), why: t('cfg.layoutField') }));
+    else if (!cells(e)) problems.push(t('cfg.layoutBad', { field: k, why: t('cfg.layoutCells', { value: show(e), max: LAYOUT_MAX }) }));
+    else value[k] = e;
+  }
+  return { value, problems };
+}
+
 const BOOL = ['true', 'false'];
 // --theme, AITOP_THEME, 설정 파일 theme 이 받는 값 (#368). bin 의 --theme 검사도 이 목록을 쓴다.
 export const THEME_VALUES = ['auto', 'dark', 'light', 'contrast'];
+// --color, AITOP_COLOR, 설정 파일 color 가 받는 값 (#456). 24bit 는 truecolor 와 같다 (COLORTERM 관례). none 은 NO_COLOR 와 같다.
+export const COLOR_VALUES = ['auto', 'truecolor', '24bit', '256', '16', 'none'];
 // 기록 폴더 목록: 절대 경로(또는 ~ 로 시작) 문자열 배열, 1~16개.
 const pathList = (v) => Array.isArray(v) && v.length > 0 && v.length <= 16 && v.every(pathLike);
 // expect, envExpect: 둘 중 하나면 [a, b], 아니면 i18n 키. 문구는 쓸 때 지금 언어로 만든다.
@@ -112,6 +176,8 @@ const expectText = (x) => (Array.isArray(x) ? t('cfg.either', { a: x[0], b: x[1]
 export const KEYS = {
   // theme: auto 는 COLORFGBG 자동 판별(기본값 null 과 같다)로, 값은 null 로 바꿔 둔다 (norm). 설정 파일의 theme 을 옵션·환경 변수로 되돌릴 때 쓴다.
   theme: { ok: oneOf(...THEME_VALUES), expect: 'cfg.theme', def: null, norm: (v) => (v === 'auto' ? null : v), env: ['AITOP_THEME', (v) => (THEME_VALUES.includes(v) ? v : undefined)] },
+  // color: 색 깊이 (#456, ui/theme.mjs pickColorDepth). auto(기본값 null)는 터미널을 보고 자동 감지, 24bit 는 truecolor 로 바꿔 둔다.
+  color: { ok: oneOf(...COLOR_VALUES), expect: 'cfg.color', def: null, norm: (v) => (v === 'auto' ? null : v === '24bit' ? 'truecolor' : v), env: ['AITOP_COLOR', (v) => (COLOR_VALUES.includes(v) ? v : undefined)], envProblem: true },
   icons: { ok: oneOf('plain', 'ascii'), expect: ['plain', 'ascii'], def: 'full', env: ['AITOP_ICONS', (v) => (v === 'plain' || v === 'ascii' ? v : undefined)] },
   bell: { ok: bool, expect: BOOL, def: false },
   showRequests: { ok: bool, expect: BOOL, def: false, env: ['AITOP_SHOW_REQUESTS', (v) => (v === '1' ? true : v === '0' ? false : undefined)] },
@@ -146,6 +212,10 @@ export const KEYS = {
   cowork: { ok: (v) => bool(v) || pathList(v), expect: 'cfg.cowork', def: true, env: ['AITOP_COWORK_HOME', coworkEnv], envProblem: true, envExpect: 'cfg.agyAppEnv' },
   // 모아 볼 원격 (#308): SSH 호스트 또는 wsl:<배포판> 배열, 1~16개. --remote 가 덮고 --no-remote 는 끈다 (null).
   remotes: { ok: remoteList, expect: 'cfg.remotes', def: null },
+  // 모델별 설정 가격 (#457, pricing.mjs setCustomPrices). 설정 파일에만 있다. 항목별로 검사한다 (clean).
+  prices: { clean: checkPrices, def: null },
+  // 화면 크기 단계 기준 (#454, ui/stage.mjs). 설정 파일에만 있다. 항목별로 검사한다 (clean). null 이면 기본값 (100x30, 60x16).
+  layout: { clean: checkLayout, def: null },
 };
 
 // Windows 는 XDG_CONFIG_HOME 이 없으면 %APPDATA%\aitop\config.json.
@@ -222,7 +292,11 @@ export function readConfigFile(path, { uid = process.getuid?.(), platform = proc
   for (const [key, value] of Object.entries(obj)) {
     const spec = Object.hasOwn(KEYS, key) ? KEYS[key] : null;
     if (!spec) res.problems.push(t('cfg.unknownKey', { key: show(key) }));
-    else if (!spec.ok(value)) res.problems.push(t('cfg.badValue', { key, value: show(value), expect: expectText(spec.expect) }));
+    else if (spec.clean) {
+      const c = spec.clean(value);
+      res.problems.push(...c.problems);
+      if (c.value !== undefined) res.values[key] = c.value;
+    } else if (!spec.ok(value)) res.problems.push(t('cfg.badValue', { key, value: show(value), expect: expectText(spec.expect) }));
     else res.values[key] = value;
   }
   // 응답 대기 때 실행할 명령은 다른 사용자가 바꿀 수 없는 파일에서만 받는다.
@@ -275,9 +349,31 @@ export function resolveConfig({ flags = {}, env = process.env, file } = {}) {
 export function configText(cfg) {
   const out = [t('cfg.file', { path: stripControl(cfg.path), state: t(cfg.exists ? 'cfg.exists' : 'cfg.missing') }), ''];
   for (const [key, { value, source }] of Object.entries(cfg.values)) {
+    // 설정 가격은 모델 수만 이 줄에 적고, 모델별 단가는 아래에 따로 적는다.
+    if (key === 'prices') {
+      const n = value ? Object.keys(value).length : 0;
+      out.push(`${key.padEnd(14)}${(n ? t('cfg.priceCount', { n }) : '-').padEnd(12)} ${source}`);
+      continue;
+    }
+    // 크기 단계 기준은 기본값과 합쳐 full=100x30,mini=60x16 처럼 적는다.
+    if (key === 'layout') {
+      const v = Object.entries(layoutLimits(value)).map(([k, [w, h]]) => `${k}=${w}x${h}`).join(',');
+      out.push(`${key.padEnd(14)}${v.padEnd(12)} ${source}`);
+      continue;
+    }
     // 배열(notify 의 종류, 기록 폴더)은 waiting,done 처럼 쉼표로 잇는다.
-    const v = value == null ? (key === 'theme' ? 'auto' : '-') : typeof value === 'string' ? JSON.stringify(value) : Array.isArray(value) ? stripControl(value.join(',')) : String(value);
+    const v = value == null ? (key === 'theme' || key === 'color' ? 'auto' : '-') : typeof value === 'string' ? JSON.stringify(value) : Array.isArray(value) ? stripControl(value.join(',')) : String(value);
     out.push(`${key.padEnd(14)}${v.padEnd(12)} ${source}${cfg.values[key].env ? ` (${cfg.values[key].env})` : ''}`);
+  }
+  // 설정 가격을 쓰는 중이면 모델마다 덮어쓰기·추가와 단가를 보인다 (#457).
+  const prices = cfg.values.prices?.value;
+  if (prices && Object.keys(prices).length) {
+    out.push('', t('cfg.pricesUsed'));
+    // 다듬어 찾는 이름이 다르면 그 이름도 보인다 (claude-opus-5-5-latest → claude-opus-5-5).
+    for (const [model, e] of Object.entries(prices)) {
+      const key = priceKey(model);
+      out.push(`  ${stripControl(model)}${key !== model ? ` → ${stripControl(key)}` : ''}  ${t(knownModel(model) ? 'cfg.priceOverride' : 'cfg.priceAdded')}  ${stripControl(JSON.stringify(e))}`);
+    }
   }
   if (cfg.problems.length) out.push('', ...cfg.problems.map((p) => `! ${stripControl(p)}`));
   return out.join('\n');

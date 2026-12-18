@@ -25,9 +25,18 @@ export const CACHE_ROOT = ROOT;
 export const PARENTS_FILE = 'sdk-parents.json';
 // 첫 실행 토스트를 본 적 있음 (hints.mjs, #375). 이것도 버전 폴더 밖에 두고 지우지 않는다.
 export const HINTS_NAME = 'hints.json';
-const NAME = `v${VERSION}-${PRICE_TAG}`;
-const DIR = join(ROOT, NAME);
-export const CACHE_DIR = DIR;
+// 폴더 이름은 PRICE_TAG 를 따른다. 설정 가격(#457)을 정하면 PRICE_TAG 가 바뀌므로(pricing.mjs setCustomPrices) 쓸 때마다 다시 맞춘다.
+// 이 모듈은 설정을 읽기 전에 불러와지므로(cli/args.mjs → report.mjs) 불러올 때의 값으로 굳히지 않는다.
+let NAME;
+let DIR;
+export let CACHE_DIR;
+function syncDir() {
+  const name = `v${VERSION}-${PRICE_TAG}`;
+  if (name === NAME) return;
+  NAME = name;
+  DIR = CACHE_DIR = join(ROOT, NAME);
+}
+syncDir();
 const dirty = new Map();
 let cleaned = false;
 
@@ -36,6 +45,7 @@ const STALE_DIR_MS = 7 * 24 * 3600 * 1000;
 
 function removeOldDirs() {
   cleaned = true;
+  syncDir();
   try {
     for (const d of readdirSync(ROOT)) {
       // summary.json(--line 용 요약, summary.mjs)은 버전 폴더 밖에 두고 여기서 지우지 않는다. 남은 임시 파일은 일주일 뒤 지운다.
@@ -63,6 +73,7 @@ const keyOf = (path, kind) => createHash('sha1').update(`${kind}\0${path}`).dige
 // stat: false 면 기록 파일을 stat 하지 않고 돌려준다. 부르는 쪽이 나중에 본 stat 으로 ino 를 견줘야 한다
 // (agy 앱 폴더는 /mnt/c 라 stat 이 느려, 장부가 서명을 볼 때의 stat 을 나눠 쓴다, #362).
 export function loadCache(path, kind = '', { stat = true } = {}) {
+  syncDir();
   try {
     const c = JSON.parse(readFileSync(join(DIR, keyOf(path, kind) + '.json'), 'utf8'));
     if (!stat) return c.path === path ? c : null;
@@ -82,6 +93,7 @@ export function markDirty(path, snapshot, kind = '') {
 
 export function flushCache() {
   if (!dirty.size) return;
+  syncDir();
   try {
     mkdirSync(DIR, { recursive: true, mode: 0o700 });
   } catch (e) {

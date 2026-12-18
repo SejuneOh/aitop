@@ -11,7 +11,7 @@ if (slAt >= 0 && (dashAt < 0 || slAt < dashAt)) {
 }
 
 const { readFileSync } = await import('node:fs');
-const { configJson, configPath, configText, parseRemote, readConfigFile, resolveConfig, THEME_VALUES } = await import('../src/config.mjs');
+const { COLOR_VALUES, configJson, configPath, configText, parseRemote, readConfigFile, resolveConfig, THEME_VALUES } = await import('../src/config.mjs');
 const { langOption, pickLang, setLang, t } = await import('../src/i18n.mjs');
 const { notifyOptions } = await import('../src/notify.mjs');
 const { mask, setAmbiguous, stripControl } = await import('../src/text.mjs');
@@ -38,13 +38,19 @@ if (parsed.error) {
   process.stderr.write(`aitop: ${parsed.error}\n`);
   process.exit(2);
 }
-const { cli, budget, line, report, remote: remoteOpt, theme, args, helpAll, flag, notifyFlag, onWaitingFlag } = parsed;
-// 사용자가 준 NO_COLOR. 아래에서 파이프 출력이면 NO_COLOR 를 켜므로 그 전에 읽어 둔다 (tmux 의 #() 는 TTY 가 아니다).
-const userNoColor = Boolean(process.env.NO_COLOR);
+const { cli, budget, line, report, remote: remoteOpt, theme, color, args, helpAll, flag, notifyFlag, onWaitingFlag } = parsed;
 
-// 옵션 > 환경 변수 > 설정 파일 > 기본값. 잘못된 --theme 값은 아래에서 모르는 옵션으로 알린다.
-const config = resolveConfig({ flags: { theme: THEME_VALUES.includes(theme) ? theme : undefined, colorBlind: flag('color-blind'), bell: flag('bell'), showRequests: flag('show-requests'), all: flag('all'), debug: flag('debug'), skipFocused: flag('skip-focused'), notify: notifyFlag, onWaiting: onWaitingFlag, budgetDay: budget.value, lang: langOpt.value, remotes: remoteOpt.value }, file: cfgFile });
+// 옵션 > 환경 변수 > 설정 파일 > 기본값. 잘못된 --theme·--color 값은 아래에서 모르는 옵션으로 알린다.
+const config = resolveConfig({ flags: { theme: THEME_VALUES.includes(theme) ? theme : undefined, color: COLOR_VALUES.includes(color) ? color : undefined, colorBlind: flag('color-blind'), bell: flag('bell'), showRequests: flag('show-requests'), all: flag('all'), debug: flag('debug'), skipFocused: flag('skip-focused'), notify: notifyFlag, onWaiting: onWaitingFlag, budgetDay: budget.value, lang: langOpt.value, remotes: remoteOpt.value }, file: cfgFile });
 const opt = Object.fromEntries(Object.entries(config.values).map(([k, v]) => [k, v.value]));
+// 색 깊이 (#456): none 은 NO_COLOR 와 같다. 24비트·256·16 은 AITOP_COLOR 로 화면 모듈(ui/theme.mjs)에 넘기고, auto(null)면 지워 자동 감지로 간다.
+if (opt.color === 'none') process.env.NO_COLOR = '1';
+else if (opt.color) process.env.AITOP_COLOR = opt.color;
+else delete process.env.AITOP_COLOR;
+// 사용자가 준 NO_COLOR(--color none 포함). 아래에서 파이프 출력이면 NO_COLOR 를 켜므로 그 전에 읽어 둔다 (tmux 의 #() 는 TTY 가 아니다).
+const userNoColor = Boolean(process.env.NO_COLOR);
+// 설정 가격(#457)은 캐시·장부를 읽기 전에 정한다. 가격 지문(PRICE_TAG)이 바뀌어 캐시 폴더와 월별 보관함이 설정 가격으로 다시 계산된다.
+if (opt.prices) (await import('../src/pricing.mjs')).setCustomPrices(opt.prices);
 // 알림은 설정 파일 값(onWaiting 은 권한 검사를 통과한 것만)을 깔고 명령줄 옵션이 덮는다.
 const fromFile = (k) => (config.values[k].source === 'file' ? config.values[k].value : undefined);
 const alerts = notifyOptions(cliArgs, { notify: fromFile('notify'), onWaiting: fromFile('onWaiting') });
@@ -81,8 +87,8 @@ process.on('unhandledRejection', (reason) => {
 // --help 문구는 i18n.mjs 의 hsum.*(요약)와 hall.*(--help all) 블록을 help.mjs 의 helpText 가 이어 붙인다.
 const HELP = () => helpText({ all: helpAll, logo: BRAND.logo, logPath: logPath(), configPath: config.path });
 
-// 값이 빠진 --theme, 잘못된 --theme 값, 모르는 옵션은 여기서 알리고 2 로 끝낸다.
-const bad = unknownMessage({ args, theme });
+// 값이 빠진 --theme·--color, 잘못된 값, 모르는 옵션은 여기서 알리고 2 로 끝낸다.
+const bad = unknownMessage({ args, theme, color });
 if (bad) {
   process.stderr.write(bad);
   process.exit(2);
@@ -132,13 +138,13 @@ if ((cli.notify || cli.onWaiting) && (args.has('--once') || args.has('--json') |
   process.stderr.write(`aitop: ${t('cli.notifyLiveOnly')}\n`);
 }
 
-const { checkTools, doctorText, toolsJson } = await import('../src/doctor.mjs');
+const { checkTools, colorCheck, doctorText, toolsJson } = await import('../src/doctor.mjs');
 if (mode === 'doctor') {
   // 진단은 한 번 돌고 끝나므로 Windows 의 첫 PowerShell CIM 호출을 더 오래 기다린다 (procs.mjs WIN_DOCTOR_TIMEOUT_MS).
   const { setFirstScanTimeout, WIN_DOCTOR_TIMEOUT_MS } = await import('../src/procs.mjs');
   setFirstScanTimeout(WIN_DOCTOR_TIMEOUT_MS);
   const { limitsCheck } = await import('../src/limits.mjs');
-  const result = { ...checkTools(), config: configJson(config), log: { on: log.on, path: log.path }, remotes: (opt.remotes ?? []).map((n) => parseRemote(n)?.name).filter(Boolean), limits: limitsCheck() };
+  const result = { ...checkTools(), color: colorCheck({ noColor: userNoColor }), config: configJson(config), log: { on: log.on, path: log.path }, remotes: (opt.remotes ?? []).map((n) => parseRemote(n)?.name).filter(Boolean), limits: limitsCheck() };
   await printAndExit(args.has('--json') ? JSON.stringify({ version: VERSION, ...result, tools: toolsJson(result.tools) }, null, 2) : doctorText(result, VERSION));
 }
 
@@ -161,6 +167,9 @@ const { osc52, resumeCmd } = await import('../src/resume.mjs');
 const { whereAction, focusAction, keepAlerts } = await import('../src/where.mjs');
 const { firstRunDue, markFirstRun } = await import('../src/hints.mjs');
 const { finishProf, noteDraw, prof, profPath, recordTick, startProf, timed } = await import('../src/prof.mjs');
+const { createProcStat, wantsResources } = await import('../src/procstat.mjs');
+// 세션별 CPU·메모리 (#459). 실시간 화면은 그 값을 보이는 화면이 있을 때만(wantsResources), --json 은 수집 전후 두 표본으로 잰다.
+const procStat = createProcStat();
 
 // --remote (#308): 원격을 켰을 때만 remote.mjs 를 불러온다 (--report·--line 은 위에서 이미 끝났다).
 // 폴러가 뒤에서 원격마다 aitop --json 을 부르고, refresh 가 그 마지막 결과를 로컬 세션 뒤에 붙인다.
@@ -189,6 +198,11 @@ const TICK_MS = 60;
 const CATCH_UP_MS = 15;
 // 처음 읽는 동안은 캐시를 자주 저장해, 도중에 끝내도 읽은 만큼은 남게 한다.
 const LOADING_FLUSH_MS = 3000;
+// 7일 장부 (#462): 실시간 화면은 갱신 안에서 읽지 않고, 갱신 사이 빈 때에 시간 한도(20ms)씩 나눠 읽는다 (ledger-run.mjs).
+// 갱신은 마지막으로 계산된 값을 쓴다. 한 조각의 읽기 바이트 한도는 예전 갱신 안의 장부 몫(세션 한도의 1/3)과 같다.
+const { createLedgerRunner } = await import('../src/ledger-run.mjs');
+const ledgerRun = once ? null : createLedgerRunner({ bytes: TICK_BUDGET / 3, onError: (err) => debug('aitop', 'usage', err) });
+const ledgerUsage = () => ledgerRun.usage;
 
 const attention = createAttention();
 let tools = null;
@@ -211,10 +225,12 @@ const eventWatch = notifier && eventKinds.length ? createEventWatch({ doneMs: op
 // throttle: 주기 갱신(tick)에서만 참이다. 로딩 중에는 loading.mjs 의 admit 이 허락할 때만 화면 데이터를 바꾼다.
 // 알림(벨·--notify·--on-waiting)은 화면에 올리지 않은 갱신에서도 그대로 돈다. 돌려주는 값은 화면 데이터를 바꿨는지.
 function refreshNow({ throttle = false } = {}) {
-  const data = collect({ showEnded: view.showEnded, selectedId: view.selectedId, budgetBytes: once ? Infinity : TICK_BUDGET, budgetMs: once ? Infinity : TICK_MS, prof: prof.on, tabs: !once });
+  const data = collect({ showEnded: view.showEnded, selectedId: view.selectedId, budgetBytes: once ? Infinity : TICK_BUDGET, budgetMs: once ? Infinity : TICK_MS, prof: prof.on, tabs: !once, ledger: ledgerRun ? ledgerUsage : null });
+  if (ledgerRun?.error) data.errors.push(`usage: ${ledgerRun.error.message}`);
   if (prof.on) profRun.data = data;
   // 원격 결과를 붙인다. 새로 붙은 원격의 세션은 응답 대기 알림의 기준선으로만 넣는다 (remote.mjs mergeRemote).
   if (poller) timed('remote', () => mergeRemote(data, poller, waitWatch));
+  if (!once && wantsResources(view)) sampleResources(data.sessions);
   // 준비 완료를 먼저 정해, 처음 고르는 세션도 이번 갱신의 정렬을 따르게 한다.
   if (!once) latchReady(loading, data.sessionsMore);
   if (!data.sessions.some((s) => s.id === view.selectedId)) {
@@ -256,6 +272,18 @@ function refreshNow({ throttle = false } = {}) {
 }
 let lastMore = false;
 
+// 세션별 CPU·메모리 표본 한 번 (#459). 실패해도 화면 갱신은 막지 않는다.
+function sampleResources(sessions) {
+  try {
+    timed('resources', () => {
+      procStat.sample(sessions);
+      procStat.attach(sessions);
+    });
+  } catch (err) {
+    debug('aitop', 'resources', err);
+  }
+}
+
 // AITOP_PROF (#372): 갱신 한 번의 시간을 잰다. 주기 갱신은 그리기까지 끝난 tick() 끝에서, 키가 부른 갱신은 바로 한 줄 쓴다.
 const profRun = { start: 0, refreshMs: 0, shown: false, data: null };
 // syncMs: 이 갱신이 루프를 막은 시간. 주기 갱신은 그리기까지 넣고, 키 갱신은 refresh 까지 (그리기는 다음 줄로 간다).
@@ -272,7 +300,10 @@ function refresh(o = {}) {
 function writeProf(cause, syncMs = profRun.refreshMs) {
   if (!prof.on) return;
   const d = profRun.data;
-  recordTick({ start: profRun.start, cause, ready: loading.ready, more: d?.more, shown: profRun.shown, sessions: d?.sessions.length ?? 0, syncMs, refreshMs: profRun.refreshMs, collectMs: d?.prof?.ms ?? 0, budgets: d?.prof?.budgets });
+  // 장부는 갱신 밖에서 읽으므로 (#462) 그 시간은 이 줄의 usage 에만 들고 syncMs 에는 들지 않는다 (막힘은 루프 지연 lag 에 보인다).
+  // 읽은 바이트·남은 한도는 마지막 조각의 것이다.
+  const budgets = ledgerRun?.budget ? { ...d?.prof?.budgets, usage: ledgerRun.budget } : d?.prof?.budgets;
+  recordTick({ start: profRun.start, cause, ready: loading.ready, more: d?.more, shown: profRun.shown, sessions: d?.sessions.length ?? 0, syncMs, refreshMs: profRun.refreshMs, collectMs: d?.prof?.ms ?? 0, budgets });
 }
 
 // 키 줄 왼쪽에 잠깐 보이는 알림 (y 복사 결과, 알림 켜기 힌트). ms 가 지나면 지운다.
@@ -316,7 +347,16 @@ function select(id) {
 if (once) {
   // --once·--json 은 모든 원격이 끝날 때(원격마다 최대 20초)까지 기다린 뒤 낸다.
   if (poller) await poller.pollAll();
+  // --json 의 세션별 CPU·메모리 (#459): 수집 전에 CPU 시간을 받아 두고, 수집이 끝난 뒤 한 번 더 재 그 사이 평균을 낸다 (기다리지 않는다).
+  const jsonOut = args.has('--json');
+  if (jsonOut) procStat.prime();
   refresh();
+  if (jsonOut) {
+    await procStat.settle();
+    procStat.sample(view.data.sessions, { force: true });
+    await procStat.settle();
+    procStat.attach(view.data.sessions);
+  }
   flushCache();
   // --line 이 작업 중 수를 낼 수 있게 요약을 남긴다 (summary.mjs).
   // 원격 세션(#308)은 --line 이 다루지 않으므로 요약에 넣지 않는다.
@@ -326,7 +366,7 @@ if (once) {
   const H = process.stdout.rows || size(process.env.LINES) || 40;
   // 터미널이 아니면(파이프·파일) 높이 맞춤 빈 줄과 쓸 수 없는 키 안내를 빼고 내용만 낸다 (#292).
   const screen = () => (process.stdout.isTTY ? render(view, W, H) : pipeLines(render(view, W, H)));
-  await printAndExit(args.has('--json') ? JSON.stringify(toJson(view.data, VERSION, { showRequests, budgetDay: opt.budgetDay, tools: view.tools }), null, 2) : screen().join('\n'));
+  await printAndExit(args.has('--json') ? JSON.stringify(toJson(view.data, VERSION, { showRequests, budgetDay: opt.budgetDay, tools: view.tools, resources: procStat.method }), null, 2) : screen().join('\n'));
 }
 
 const out = process.stdout;
@@ -341,6 +381,15 @@ if (process.platform === 'linux') {
   view.wsl = isWsl();
 }
 const monTimer = monitorTimer({ onFrame: () => draw() });
+// Overview 대시보드 (#480): 실시간 화면에서만 켠다 (--once·파이프 출력은 위에서 이미 끝나 지금 표 그대로다). 켤 때마다 대시보드부터 (Q3, 저장하지 않음).
+const { atOverview } = await import('../src/ui/route.mjs');
+const { createSelfStat, createSysHistory } = await import('../src/reshistory.mjs');
+view.overview = true;
+view.layout = opt.layout ?? null;
+view.panel = 0;
+// 리소스 패널의 PC 표본 이력(메모리에만, 상한 있는 링버퍼)과 aitop 자신. 대시보드가 보일 때만 잰다.
+const sysHistory = createSysHistory();
+const selfStat = createSelfStat();
 let last = '';
 let lastTitle = '';
 // 스피너처럼 움직이는 표시가 있을 때만 120ms 마다 다시 그린다. 없으면 데이터 갱신·키 입력·창 크기 변경 때만 그린다.
@@ -358,6 +407,9 @@ function draw() {
   // 모니터 위에 도움말(?)이 열려 있으면 시계 타이머를 멈추고, 닫히면 다시 켠다.
   monTimer.sync(clockRedraw(view));
   if (view.monitor) view.sys = sampler.view();
+  // 대시보드가 보이면 다음 갱신부터 PC·세션별 리소스를 잰다 (보이지 않으면 재지 않는다). 패널 값은 마지막 표본.
+  view.wantResources = atOverview(view, out.columns, out.rows);
+  if (view.wantResources) view.res = { sys: sampler.view().latest, history: sysHistory.list(), self: selfStat.latest(), method: procStat.method, wsl: view.wsl };
   // 키 처리가 지금 배치(layout.mjs)를 알 수 있게 마지막으로 그린 화면 크기를 남긴다.
   view.rows = out.rows;
   view.cols = out.columns;
@@ -414,6 +466,7 @@ restore = () => {
 };
 
 function quit() {
+  ledgerRun?.stop();
   poller?.stop();
   notifier?.killAll();
   leaveScreen();
@@ -566,7 +619,12 @@ stdin.on('data', (key) => {
 // 모니터 수집 한 번. 실패해도 화면 갱신은 막지 않는다.
 function sampleSys(force = false) {
   try {
-    timed('sysstat', () => sampler.tick(view, { force }));
+    timed('sysstat', () => {
+      if (!sampler.tick(view, { force })) return;
+      if (!view.wantResources) return;
+      sysHistory.push(sampler.view().latest);
+      selfStat.sample();
+    });
   } catch (err) {
     debug('aitop', 'sysstat', err);
   }
@@ -580,7 +638,9 @@ function tick() {
   sampleSys();
   if (loading.ready && view.data) writeSummaryThrottled(view.data.sessions.filter((s) => !s.host));
   const more = lastMore;
-  if (more ? Date.now() - lastFlush > LOADING_FLUSH_MS : Date.now() - lastFlush > 15_000) {
+  // 7일 장부를 따라잡는 중('집계 중')에도 캐시를 자주 저장한다 (예전에는 장부 한도 소진이 more 에 들어 있었다).
+  const settlingLedger = view.data?.usage?.loading != null;
+  if (more || settlingLedger ? Date.now() - lastFlush > LOADING_FLUSH_MS : Date.now() - lastFlush > 15_000) {
     flushCache();
     lastFlush = Date.now();
   }
@@ -590,6 +650,8 @@ function tick() {
   setTimeout(tick, more ? CATCH_UP_MS : 1000);
 }
 
+// 장부 첫 조각은 첫 갱신 전에 돌아, 첫 화면부터 (집계 중이라도) 사용량 값이 있게 한다.
+ledgerRun.start(0);
 setTimeout(tick, 30);
 // 원격은 화면에 들어간 뒤 뒤에서 부른다. 결과는 다음 갱신(1초 안)에 붙는다.
 poller?.start();

@@ -604,6 +604,7 @@ export function collectClaude({ showEnded, budget, selectedId, now = Date.now() 
       updatedAt: mtime,
       ...sessionTotals(t, sub),
       events: t?.events ?? [],
+      series: t?.series ?? [],
       members: status === 'ended' ? [] : members,
     });
   }

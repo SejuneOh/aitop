@@ -19,10 +19,12 @@ const OLD_OPTIONS = [...OLD_KNOWN.filter((o) => o.startsWith('--')), '--theme', 
 
 // 표로 옮긴 뒤 끝에 더한 옵션 (#428). 예전 순서는 그대로 앞에 둔다.
 const ADDED = ['--skip-focused', '--no-skip-focused'];
+// 값을 받는 옵션이라 KNOWN 에는 없고 제안 후보에만 끝에 더한다 (#456).
+const ADDED_VALUE = ['--color'];
 
 test('표에서 만든 KNOWN 과 제안 후보가 예전 배열과 같다 (순서 포함)', () => {
   assert.deepEqual([...KNOWN], [...OLD_KNOWN, ...ADDED]);
-  assert.deepEqual(SUGGEST, [...OLD_OPTIONS, ...ADDED]);
+  assert.deepEqual(SUGGEST, [...OLD_OPTIONS, ...ADDED, ...ADDED_VALUE]);
 });
 
 test('표의 행: 이름은 겹치지 않고, 값·꺼내는 곳은 정해진 값만', () => {
@@ -30,7 +32,7 @@ test('표의 행: 이름은 겹치지 않고, 값·꺼내는 곳은 정해진 �
   for (const o of OPTION_TABLE) {
     assert.match(o.name, /^--[a-z][a-z-]*$/, o.name);
     assert.ok([null, 'required', 'optional'].includes(o.value), o.name);
-    assert.ok(['bin', 'lang', 'notify', 'budget', 'line', 'report', 'remote', 'theme', 'statusline'].includes(o.by), o.name);
+    assert.ok(['bin', 'lang', 'notify', 'budget', 'line', 'report', 'remote', 'theme', 'color', 'statusline'].includes(o.by), o.name);
     if (o.short) assert.match(o.short, /^-[a-z]$/, o.name);
   }
 });
@@ -100,7 +102,11 @@ test('표의 value 칸이 꺼내는 모듈(by)의 동작과 맞는다', () => {
     const p = parseCli(a);
     return { error: p.theme === '' ? 'missing' : undefined, rest: p.rest };
   };
-  const BY = { lang: langOption, notify: (a) => notifyOptions(a), budget: budgetDayOption, line: lineOption, report: reportOption, remote: remoteOption, theme };
+  const color = (a) => {
+    const p = parseCli(a);
+    return { error: p.color === '' ? 'missing' : undefined, rest: p.rest };
+  };
+  const BY = { lang: langOption, notify: (a) => notifyOptions(a), budget: budgetDayOption, line: lineOption, report: reportOption, remote: remoteOption, theme, color };
   for (const o of OPTION_TABLE) {
     if (o.by === 'bin') {
       assert.equal(o.value, null, o.name);

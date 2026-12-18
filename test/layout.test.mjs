@@ -96,13 +96,13 @@ test('80x24 에서 세션이 넘쳐도 위로 밀린 대기·멈춤 세션 행�
   }
 });
 
-test('대기·멈춤이 표 줄보다 많으면 가려진 수를 (대기 N · 멈춤 M) 괄호 하나로, 0 인 항목은 빼고 센다', () => {
+test('응답 대기·멈춤이 표 줄보다 많으면 가려진 수를 (응답 N · 멈춤 M) 괄호 하나로, 0 인 항목은 빼고 센다', () => {
   const list = [...Array.from({ length: 6 }, (_, i) => waiting(`w${i}`)), stopped('s1'), stopped('s2'), ...Array.from({ length: 8 }, (_, i) => mk(`n${i}`))];
   const text = screen(list, 80, 12).join('\n');
-  assert.match(text, /… \+\d+ 세션 \(대기 \d+ · 멈춤 2\) {2}↑↓ 로 이동/);
+  assert.match(text, /… \+\d+ 세션 \(응답 \d+ · 멈춤 2\) {2}↑↓ 로 이동/);
   const onlyWaiting = [...Array.from({ length: 8 }, (_, i) => waiting(`w${i}`)), ...Array.from({ length: 4 }, (_, i) => mk(`n${i}`))];
   const t2 = screen(onlyWaiting, 80, 12).join('\n');
-  assert.match(t2, /… \+\d+ 세션 \(대기 \d+\) {2}↑↓ 로 이동/);
+  assert.match(t2, /… \+\d+ 세션 \(응답 \d+\) {2}↑↓ 로 이동/);
   assert.doesNotMatch(t2, /멈춤 0/);
 });
 
