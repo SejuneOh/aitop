@@ -287,6 +287,8 @@ function tableKey(view, key, act) {
   }
   if (key === 'v') return enterArtifacts(view, act);
   if (key === '/') {
+    // 검색은 세션 표에서 한다. 대시보드 크기에서 상세·목록(표를 켜지 않고 대시보드에서 연 것)이면 표를 켠다 (#480).
+    if (overviewOn(view)) view.table = true;
     view.searching = true;
     view.filter = '';
     toTable(view);
@@ -459,8 +461,9 @@ function overviewKey(view, key, act) {
 }
 
 // Overview 에서 연 세션 표 (#480): Esc·h 는 검색어가 있으면 지우고, 없으면 대시보드로 돌아간다. 나머지는 표 그대로.
+// 창이 대시보드 크기보다 작으면 돌아갈 대시보드가 없어 표 상태를 그대로 둔다 (다시 키우면 표가 남아 있다).
 function sessionsKey(view, key, act) {
-  if (isBack(key) && !view.filter) {
+  if (isBack(key) && !view.filter && overviewOn(view)) {
     view.table = false;
     return;
   }

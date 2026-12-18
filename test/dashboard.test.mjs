@@ -350,3 +350,39 @@ test('PC 표본은 모니터가 열려 있거나 대시보드가 보일 때만 �
   assert.equal(s.tick({ monitor: true }), true);
   assert.equal(n, 2);
 });
+
+test('대시보드에서 연 상세에서 / 는 세션 표의 검색으로 간다 (Overview 위에서 검색하지 않는다)', () => {
+  const v = live();
+  const a = act();
+  onKey(v, KEY.enter, a);
+  assert.equal(screenOf(v), 'detail');
+  onKey(v, '/', a);
+  assert.equal(v.searching, true);
+  assert.equal(screenOf(v), 'table');
+  for (const k of 'zzz') onKey(v, k, a);
+  onKey(v, KEY.enter, a);
+  assert.equal(v.filter, 'zzz');
+  assert.equal(screenOf(v), 'table', '검색을 마쳐도 걸러진 표에 남는다');
+  onKey(v, KEY.esc, a);
+  assert.equal(v.filter, '');
+  onKey(v, KEY.esc, a);
+  assert.ok(atOverview(v, 120, 36));
+});
+
+test('작은 화면에서 연 세션 표의 Esc 는 표 상태를 바꾸지 않는다 (대시보드가 없다)', () => {
+  const v = live();
+  const a = act();
+  onKey(v, '1', a);
+  assert.equal(screenOf(v), 'table');
+  // 창을 90x25 로 줄였다.
+  v.cols = 90;
+  v.rows = 25;
+  onKey(v, KEY.esc, a);
+  assert.equal(v.table, true);
+  // 다시 키우면 그대로 표이고, 그때 Esc 가 대시보드로.
+  v.cols = 120;
+  v.rows = 36;
+  assert.equal(screenOf(v), 'table');
+  onKey(v, KEY.esc, a);
+  assert.ok(atOverview(v, 120, 36));
+});
