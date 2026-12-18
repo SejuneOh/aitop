@@ -647,6 +647,13 @@ export const STRINGS = {
     'hdr.netLong': '캐시 제외',
     'hdr.netShort': '캐시제외',
     'hdr.cfgPrice': '·설정가',
+    // Overview 머리줄 경로와 섹션 탭 (#474). 경로 맨 앞은 두 언어 모두 Overview.
+    'ov.root': 'Overview',
+    'ov.dashboard': '대시보드',
+    'sec.progress': { long: '진행 상황', short: '진행' },
+    'sec.cost': '비용',
+    'sec.resources': { long: '컴퓨터 리소스', short: '리소스' },
+    'sec.limits': { long: '한도·컨텍스트', short: '한도' },
 
     'tools.missing': '미설치',
     'tools.hiddenMissing': '미설치: {list}',
@@ -1371,6 +1378,12 @@ export const STRINGS = {
     'hdr.netLong': 'no cache',
     'hdr.netShort': 'no cache',
     'hdr.cfgPrice': '·custom',
+    'ov.root': 'Overview',
+    'ov.dashboard': 'Dashboard',
+    'sec.progress': 'Progress',
+    'sec.cost': 'Cost',
+    'sec.resources': { long: 'Resources', short: 'Res' },
+    'sec.limits': { long: 'Limits·Context', short: 'Limits' },
 
     'tools.missing': 'not installed',
     'tools.hiddenMissing': 'not installed: {list}',
