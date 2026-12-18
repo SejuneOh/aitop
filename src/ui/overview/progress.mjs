@@ -9,9 +9,10 @@
 // 사람 손이 필요한 세션: 응답 대기(◆, callsYou) → 오류로 멈춤(!, isStopped) → 프롬프트 캐시 1분 안에 만료(○, cacheState warn) 순.
 //   비용 급증(▲)은 세션별 시간당 비용 신호가 지금 수집에 없어서 넣지 않는다 (▲ 는 표에서 '비용이 가장 큰 두 세션' 뜻이라 따로 쓰지도 않는다).
 // 최근 사건: 세션 행의 events(글 있는 지시·도구·응답, 세션당 최근 40개)에 series(#461)의 글 없는 사건(대기 시작·오류·작업 끝)을 더해 최신 순.
-// 줄이 모자라면 최근 사건 → 작업 중 → 상태 수 줄 → 사람 손 구획 제목 순으로 줄이고, 사람 손이 필요한 세션 행은 끝까지 남긴다.
+// 줄이 모자라면 최근 사건 → 작업 중 → 상태 수 줄 순으로 줄이고, 사람 손이 필요한 세션 행은 끝까지 남긴다.
+// 그래도 사람 손 행이 다 들어가지 않으면 숨은 수를 구획 제목 오른쪽 +N (한 줄뿐이면 '… +N' 줄)으로 늘 보인다.
 // 색이 없어도(NO_COLOR) 상태는 기호와 말이 함께 있어 읽힌다. 선택 행은 ▌ 표시로 갈린다.
-import { fmtAgo, width } from '../../text.mjs';
+import { ellipsis, fmtAgo, width } from '../../text.mjs';
 import { PALETTE, PHASE_COLOR } from '../theme.mjs';
 import { cacheState, clip, glyph, hhmm, line, rule, segsWidth } from '../draw.mjs';
 import { glyphs } from '../glyphs.mjs';
@@ -147,6 +148,9 @@ function needRow(x, w, now, selected) {
   return { segs: lr(left, ago(now, x.since), w), bg: sel ? PALETTE.bgSelect : undefined };
 }
 
+// 숨은 사람 손 세션 수만 적는 줄: ' ◆ … +6'. 기호는 가장 급한(첫) 세션의 것.
+const moreRow = (x, n) => ({ segs: [mark(false), x.glyph, { t: ' ' }, { t: `${ellipsis()} ${t('ov.progress.more', { n })}`, fg: x.reason.fg, bold: true }] });
+
 function workRow(x, w, now, frame, selected) {
   const c = cols(w);
   const sel = x.s.id != null && x.s.id === selected;
@@ -184,21 +188,34 @@ export function progressPanel(data, w, h, opts = {}) {
   // 각 구획에 보일 행 수. 처음엔 모두 보이고, 넘치면 정한 순서로 줄인다.
   const show = { counts: 1, needHead: 1, need: Math.max(1, need.length), workHead: work.length ? 1 : 0, work: work.length, recentHead: recent.length ? 1 : 0, recent: recent.length };
   const total = () => Object.values(show).reduce((a, b) => a + b, 0);
-  const cuts = ['recent', 'recentHead', 'work', 'workHead', 'counts', 'needHead', 'need'];
+  const cuts = ['recent', 'recentHead', 'work', 'workHead', 'counts'];
   for (const k of cuts) {
     while (total() > h && show[k] > 0) show[k]--;
     // 행이 다 빠진 구획은 제목도 뺀다.
     if (k === 'recent' && !show.recent) show.recentHead = 0;
     if (k === 'work' && !show.work) show.workHead = 0;
   }
+  // 사람 손 구획: 행이 모두 들어가면 제목을 빼서라도 행을 다 보인다. 들어가지 않으면 숨은 수가 늘 보이게 한다:
+  // 두 줄 이상이면 제목 오른쪽에 +N, 한 줄뿐이면 그 줄이 '… +N' 이다.
+  let needMore = null;
+  if (total() > h) {
+    if (show.need <= h) show.needHead = 0;
+    else if (h >= 2) show.need = h - 1;
+    else {
+      show.needHead = 0;
+      show.need = 0;
+      needMore = need.length;
+    }
+  }
+  const hiddenNeed = need.length ? need.length - show.need : 0;
 
   const rows = [];
   if (show.counts) rows.push(counts);
-  // 사람 손 구획은 제목을 행보다 먼저 빼므로 제목이 있으면 행은 모두 보인다 (남은 수를 적을 일이 없다).
-  if (show.needHead) rows.push(head('ov.progress.need', '', w));
+  if (show.needHead) rows.push(head('ov.progress.need', hiddenNeed > 0 ? t('ov.progress.more', { n: hiddenNeed }) : '', w));
   if (!need.length) {
     if (show.need) rows.push(quiet(t('ov.progress.none')));
   } else for (const x of need.slice(0, show.need)) rows.push(needRow(x, w, now, selected));
+  if (needMore) rows.push(moreRow(need[0], needMore));
   if (show.workHead) rows.push(head('ov.progress.working', work.length > show.work ? t('ov.progress.more', { n: work.length - show.work }) : '', w));
   for (const x of work.slice(0, show.work)) rows.push(workRow(x, w, now, frame, selected));
   if (show.recentHead) rows.push(head('ov.progress.recent', t('ov.progress.all'), w));

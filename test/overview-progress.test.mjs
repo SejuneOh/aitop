@@ -112,14 +112,15 @@ test('progressPanel: en 과 좁은 폭(36)에서도 기호와 말이 함께, 이
 
 test('줄이 모자라면 최근 사건 → 작업 중 → 상태 수 → 구획 제목 순으로 줄이고 사람 손이 필요한 세션은 끝까지 남는다', () => {
   const kinds = (lines) =>
-    lines.map(plain).map((l) => (/^\d\d:\d\d /.test(l) ? 'recent' : /^ ⠋/.test(l) ? 'work' : /^[▌ ][◆!○] /.test(l) ? 'need' : /^── /.test(l) ? 'head' : /^◆/.test(l) ? 'counts' : 'other'));
+    lines.map(plain).map((l) => (/^\d\d:\d\d /.test(l) ? 'recent' : /^ ⠋/.test(l) ? 'work' : /^ [◆!○] … \+/.test(l) ? 'more' : /^[▌ ][◆!○] /.test(l) ? 'need' : /^── /.test(l) ? 'head' : /^◆/.test(l) ? 'counts' : 'other'));
   for (let h = 15; h >= 1; h--) {
     const out = progressPanel(DATA, 56, h);
     assert.ok(out.length <= h, `h=${h}`);
     const k = kinds(out);
     const n = (x) => k.filter((y) => y === x).length;
-    // 사람 손 행은 줄 수가 허락하는 만큼 늘 있다 (3개).
-    assert.equal(n('need'), Math.min(3, h), `h=${h} ${k}`);
+    // 사람 손 행은 다 들어가면 모두(3개), 아니면 제목 +N 아래 남은 줄만큼 (한 줄이면 … +N 줄).
+    assert.equal(n('need'), h >= 3 ? 3 : h - 1, `h=${h} ${k}`);
+    if (h === 1) assert.deepEqual(k, ['more']);
     // 최근 사건이 하나라도 남아 있으면 작업 중 행은 모두 있다.
     if (n('recent')) assert.equal(n('work'), 2, `h=${h}`);
     // 작업 중 행이 남아 있으면 상태 수 줄도 있다.
@@ -130,10 +131,30 @@ test('줄이 모자라면 최근 사건 → 작업 중 → 상태 수 → 구획
   assert.deepEqual(kinds(progressPanel(DATA, 56, 9)), ['counts', 'head', 'need', 'need', 'need', 'head', 'work', 'work']);
   assert.deepEqual(kinds(progressPanel(DATA, 56, 8)), ['counts', 'head', 'need', 'need', 'need', 'head', 'work', 'work']);
   assert.deepEqual(kinds(progressPanel(DATA, 56, 4)), ['head', 'need', 'need', 'need']);
-  assert.deepEqual(kinds(progressPanel(DATA, 56, 2)), ['need', 'need']);
+  assert.deepEqual(kinds(progressPanel(DATA, 56, 3)), ['need', 'need', 'need']);
+  assert.deepEqual(kinds(progressPanel(DATA, 56, 2)), ['head', 'need']);
+  assert.match(plain(progressPanel(DATA, 56, 2)[0]), / \+2 ─$/);
   // 사람 손 세션이 줄보다 많으면 제목까지 빼고 행으로 채운다. 작업 중 행이 잘리면 구획 제목에 남은 수를 적는다.
   const many = { sessions: Array.from({ length: 6 }, (_, i) => ({ ...SESSIONS[0], id: `w${i}`, name: `w${i}`, waitSince: m(10 - i) })), at: AT };
-  assert.equal(progressPanel(many, 56, 5).map(plain).filter((l) => /^ ◆ w/.test(l)).length, 5);
+  // 줄이 모자라 숨는 사람 손 세션이 있으면 그 수가 늘 보인다: 제목 오른쪽 +N, 제목까지 빠지면 마지막 행이 … +N.
+  const five = progressPanel(many, 56, 5).map(plain);
+  assert.match(five[0], /^── 사람 손이 필요한 세션 ─+ \+2 ─$/);
+  assert.equal(five.filter((l) => /^ ◆ w/.test(l)).length, 4);
+  const two = progressPanel(many, 56, 2).map(plain);
+  assert.match(two[0], /^── 사람 손이 필요한 세션 ─+ \+5 ─$/);
+  assert.match(two[1], /^ ◆ w0 /);
+  const one = progressPanel(many, 56, 1).map(plain);
+  assert.equal(one.length, 1);
+  assert.match(one[0], /^ ◆ … \+6 +$/);
+  // 숨는 행이 없으면 제목을 빼서라도 행을 모두 보인다 (6개, 6줄).
+  assert.equal(progressPanel(many, 56, 6).map(plain).filter((l) => /^ ◆ w/.test(l)).length, 6);
+  // 몇 줄이든 보인 사람 손 행 + 적힌 숨은 수 = 전체.
+  for (let h = 1; h <= 9; h++) {
+    const out = progressPanel(many, 56, h).map(plain);
+    const shown = out.filter((l) => /^ ◆ w/.test(l)).length;
+    const hidden = Number(out.join('\n').match(/\+(\d+)/)?.[1] ?? 0);
+    assert.equal(shown + hidden, 6, `h=${h}`);
+  }
   const busy = { sessions: Array.from({ length: 5 }, (_, i) => ({ ...SESSIONS[1], id: `b${i}`, name: `b${i}` })), at: AT };
   const cut = progressPanel(busy, 56, 6).map(plain);
   assert.match(cut[3], /^── 작업 중 ─+ \+3 ─$/);
