@@ -49,8 +49,8 @@ test('56x15 고정 데이터: 한도 두 줄, 컨텍스트 높은 순, 모름 �
     out.map((l) => l.trimEnd()),
     [
       '── Claude 사용 한도 ───────────────────── 상태줄 2m 전 ─',
-      `5시간 ${bar(5, 7)}  41%  17:20 초기화`,
-      `7일   ${bar(10, 2)}  83%  ▲ 80% 이상 · 12/21 09:00 초기화`,
+      `5시간 ${bar(6, 8)}  41%  17:20 초기화`,
+      `7일   ${bar(12, 2)}  83%  80% 이상 · 12/21 09:00 초기화`,
       '── 컨텍스트 ───────────────────────── 세션별 · 높은 순 ─',
       `hq             ${bar(19, 1)}  98%  980k/1.0M`,
       `fix-login      ${bar(16, 4)}  82%  164k/200k`,
@@ -69,7 +69,7 @@ test('영어: 같은 배치, 글만 바뀐다', () => {
   shape(out, 56, 15);
   assert.match(out[0], /^── Claude usage limits ─+ status line 2m ago ─$/);
   assert.match(out[1], /^5h .* 41% {2}resets 17:20 *$/);
-  assert.match(out[2], /^7d .* 83% {2}▲ 80%\+ · resets 12\/21 09:00 *$/);
+  assert.match(out[2], /^7d .* 83% {2}80%\+ · resets 12\/21 09:00 *$/);
   assert.match(out[8], /^unknown 1 · gemini/);
   assert.match(out[10], /^230M · cache hit 88% · in 12\.0M · out 3\.1M/);
   assert.deepEqual(limitsAside(DATA).map((x) => x.t).join(''), '5h 41% · 7d 83%');
@@ -93,13 +93,13 @@ test('한도 없음: 상태줄 연동 안내 한 줄, 오래된 값이면 마지
   assert.match(one[2], /^7일 {3}값 없음 *$/);
 });
 
-test('80%·95% 경계: 79.9 는 표시 없음, 80 은 ▲ 80% 이상(주의색), 94.9 는 주의, 95 는 ▲ 95% 이상(경고색·굵게)', () => {
+test('80%·95% 경계: 79.9 는 표시 없음, 80 은 80% 이상(주의색), 94.9 는 주의, 95 는 95% 이상(경고색·굵게)', () => {
   const row = (p) => plain(limitsPanel({ ...DATA, limits: lim(p, 10) }, 56, 15)[1]);
-  assert.doesNotMatch(row(79.4), /▲/);
-  assert.match(row(80), / 80% {2}▲ 80% 이상 · 17:20 초기화/);
-  assert.match(row(94.9), /▲ 80% 이상/);
-  assert.match(row(95), / 95% {2}▲ 95% 이상 · 17:20 초기화/);
-  assert.match(row(100), /100% {2}▲ 95% 이상/);
+  assert.doesNotMatch(row(79.4), /이상/);
+  assert.match(row(80), / 80% {2}80% 이상 · 17:20 초기화/);
+  assert.match(row(94.9), /80% 이상/);
+  assert.match(row(95), / 95% {2}95% 이상 · 17:20 초기화/);
+  assert.match(row(100), /100% {2}95% 이상/);
   // 색은 표 머리줄(limitSegs)과 같은 BUDGET_COLOR 단계를 쓴다.
   const pctSeg = (p) => limitsAside({ ...DATA, limits: lim(p, null) }).at(-1);
   assert.deepEqual([pctSeg(79.4).fg, pctSeg(79.4).bold], [PALETTE.muted, false]);
@@ -170,7 +170,7 @@ test('좁은 폭·낮은 높이: 줄 폭은 늘 w, 줄 수는 h 이하. 덧붙�
     for (const h of [15, 9, 6, 5, 3, 1]) shape(limitsPanel(DATA, w, h), w, h);
   const w36 = limitsPanel(DATA, 36, 15).map(plain);
   // 7일 줄은 초기화 시각을 빼고 단계 글을 남긴다.
-  assert.match(w36[2], /83% {2}▲ 80% 이상 *$/);
+  assert.match(w36[2], /83% {2}80% 이상 *$/);
   assert.match(w36.at(-1), /^230M · 캐시 적중 88% · 입력 12\.0M *$/);
   // 높이 8 이면 컨텍스트 3줄(머리 + 1행 + 외 N개), 7 이면 가장 높은 세션 하나, 6 이면 컨텍스트를 뺀다.
   const h8 = limitsPanel(DATA, 56, 8).map(plain);
@@ -186,7 +186,7 @@ test('좁은 폭·낮은 높이: 줄 폭은 늘 w, 줄 수는 h 이하. 덧붙�
   assert.equal(limitsPanel(DATA, 56, 3).length, 3);
 });
 
-test('NO_COLOR: 이스케이프 없이 █·░ 막대와 ▲ 글로 단계가 읽힌다 (ko·en)', () => {
+test('NO_COLOR: 이스케이프 없이 █·░ 막대와 글로 단계가 읽히고 ▲ 는 쓰지 않는다 (ko·en)', () => {
   const mod = pathToFileURL(fileURLToPath(new URL('../src/ui/overview/limits.mjs', import.meta.url))).href;
   const i18n = pathToFileURL(fileURLToPath(new URL('../src/i18n.mjs', import.meta.url))).href;
   const code = `
@@ -204,7 +204,8 @@ test('NO_COLOR: 이스케이프 없이 █·░ 막대와 ▲ 글로 단계가 �
     assert.equal(width(l), 56, l);
   }
   assert.match(lines[1], /^5시간 █+░+ {2}41%/);
-  assert.match(lines[2], /96% {2}▲ 95% 이상/);
+  assert.match(lines[2], /96% {2}95% 이상/);
   assert.match(lines[4], /^hq {13}█+░+ {2}98%/);
-  assert.ok(lines.some((l) => /96% {2}▲ 95%\+/.test(l)));
+  assert.ok(lines.some((l) => /96% {2}95%\+/.test(l)));
+  for (const l of lines) assert.doesNotMatch(l, /▲/, l);
 });

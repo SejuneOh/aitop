@@ -1,7 +1,7 @@
 // Overview 패널 4: 한도·컨텍스트·토큰 (#479). 순수 함수만 있고 아직 화면에 붙지 않는다 (붙이기는 #480).
 //   ── Claude 사용 한도 ───────────── 상태줄 2m 전 ─
 //   5시간 ▃▃▃▃▃▃▃▃▃▃▃▃▃▃▃▃  41%  17:20 초기화
-//   7일   ▃▃▃▃▃▃▃▃▃▃▃▃▃▃▃▃  83%  ▲ 80% 이상 · 12/21 09:00 초기화
+//   7일   ▃▃▃▃▃▃▃▃▃▃▃▃▃▃▃▃  83%  80% 이상 · 12/21 09:00 초기화
 //   ── 컨텍스트 ───────────────── 세션별 · 높은 순 ─
 //   fix-login      ▃▃▃▃▃▃▃▃▃▃▃▃▃▃▃▃▃▃▃▃  82%  164k/200k
 //   모름 2개 · gemini, codex
@@ -9,7 +9,8 @@
 //   230M · 캐시 적중 94% · 입력 12M · 출력 3.1M
 // 데이터는 collect 결과(view.data)의 limits(loadLimits 저장값), sessions, usage 를 읽기만 한다.
 // 한도 단계는 표 머리줄(table.mjs limitSegs)과 같다: CAUTION_PCT(80) 이상 주의색, WARN_PCT(95) 이상 경고색, 숫자는 pctText.
-// 색이 없어도(NO_COLOR) 단계가 읽히게 주의·경고에는 ▲ 와 '80% 이상' 글을 붙인다. 컨텍스트 게이지는 표의 CONTEXT 칸과 같은 gauge 다.
+// 색이 없어도(NO_COLOR) 단계가 읽히게 주의·경고에는 '80% 이상'·'95% 이상' 글을 붙인다. 기호는 붙이지 않는다
+// (▲ 는 표에서 '비용이 가장 큰 세션' 뜻이고, 표 머리줄 한도도 기호 없이 색과 숫자만 쓴다). 컨텍스트 게이지는 표의 CONTEXT 칸과 같은 gauge 다.
 import { fmtAgo, fmtTokens, pad, width } from '../../text.mjs';
 import { CAUTION_PCT, WARN_PCT, freshLimits, pctLevel, pctText } from '../../limits.mjs';
 import { cacheHitRate, dayKey, hitText } from '../../sources/common.mjs';
@@ -42,7 +43,7 @@ function windowParts(label, labW, win, now) {
   const level = pctLevel(win.pct);
   const color = BUDGET_COLOR[level] ?? PALETTE.ok;
   const num = { t: ' ' + pad(pctText(win.pct), 4, 'right'), fg: BUDGET_COLOR[level] ?? PALETTE.text, bold: level !== 'ok' };
-  const tag = level === 'ok' ? null : { t: t('ov.limits.over', { g: glyphs().hot, n: level === 'warn' ? WARN_PCT : CAUTION_PCT }), fg: color, bold: level === 'warn' };
+  const tag = level === 'ok' ? null : { t: t('ov.limits.over', { n: level === 'warn' ? WARN_PCT : CAUTION_PCT }), fg: color, bold: level === 'warn' };
   const reset = { t: t('ov.limits.reset', { t: resetText(win.resetsAt, now) }), fg: PALETTE.subtle };
   const dot = { t: ' · ', fg: PALETTE.faint };
   const tails = [tag ? [tag, dot, reset] : [reset], ...(tag ? [[tag]] : []), []];
