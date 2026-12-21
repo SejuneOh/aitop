@@ -381,13 +381,13 @@ if (process.platform === 'linux') {
   view.wsl = isWsl();
 }
 const monTimer = monitorTimer({ onFrame: () => draw() });
-// Overview 대시보드 (#480): 실시간 화면에서만 켠다 (--once·파이프 출력은 위에서 이미 끝나 지금 표 그대로다). 켤 때마다 대시보드부터 (Q3, 저장하지 않음).
-const { atOverview } = await import('../src/ui/route.mjs');
+// 메뉴 탭 (#489): 실시간 화면에서만 켠다 (--once·파이프 출력은 위에서 이미 끝나 탭 줄이 없다). 켤 때마다 세션 탭부터 (저장하지 않음).
+// 설정 layout 은 쓰지 않는다 (--doctor 가 쓰지 않는 설정이라고 알린다).
+const { screenOf } = await import('../src/ui/route.mjs');
 const { createSelfStat, createSysHistory } = await import('../src/reshistory.mjs');
-view.overview = true;
-view.layout = opt.layout ?? null;
-view.panel = 0;
-// 리소스 패널의 PC 표본 이력(메모리에만, 상한 있는 링버퍼)과 aitop 자신. 대시보드가 보일 때만 잰다.
+view.tabs = true;
+view.menu = 'sessions';
+// 리소스 탭의 PC 표본 이력(메모리에만, 상한 있는 링버퍼)과 aitop 자신. 리소스 탭이 보일 때만 잰다.
 const sysHistory = createSysHistory();
 const selfStat = createSelfStat();
 let last = '';
@@ -407,8 +407,8 @@ function draw() {
   // 모니터 위에 도움말(?)이 열려 있으면 시계 타이머를 멈추고, 닫히면 다시 켠다.
   monTimer.sync(clockRedraw(view));
   if (view.monitor) view.sys = sampler.view();
-  // 대시보드가 보이면 다음 갱신부터 PC·세션별 리소스를 잰다 (보이지 않으면 재지 않는다). 패널 값은 마지막 표본.
-  view.wantResources = atOverview(view, out.columns, out.rows);
+  // 리소스 탭이 보이면 다음 갱신부터 PC·세션별 리소스를 잰다 (보이지 않으면 재지 않는다). 패널 값은 마지막 표본.
+  view.wantResources = screenOf(view) === 'section' && view.menu === 'resources';
   if (view.wantResources) view.res = { sys: sampler.view().latest, history: sysHistory.list(), self: selfStat.latest(), method: procStat.method, wsl: view.wsl };
   // 키 처리가 지금 배치(layout.mjs)를 알 수 있게 마지막으로 그린 화면 크기를 남긴다.
   view.rows = out.rows;

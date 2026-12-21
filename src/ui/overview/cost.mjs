@@ -1,4 +1,4 @@
-// Overview 패널 2: 비용 (#477). 순수 함수라 화면에 붙이는 것은 대시보드 배치(#480)가 한다.
+// Overview 패널 2: 비용 (#477). 순수 함수다. 실시간 화면의 메뉴 탭 3 비용이 탭 본문 전체 크기로 그린다 (#489, ui/tabs.mjs).
 // 데이터는 수집 결과(view.data)의 usage 하나다 (claude-ledger.mjs summarize):
 //   today·week (cost·costNoCache), lastHour ($/h), hourly (#460 시간 칸 48개), books (최근 7일 기록별 장부), loading.
 // 비용 기준(costMode: 'api' | 'net')은 합계·$/h·도구별에 그대로 쓴다. 시간 칸(hourly)과 모델별 몫은 장부가 API 환산 값만
@@ -33,7 +33,7 @@ const finite = (x) => (Number.isFinite(x) ? x : 0);
 const usd = (x) => (x >= 10 ? `$${Math.round(x).toLocaleString('en-US')}` : `$${x.toFixed(2)}`);
 const modeCost = (x, mode) => (x ? (mode === 'net' ? (x.costNoCache ?? null) : (x.cost ?? null)) : null);
 
-// 패널이 쓰는 숫자를 한곳에서 만든다. 시험과 #480 이 같은 값을 보게 내보낸다.
+// 패널이 쓰는 숫자를 한곳에서 만든다. 시험과 화면이 같은 값을 보게 내보낸다.
 export function costData(data, { costMode = 'api', now } = {}) {
   const u = data?.usage ?? null;
   const at = now ?? u?.now ?? data?.at ?? Date.now();
@@ -201,7 +201,7 @@ function modelLines(d, w, n) {
   return out;
 }
 
-// 패널 본문. w: 안쪽 폭, h: 안쪽 높이 (상자 테두리 밖은 #480 의 box 가 그린다).
+// 패널 본문. w: 안쪽 폭, h: 안쪽 높이 (메뉴 탭 화면이 둘레 여백을 둔다, #489).
 // 돌려주는 것: 조각 배열의 배열 (줄마다 [{ t, fg, bold }]), 길이 h 이하. line(segs, w) 로 감싸 그린다.
 // 높이가 모자라면 모델별 → Gemini 줄 → 도구별 → 시간 축 순으로 빼고, 그래프는 2~6줄 사이에서 남는 높이를 쓴다.
 // opts: { costMode: 'api' | 'net', now }.

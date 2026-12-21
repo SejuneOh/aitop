@@ -1,5 +1,5 @@
 // Overview 한도·컨텍스트·토큰 패널 (#479): 56x15 고정 데이터, 한도 없음·오래됨, 80%·95% 경계, 컨텍스트 모름, 빈 데이터, 좁은 폭, NO_COLOR.
-// 아직 화면에 붙지 않는다 (#480).
+// 화면에는 메뉴 탭 5 한도로 붙는다 (#489).
 import { test, afterEach } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';

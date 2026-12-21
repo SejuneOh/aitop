@@ -1,9 +1,9 @@
-// Overview 머리줄 경로와 섹션 탭 줄 (#474): 폭 120·80·50, ko·en, NO_COLOR. 아직 화면에 붙지 않는다 (#480).
+// Overview 머리줄 경로와 섹션 탭 줄 (#474): 폭 120·80·50, ko·en, NO_COLOR. 메뉴 탭 줄(sectionTabs)은 #489 부터 5개 탭이다.
 import { test, afterEach } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import { pathToFileURL, fileURLToPath } from 'node:url';
-import { SECTIONS, costSegs, countSegs, crumbSegs, crumbs, pathHeader, sectionTabs, stateCounts } from '../src/ui/overview/header.mjs';
+import { MENU, SECTIONS, costSegs, countSegs, crumbSegs, crumbs, pathHeader, sectionTabs, stateCounts } from '../src/ui/overview/header.mjs';
 import { ROOT, push, routeOf } from '../src/ui/route.mjs';
 import { setLang } from '../src/i18n.mjs';
 import { width } from '../src/text.mjs';
@@ -112,34 +112,39 @@ for (const lang of ['ko', 'en']) {
       assert.match(logo(a), deep);
       assert.match(logo(b), dash);
     });
-    test(`sectionTabs ${lang} 폭 ${W}: 지금 섹션만 [ ] 로 감싸고 넘치지 않는다`, () => {
+    test(`sectionTabs ${lang} 폭 ${W}: 지금 탭만 [ ] 로 감싸고 넘치지 않는다`, () => {
       setLang(lang);
-      for (const cur of SECTIONS) {
+      for (const cur of MENU) {
         const s = plain(sectionTabs(W, cur));
         assert.equal(width(s), W, s);
         assert.equal((s.match(/\[/g) ?? []).length, 1, s);
-        assert.match(s, new RegExp(`\\[${SECTIONS.indexOf(cur) + 1} `));
+        assert.match(s, new RegExp(`\\[${MENU.indexOf(cur) + 1} `));
       }
     });
   }
 }
 
-test('sectionTabs: 폭별 꼴과 오른쪽 글, 번호로 고르기, 지금 섹션 없음', () => {
+test('sectionTabs: 메뉴 탭 5개 (#489), 폭별 꼴과 오른쪽 글, 번호로 고르기, 지금 탭 없음', () => {
   const s = (...a) => plain(sectionTabs(...a)).trimEnd();
-  assert.equal(s(120, 'progress'), ' [1 진행 상황]  2 비용  3 컴퓨터 리소스  4 한도·컨텍스트');
-  assert.equal(s(80, 'cost'), ' 1 진행 상황  [2 비용]  3 컴퓨터 리소스  4 한도·컨텍스트');
-  assert.equal(s(50, 'resources'), ' 1 진행  2 비용  [3 리소스]  4 한도');
-  assert.equal(s(20, 3), ' 1 2 3 [4 한도]');
-  assert.equal(s(12, 'progress'), ' [1 진행]');
-  assert.equal(s(120, null), ' 1 진행 상황  2 비용  3 컴퓨터 리소스  4 한도·컨텍스트');
-  // 오른쪽 글은 들어갈 때만 붙는다.
+  assert.deepEqual(MENU, ['sessions', ...SECTIONS]);
+  assert.equal(s(120, 'sessions'), ' [1 세션]  2 진행 상황  3 비용  4 리소스  5 한도');
+  assert.equal(s(80, 'cost'), ' 1 세션  2 진행 상황  [3 비용]  4 리소스  5 한도');
+  assert.equal(s(44, 'progress'), ' 1 세션  [2 진행]  3 비용  4 리소스  5 한도');
+  assert.equal(s(42, 'progress'), ' 1 [2 진행] 3 4 5');
+  assert.equal(s(30, 'resources'), ' 1 2 3 [4 리소스] 5');
+  assert.equal(s(20, 4), ' 1 2 3 4 [5 한도]');
+  assert.equal(s(12, 'progress'), ' [2 진행]');
+  assert.equal(s(120, null), ' 1 세션  2 진행 상황  3 비용  4 리소스  5 한도');
+  // 오른쪽 글은 문자열이나 조각 배열이고, 들어갈 때만 붙는다.
   assert.match(s(120, 'progress', '세션 6'), / {2,}세션 6$/);
+  assert.match(s(120, 'progress', [{ t: '세션 6' }, { t: ' · 끝남 1' }]), / {2,}세션 6 · 끝남 1$/);
   assert.doesNotMatch(s(56, 'progress', '세션 6'), /세션 6/);
-  // 지금 섹션은 길잡이 색·굵게, 나머지는 흐린 색.
+  // 지금 탭은 길잡이 색·굵게, 나머지는 흐린 색.
   const raw = sectionTabs(120, 'cost');
-  assert.match(raw, /\x1b\[1m[^\x1b]*\x1b\[38;2;[\d;]+m\[2 비용\]/);
+  assert.match(raw, /\x1b\[1m[^\x1b]*\x1b\[38;2;[\d;]+m\[3 비용\]/);
   setLang('en');
-  assert.equal(s(50, 'limits'), ' 1 Progress  2 Cost  3 Res  [4 Limits]');
+  assert.equal(s(60, 'limits'), ' 1 Sessions  2 Progress  3 Cost  4 Resources  [5 Limits]');
+  assert.equal(s(50, 'limits'), ' 1 Sessions  2 Progress  3 Cost  4 Res  [5 Limits]');
 });
 
 test('pathHeader: 상태가 모두 0 이고 장부가 없으면 경로와 시각만, 아주 좁아도 W 칸', () => {
@@ -151,7 +156,7 @@ test('pathHeader: 상태가 모두 0 이고 장부가 없으면 경로와 시각
   assert.match(plain(pathHeader({ data: DATA, costMode: 'net' }, 120, SESSION)), /캐시 제외 · 오늘 \$20\.50/);
 });
 
-test('NO_COLOR: 이스케이프 없이 그리고, 지금 섹션은 [ ] 로 갈린다 (ko·en, 120·80·50)', () => {
+test('NO_COLOR: 이스케이프 없이 그리고, 지금 탭은 [ ] 로 갈린다 (ko·en, 120·80·50)', () => {
   const mod = pathToFileURL(fileURLToPath(new URL('../src/ui/overview/header.mjs', import.meta.url))).href;
   const i18n = pathToFileURL(fileURLToPath(new URL('../src/i18n.mjs', import.meta.url))).href;
   const code = `
@@ -172,6 +177,6 @@ test('NO_COLOR: 이스케이프 없이 그리고, 지금 섹션은 [ ] 로 갈�
     assert.equal(width(l), Ws[i >> 1], l);
   });
   assert.match(logo(lines[0]), /^ LOGO  Overview › 진행 상황 › fix-login {3}◆ 1 응답/);
-  assert.match(lines[1], /\[2 비용\]/);
-  assert.match(lines[11], /\[2 Cost\]/);
+  assert.match(lines[1], /\[3 비용\]/);
+  assert.match(lines[11], /\[3 Cost\]/);
 });

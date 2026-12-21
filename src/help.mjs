@@ -19,7 +19,6 @@ export const VIEWS = {
       k('table.search', '/', 'search'),
       k('table.select', '↑↓ j k', 'select', '↑↓/jk'),
       k('table.enter', 'Enter l', 'into'),
-      k('table.tab', 'Tab', 'pane'),
       k('table.page', 'PgUp PgDn', 'page', 'PgUp/PgDn'),
       k('table.ends', 'Home End', 'ends', 'Home/End'),
       k('table.next', 'n', 'next'),
@@ -45,7 +44,7 @@ export const VIEWS = {
       k('detail.page', 'PgUp PgDn', 'page', 'PgUp/PgDn'),
       k('detail.ends', 'Home End', 'ends', 'Home/End'),
       k('detail.enter', 'Enter l', 'list'),
-      k('detail.tab', 'Tab', 'section'),
+      k('detail.swap', '[ ]', 'section', '[ ]'),
       k('detail.files', 'f', 'files'),
       k('detail.artifacts', 'v', 'artifacts'),
       k('detail.copy', 'y', 'copy'),
@@ -64,7 +63,7 @@ export const VIEWS = {
       k('files.ends', 'Home End', 'ends', 'Home/End'),
       k('files.tabs', '←→', 'promptTab'),
       k('files.diff', 'Enter l', 'diff'),
-      k('files.tab', 'Tab', 'artifacts'),
+      k('files.swap', '[ ]', 'artifacts', '[ ]'),
       k('files.back', 'Esc h', 'back'),
       k('files.exit', 'f', 'toTable'),
     ],
@@ -88,7 +87,7 @@ export const VIEWS = {
       k('artifacts.page', 'PgUp PgDn', 'page', 'PgUp/PgDn'),
       k('artifacts.ends', 'Home End', 'ends', 'Home/End'),
       k('artifacts.open', 'Enter l', 'source'),
-      k('artifacts.tab', 'Tab', 'files'),
+      k('artifacts.swap', '[ ]', 'files', '[ ]'),
       k('artifacts.back', 'Esc h', 'back'),
       k('artifacts.exit', 'v', 'toTable'),
     ],
@@ -132,6 +131,19 @@ export const VIEWS = {
       k('monitor.close', 'm Esc', 'close', 'm/Esc'),
       k('monitor.select', '↑↓ j k', 'select', '↑↓/jk'),
       k('monitor.enter', 'Enter l', 'detail'),
+    ],
+  },
+  // 메뉴 탭(#489): 실시간 화면의 머리줄 아래 탭 줄. 세션 탭의 어느 깊이에서나, 탭 2~5 에서 듣는다. 모니터·기간 보기 위에서는 그것을 닫고 탭을 옮긴다. 검색 입력 중에는 듣지 않는다.
+  // 탭 2~5 에서 옛 단일 키는 표와 같은 뜻으로 듣는다 (/ s g d p f v 는 세션 탭으로 옮겨서).
+  tabs: {
+    name: 'tabs',
+    title: ko('view.tabs'),
+    keys: [
+      k('tabs.next', 'Tab Shift-Tab', 'tabs', 'Tab/Shift-Tab'),
+      k('tabs.jump', '1-5', 'tabJump', '1-5'),
+      k('tabs.pick', '↑↓ j k', 'select', '↑↓/jk'),
+      k('tabs.enter', 'Enter l', 'detail'),
+      k('tabs.back', 'Esc h', 'clearSearch'),
     ],
   },
   // 검색어를 입력하는 동안은 ? 도 검색어로 들어가므로 도움말에서는 '다른 화면' 과 --help 에만 나온다.
@@ -181,6 +193,8 @@ export const BAR = [
   { id: 'theme', key: 't', label: 'foot.theme', word: 'key.theme', prio: 12 },
   // 모니터 m (#441): 어느 칩보다 먼저 빠진다 (prio 14). 실시간 화면에서만 보이고, 빠져도 ? 목록에 남는다.
   { id: 'monitor', key: 'm', label: 'foot.monitor', word: 'key.monitor', prio: 14 },
+  // 메뉴 탭 이동 Tab (#489): 실시간 화면에서만 보인다. 탭 줄이 늘 보이므로 고정(p) 다음에 빠진다.
+  { id: 'tabs', key: 'Tab', label: 'key.tabs', word: 'key.tabs', prio: 7.5 },
   { id: 'help', key: '?', label: 'foot.help', word: 'key.help', prio: 0 },
   { id: 'quit', key: 'q', label: 'key.quit', word: 'key.quit', prio: 0 },
 ];
@@ -214,8 +228,8 @@ export const OPTIONS = options('ko');
 // 도움말 아래에 있는 경로(#453)로 정한다. 기간 보기·모니터는 어느 깊이 위에나 덮이므로 포커스보다 위에 있다.
 export function helpContext(view) {
   const name = top(routeOf({ ...view, help: false })).name;
-  // Overview 대시보드(#480)의 옛 키는 표 키와 같아 표 목록을 보인다. Overview 에서 연 세션 표(table)도 같다.
-  return name === 'dashboard' ? 'table' : name;
+  // 메뉴 탭 2~5(#489, 경로 section)는 탭 키 목록을 보인다.
+  return name === 'dashboard' ? 'table' : name === 'section' ? 'tabs' : name;
 }
 
 const cliKey = ([k, , , cli]) => cli ?? k.split(' ')[0];
@@ -235,7 +249,7 @@ export function viewText(v, lang = getLang()) {
 // aitop --help 끝의 키 안내. 지금 언어(bin 이 정한다)로 쓴다.
 export function keysText(lang = getLang()) {
   const title = (n) => t(`view.${n}`, null, { lang });
-  return [`${t('help.keys', null, { lang })}: ${keysLine('table', lang)} · ${keysLine('common', lang)}`, ...['detail', 'files', 'diff', 'artifacts', 'artifact', 'period', 'monitor', 'filtered', 'search'].map((n) => `  ${title(n)}: ${keysLine(n, lang)}`)].join('\n');
+  return [`${t('help.keys', null, { lang })}: ${keysLine('table', lang)} · ${keysLine('common', lang)}`, ...['tabs', 'detail', 'files', 'diff', 'artifacts', 'artifact', 'period', 'monitor', 'filtered', 'search'].map((n) => `  ${title(n)}: ${keysLine(n, lang)}`)].join('\n');
 }
 
 // aitop --help all · --help 의 짜임 (#386). 묶음마다 블록(i18n 키)을 줄바꿈으로 잇고, 묶음 사이는 빈 줄 하나.

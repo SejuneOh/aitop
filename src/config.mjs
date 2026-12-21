@@ -145,13 +145,14 @@ export function checkPrices(v) {
   return { value, problems };
 }
 
-// 화면 크기 단계 기준 layout (#454, ui/stage.mjs sizeStage): { "full": [폭, 높이], "mini": [폭, 높이] }.
-// 모르는 항목이나 잘못된 값(1~LAYOUT_MAX 정수 두 개가 아님)은 그 항목만 무시하고 problems 에 남긴다. 빠진 항목은 기본값.
+// 화면 크기 단계 기준 layout (#454): { "full": [폭, 높이], "mini": [폭, 높이] }.
+// #489 부터 화면은 메뉴 탭이라 쓰지 않는다. 오류 없이 받아 두고(--print-config 에 보인다), 쓰지 않는 설정이라고 problems 첫 줄로 알린다 (--doctor).
+// 모르는 항목이나 잘못된 값(1~LAYOUT_MAX 정수 두 개가 아님)은 예전처럼 그 항목만 무시하고 problems 에 남긴다. 빠진 항목은 기본값.
 const cells = (v) => Array.isArray(v) && v.length === 2 && v.every((n) => Number.isInteger(n) && n >= 1 && n <= LAYOUT_MAX);
 export function checkLayout(v) {
-  if (!v || typeof v !== 'object' || Array.isArray(v)) return { value: undefined, problems: [t('cfg.badValue', { key: 'layout', value: show(v), expect: t('cfg.layout') })] };
+  if (!v || typeof v !== 'object' || Array.isArray(v)) return { value: undefined, problems: [t('cfg.layoutUnused'), t('cfg.badValue', { key: 'layout', value: show(v), expect: t('cfg.layout') })] };
   const value = {};
-  const problems = [];
+  const problems = [t('cfg.layoutUnused')];
   for (const [k, e] of Object.entries(v)) {
     if (!LAYOUT_FIELDS.includes(k)) problems.push(t('cfg.layoutBad', { field: show(stripControl(k)), why: t('cfg.layoutField') }));
     else if (!cells(e)) problems.push(t('cfg.layoutBad', { field: k, why: t('cfg.layoutCells', { value: show(e), max: LAYOUT_MAX }) }));
@@ -214,7 +215,7 @@ export const KEYS = {
   remotes: { ok: remoteList, expect: 'cfg.remotes', def: null },
   // 모델별 설정 가격 (#457, pricing.mjs setCustomPrices). 설정 파일에만 있다. 항목별로 검사한다 (clean).
   prices: { clean: checkPrices, def: null },
-  // 화면 크기 단계 기준 (#454, ui/stage.mjs). 설정 파일에만 있다. 항목별로 검사한다 (clean). null 이면 기본값 (100x30, 60x16).
+  // 화면 크기 단계 기준 (#454). #489 부터 쓰지 않는다: 받아 두기만 하고 쓰지 않는 설정이라고 알린다 (checkLayout). 설정 파일에만 있다.
   layout: { clean: checkLayout, def: null },
 };
 

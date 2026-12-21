@@ -40,7 +40,8 @@ const TOOL_WORD = /^[▍|]?(claude|codex|gemini|cla|cdx|gem)$/u;
 
 test('좁은 터미널에서 도구 줄은 이름을 자르지 않고 줄이거나 +N 으로 접고, 숨긴 도구는 미설치: / 7일 미사용: 으로 센다', { skip: !hasScript && 'util-linux script 없음', timeout: 60_000 }, async () => {
   for (const cols of [40, 28, 18]) {
-    const strip = (await screenAt(cols, 24))[1];
+    // 0 머리줄, 1 메뉴 탭 줄(#489), 2 도구 줄.
+    const strip = (await screenAt(cols, 24))[2];
     const words = strip.trim().split(/\s+/);
     for (const w of words) assert.match(w, /^([▍]?(claude|codex|gemini|cla|cdx|gem)|\d+|·|[\d.]+[kMB]?|미설치:?|7일|미사용:|\+\d)$/u, `${cols}칸: ${strip}`);
     // 숨김 표시(미설치: · 7일 미사용:) 뒤에는 숨긴 도구 이름이나 개수가 온다 (#290).
@@ -64,7 +65,9 @@ test('AITOP_AMBIGUOUS=wide 이면 상자·상태 기호를 1칸 기호로 그리
     assert.ok(width(l) <= cols, `${width(l)}칸: ${l}`);
     assert.doesNotMatch(l, /[╭╮╰╯─│▃▁▌▍◆●○]/u, l);
   }
-  assert.match(lines[2], /^\+- 세션 \d+ -+\+$/);
+  // 0 머리줄, 1 메뉴 탭 줄(#489), 2 도구 줄, 3 표 상자 위 테두리.
+  assert.match(lines[1], /^ \[1 세션\]/);
+  assert.match(lines[3], /^\+- 세션 \d+ -+\+$/);
   assert.ok(lines.some((l) => /^\| >o claude/.test(l)), '고른 세션 행');
 });
 

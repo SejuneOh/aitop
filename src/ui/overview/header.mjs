@@ -1,6 +1,6 @@
-// Overview 머리줄(경로)과 섹션 탭 줄 (#474). 순수 함수만 있고 아직 화면에 붙지 않는다 (붙이기는 #480).
+// Overview 머리줄(경로)과 메뉴 탭 줄 (#474, #489). 순수 함수만 있다.
 //   머리줄: ⣠⣴⣾ Overview › 진행 상황 › fix-login   ◆ 1 응답  ⠿ 2 작업 중  ○ 3 쉼      API 환산 · 오늘 $117 · 7일 $1,589 · 15:08
-//   탭 줄:  [1 진행 상황]  2 비용  3 컴퓨터 리소스  4 한도·컨텍스트
+//   탭 줄:  [1 세션]  2 진행 상황  3 비용  4 리소스  5 한도      (실시간 화면의 메뉴 탭, ui/tabs.mjs 가 머리줄 아래에 붙인다)
 // 경로는 route.mjs(#453)의 스택에서 만든다. 맨 아래(dashboard)는 'Overview', 그 위만 있으면 '대시보드' 를 붙인다.
 // 단계 이동(M2)에서 쌓을 경로 모양: { name: 'section', section: 'progress' }, { name: 'session', id }. 지금 스택의 detail 은 session 과 같게 본다.
 // 폭이 모자라면 아래 TRIES 순서로 줄인다. 색이 없어도(NO_COLOR) 지금 섹션은 [ ] 로, 경로 끝은 › 뒤 자리로 갈린다.
@@ -11,9 +11,11 @@ import { costOf, hhmm, line, money, segsWidth } from '../draw.mjs';
 import { glyphs } from '../glyphs.mjs';
 import { t } from '../../i18n.mjs';
 import { callsYou, isStopped } from '../../attention.mjs';
+import { MENU_IDS } from '../route.mjs';
 
-// 섹션 순서가 곧 탭 번호(1~4)다.
-export const SECTIONS = Object.freeze(['progress', 'cost', 'resources', 'limits']);
+// 기능 섹션 (패널 하나씩). 메뉴 탭은 맨 앞에 세션 탭을 더한 MENU 순서가 곧 탭 번호(1~5)다 (#489).
+export const MENU = MENU_IDS;
+export const SECTIONS = Object.freeze(MENU.slice(1));
 
 // 경로에 넣지 않는 덮개 화면. 도움말은 단계가 아니라 키 목록이다.
 const SKIP = new Set(['help']);
@@ -140,26 +142,27 @@ export function pathHeader(view, W, stack = []) {
   return line([...logo, ...crumbSegs(list, 'tail', B)], W, B);
 }
 
-// 섹션 탭 줄. current: 지금 섹션 id(SECTIONS 중 하나) 또는 번호(0~3), 없으면 강조 없이 그린다. right: 오른쪽 끝 흐린 글.
-// 지금 섹션은 [1 진행 상황] 처럼 괄호로 감싸 색이 없어도 갈린다.
-// 줄이는 순서: 긴 이름 → 짧은 이름 → 지금 섹션만 이름, 나머지는 번호 → 지금 섹션만. 오른쪽 글은 들어갈 때만 붙인다.
+// 메뉴 탭 줄 (#489). current: 지금 탭 id(MENU 중 하나) 또는 번호(0~4), 없으면 강조 없이 그린다.
+// right: 오른쪽 끝 흐린 글(문자열) 또는 조각 배열. 들어갈 때만 붙인다.
+// 지금 탭은 [1 세션] 처럼 괄호로 감싸 색이 없어도 갈린다.
+// 줄이는 순서: 긴 이름 → 짧은 이름 → 지금 탭만 이름, 나머지는 번호 → 지금 탭만.
 export function sectionTabs(W, current = null, right = '') {
-  const k = typeof current === 'number' ? current : SECTIONS.indexOf(current);
+  const k = typeof current === 'number' ? current : MENU.indexOf(current);
   const name = (id, short) => t(`sec.${id}`, null, { short });
   const tab = (id, i, label) => (i === k ? { t: `[${label}]`, fg: PALETTE.focus, bold: true } : { t: label, fg: PALETTE.subtle });
   const forms = [
-    SECTIONS.map((id, i) => tab(id, i, `${i + 1} ${name(id, false)}`)),
-    SECTIONS.map((id, i) => tab(id, i, `${i + 1} ${name(id, true)}`)),
-    SECTIONS.map((id, i) => tab(id, i, i === k ? `${i + 1} ${name(id, true)}` : `${i + 1}`)),
-    ...(k >= 0 ? [[tab(SECTIONS[k], k, `${k + 1} ${name(SECTIONS[k], true)}`)]] : []),
+    MENU.map((id, i) => tab(id, i, `${i + 1} ${name(id, false)}`)),
+    MENU.map((id, i) => tab(id, i, `${i + 1} ${name(id, true)}`)),
+    MENU.map((id, i) => tab(id, i, i === k ? `${i + 1} ${name(id, true)}` : `${i + 1}`)),
+    ...(k >= 0 ? [[tab(MENU[k], k, `${k + 1} ${name(MENU[k], true)}`)]] : []),
   ];
   const segsOf = (tabs, gap) => [{ t: ' ' }, ...tabs.flatMap((x, i) => [...(i ? [{ t: gap }] : []), x])];
+  const side = Array.isArray(right) ? (right.length ? [...right, { t: ' ' }] : []) : right ? [{ t: `${right} `, fg: PALETTE.subtle }] : [];
   for (const [n, tabs] of forms.entries()) {
     const segs = segsOf(tabs, n < 2 ? '  ' : ' ');
     const used = segsWidth(segs);
     if (used > W) continue;
-    const r = right ? { t: `${right} `, fg: PALETTE.subtle } : null;
-    if (r && used + segsWidth([r]) + 2 <= W) return line([...segs, { t: ' '.repeat(W - used - segsWidth([r])) }, r], W);
+    if (side.length && used + segsWidth(side) + 2 <= W) return line([...segs, { t: ' '.repeat(W - used - segsWidth(side)) }, ...side], W);
     return line(segs, W);
   }
   return line(segsOf(forms.at(-1), ' '), W);
