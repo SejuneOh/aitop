@@ -219,18 +219,14 @@ test('옛 키: 같은 뜻은 그 탭에서 바로, m·r 은 열고 Esc 로 원�
   for (const k of ['y', 'o', 'a', 't', 'n']) onKey(v, k, a);
   assert.deepEqual(a.calls, ['refresh', 'copy a', 'where a', 'notify', 'theme', 'next']);
   assert.equal(screenOf(v), 'section');
-  // m 모니터: 열고, 그 위에서 숫자는 탭을 바꾸지 않고, Esc 로 비용 탭으로.
+  // m 모니터: 열고, Esc 로 비용 탭으로 (그 위의 탭 키는 '리뷰 3' 시험).
   onKey(v, 'm', a);
   assert.equal(screenOf(v), 'monitor');
-  onKey(v, '2', a);
-  onKey(v, KEY.tab, a);
-  assert.equal(v.menu, 'cost');
   onKey(v, KEY.esc, a);
-  assert.equal(screenOf(v), 'section');
+  assert.deepEqual([screenOf(v), v.menu], ['section', 'cost']);
   // r 기간 보기도 같다.
   onKey(v, 'r', a);
   assert.equal(screenOf(v), 'period');
-  onKey(v, '4', a);
   onKey(v, KEY.esc, a);
   assert.deepEqual([screenOf(v), v.menu], ['section', 'cost']);
   // ? 는 탭 키 목록을 지금 화면으로 보인다.
@@ -349,4 +345,57 @@ test('PC 표본은 모니터가 열려 있거나 리소스 탭이 보일 때만 
   now = 1000;
   assert.equal(s.tick({ monitor: true }), true);
   assert.equal(n, 2);
+});
+
+test('리뷰 1: 진행 상황 탭의 ⏎ 는 이 탭에 보이는 세션만 연다 (끝난·쉬는 세션이 골라져 있으면 알린다)', () => {
+  for (const id of ['f', 'g']) {
+    const v = live({ menu: 'progress', selectedId: id, cols: 120, rows: 36 });
+    const a = act();
+    onKey(v, KEY.enter, a);
+    assert.deepEqual([v.menu, v.focus, a.calls], ['progress', null, ['notice foot.ovNoPick']], id);
+  }
+});
+
+test('리뷰 2: 다른 탭의 p 는 세션 탭이 목록·본문 깊이여도 고른 세션을 고정한다. d 는 세션 탭의 d 와 같다', () => {
+  const sessions = withFiles();
+  const v = live({ cols: 120, rows: 36, data: { ...tabsView().data, sessions } });
+  const a = act();
+  onKey(v, 'f', a);
+  assert.equal(v.focus, 'files');
+  onKey(v, '3', a);
+  onKey(v, 'p', a);
+  assert.deepEqual([v.menu, v.pins, v.focus], ['sessions', ['a'], 'files']);
+  onKey(v, '3', a);
+  onKey(v, 'p', a);
+  assert.deepEqual(v.pins, [], '다시 누르면 해제');
+  // d: 세션 탭 목록에서 누른 d 와 같은 결과 (상세를 닫고 표로).
+  const w = live({ cols: 120, rows: 36, data: { ...tabsView().data, sessions } });
+  onKey(w, 'f', a);
+  const u = structuredClone({ ...w, data: undefined });
+  onKey(w, '3', a);
+  onKey(w, 'd', a);
+  const direct = { ...u, data: w.data };
+  onKey(direct, 'd', a);
+  assert.deepEqual([w.menu, w.focus, w.detailBy], [direct.menu, direct.focus, direct.detailBy]);
+});
+
+test('리뷰 3: 모니터·기간 보기 위의 Tab·Shift-Tab·1~5 는 그것을 닫고 그 탭으로 간다 (조용히 버리지 않는다)', () => {
+  for (const [open, key, want] of [
+    ['m', KEY.tab, 'resources'],
+    ['m', '5', 'limits'],
+    ['r', KEY.backTab, 'progress'],
+    ['r', '1', 'sessions'],
+  ]) {
+    const v = live({ menu: 'cost' });
+    const a = act();
+    onKey(v, open, a);
+    onKey(v, key, a);
+    assert.deepEqual([v.monitor ?? false, v.period, v.menu], [false, false, want], `${open} ${JSON.stringify(key)}`);
+    if (open === 'm') assert.deepEqual(a.calls, ['monitor true', 'monitor false']);
+  }
+  // 메뉴 탭이 없는 화면에서는 예전처럼 모니터에 남는다.
+  const v = live({ tabs: false });
+  onKey(v, 'm', act());
+  onKey(v, KEY.tab, act());
+  assert.equal(v.monitor, true);
 });

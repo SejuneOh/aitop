@@ -56,8 +56,8 @@ export const legend = () => LEGEND_IDS.map(([k, d]) => [/^(help|legend|member|se
 export function helpSections(view = {}, open = false) {
   const ctx = helpContext(view);
   const base = ctx === 'table' ? ['table', ...(view.filter ? ['filtered'] : []), ...(open ? ['detail'] : [])] : [ctx];
-  // 실시간 화면(#489)은 세션 탭의 어느 깊이에서나 메뉴 탭 키도 듣는다. 모니터·기간 보기 위에서는 듣지 않아 넣지 않는다.
-  const here = view.tabs && !['tabs', 'period', 'monitor'].includes(ctx) ? [...base, 'tabs'] : base;
+  // 실시간 화면(#489)은 어디서나(모니터·기간 보기 위에서는 그것을 닫고) 메뉴 탭 키도 듣는다.
+  const here = view.tabs && ctx !== 'tabs' ? [...base, 'tabs'] : base;
   const keys = [...here.map((n) => VIEWS[n]), COMMON].map((v) => viewText(v)).flatMap((v, i) => [...(i ? [['', '']] : []), [`${v.title}${i ? '' : t('help.here')}`, null], ...v.keys]);
   const others = Object.keys(VIEWS).filter((n) => !here.includes(n));
   const rest = [['', ''], [t('help.others'), null], ...others.map((n) => [viewText(VIEWS[n]).title, keysLine(n), 'dim'])];

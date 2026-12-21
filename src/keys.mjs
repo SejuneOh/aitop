@@ -399,7 +399,9 @@ function periodKey(view, key) {
 
 // 메뉴 탭 (#489). 실시간 화면(view.tabs)에서 Tab·Shift-Tab 은 다음·이전 탭(끝에서 돈다), 1~5 는 그 탭으로 바로.
 // 탭을 바꿔도 세션 탭의 깊이(view.focus 등)는 그대로 두어, 돌아오면 그 자리다.
-// 받은 키면 true. 도움말·검색 입력·모니터·기간 보기 위에서는 부르지 않는다 (dispatch).
+// 받은 키면 true. 도움말·검색 입력 중에는 부르지 않는다. 모니터·기간 보기 위면 dispatch 가 먼저 닫는다.
+const isMenuKey = (view, key) => Boolean(view.tabs) && (key === KEY.tab || key === KEY.backTab || (/^[1-9]$/.test(key) && Number(key) <= MENU_IDS.length));
+
 function menuKey(view, key) {
   if (!view.tabs) return false;
   const i = Math.max(0, MENU_IDS.indexOf(view.menu ?? 'sessions'));
@@ -435,7 +437,8 @@ function sectionKey(view, key, act) {
   }
   if (isEnter(key)) {
     if (!progress) return act.notice?.('foot.tabNoRows');
-    if (view.selectedId == null || !selectedSession(view)) return act.notice?.('foot.ovNoPick');
+    // 이 탭에 보이는 세션(사람 손·작업 중)만 연다. 끝난·쉬는 세션이 골라져 있으면 알린다 (#480 과 같다).
+    if (view.selectedId == null || !pickable(view).includes(view.selectedId)) return act.notice?.('foot.ovNoPick');
     view.menu = 'sessions';
     toTable(view);
     return enterDetail(view, act);
@@ -445,6 +448,12 @@ function sectionKey(view, key, act) {
     view.menu = 'sessions';
     toTable(view);
     return tableKey(view, key, act);
+  }
+  // p: 세션 탭의 깊이와 상관없이 고른 세션을 고정·해제한다 (세션 탭 목록·본문에서는 p 를 받지 않아 조용히 버려지지 않게).
+  if (key === 'p') {
+    view.menu = 'sessions';
+    if (view.selectedId != null) view.pins = togglePin(view.pins, view.selectedId);
+    return;
   }
   if (TO_SESSIONS.has(key)) view.menu = 'sessions';
   return tableKey(view, key, act);
@@ -477,8 +486,13 @@ function dispatch(view, key, act) {
   if (key === 'q') return act.quit();
   // t: 테마를 돌린다 (#389). 표·상세·목록·본문(diff·원본) 어디서나 듣는다. 이번 실행에만, 설정 파일은 바꾸지 않는다.
   if (key === 't') return act.cycleTheme?.();
-  // 메뉴 탭 이동 (#489): 세션 탭의 어느 깊이(표·상세·목록·본문)에서나, 탭 2~5 에서. 모니터·기간 보기는 덮인 모달이라 먼저 닫는다.
-  if (at !== 'monitor' && at !== 'period' && menuKey(view, key)) return;
+  // 메뉴 탭 이동 (#489): 세션 탭의 어느 깊이(표·상세·목록·본문)에서나, 탭 2~5 에서.
+  // 모니터·기간 보기 위에서 누르면 그것을 닫고 그 탭으로 간다 (탭 키를 조용히 버리지 않는다).
+  if (isMenuKey(view, key)) {
+    if (at === 'monitor') closeMonitor(view, act);
+    if (at === 'period') view.period = false;
+    return menuKey(view, key);
+  }
   return ROUTE_KEYS[at](view, key, act);
 }
 
