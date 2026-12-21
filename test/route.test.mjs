@@ -67,3 +67,15 @@ test('helpContext: 도움말 아래 경로를 따른다 (대시보드는 table)'
   assert.equal(helpContext({ help: true, focus: 'diff', period: true }), 'period');
   assert.equal(helpContext({ focus: 'nope' }), 'table');
 });
+
+test('routeOf: 메뉴 탭 2~5 (#489) 는 세션 탭의 깊이 대신 section 하나를 쌓는다 (세션 탭 상태는 view 에 남는다)', () => {
+  const v = { tabs: true, selectedId: 's1', focus: 'files', filePath: 'a.js' };
+  assert.deepEqual(names(routeOf({ ...v, menu: 'sessions' })), ['dashboard', 'detail', 'files']);
+  assert.deepEqual(routeOf({ ...v, menu: 'cost' }), [ROOT, { name: 'section', section: 'cost' }]);
+  assert.deepEqual(names(routeOf({ ...v, menu: 'progress', monitor: true, help: true })), ['dashboard', 'section', 'monitor', 'help']);
+  assert.equal(screenOf({ ...v, menu: 'limits' }), 'section');
+  // 메뉴 탭이 없는 화면(--once·픽스처)은 menu 를 보지 않는다. 모르는 탭은 세션 탭.
+  assert.deepEqual(names(routeOf({ ...v, tabs: undefined, menu: 'cost' })), ['dashboard', 'detail', 'files']);
+  assert.deepEqual(names(routeOf({ ...v, menu: 'nope' })), ['dashboard', 'detail', 'files']);
+  assert.equal(helpContext({ ...v, menu: 'resources', help: true }), 'tabs');
+});

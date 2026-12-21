@@ -1,5 +1,5 @@
 // Overview 진행 상황 패널 (#476): 상태 수, 사람 손이 필요한 세션, 작업 중, 최근 사건, 줄 모자람 순서, 폭, 빈 데이터, NO_COLOR.
-// 아직 화면에 붙지 않는다 (#480).
+// 화면에는 메뉴 탭 2 진행 상황으로 붙는다 (#489).
 import { test, afterEach } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';

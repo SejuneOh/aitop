@@ -1,6 +1,6 @@
 // 모니터 화면(#441, #448)의 수집 방식과 시계 다시 그리기. 화면 그리기는 ui/monitor.mjs, 숫자 수집은 sysstat.mjs 가 한다.
 // 잔디는 세션마다 이미 있는 시간별 토큰(s.activity)을 쓰므로 따로 모으지 않는다. 여기서 재는 것은 PC 한 줄(CPU·RAM·네트워크)뿐이고,
-// 모니터가 열려 있거나 Overview 대시보드가 보일 때만 잰다 (#480). 둘 다 아니면 아무것도 재지 않는다.
+// 모니터가 열려 있거나 메뉴 탭 4 리소스가 보일 때만 잰다 (#480, #489). 둘 다 아니면 아무것도 재지 않는다.
 
 // 다시 그리는 간격. 잔디는 1시간에 한 칸 움직이고 머리 줄 시계는 초 단위라 1초면 된다.
 // 작업 중 스피너는 표와 같이 120ms 프레임 타이머가 돌린다 (ui.mjs animating).
@@ -13,7 +13,7 @@ export function createMonitorSampler({ stat, now = Date.now, gapMs = SAMPLE_GAP_
   let last = -Infinity;
   return {
     // 갱신마다 부른다. force: 모니터를 연 순간처럼 간격과 상관없이 한 번 잰다. 잰 경우 true.
-    // 모니터가 열려 있거나 Overview 리소스 패널이 보일 때(view.wantResources, #480)만 잰다.
+    // 모니터가 열려 있거나 리소스 탭이 보일 때(view.wantResources, #489)만 잰다.
     tick(view, { force = false } = {}) {
       if (!view.monitor && !view.wantResources) return false;
       const t = now();

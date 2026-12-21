@@ -13,7 +13,7 @@ import { assistant, user, usage } from '../fixture.mjs';
 
 const hasScript = spawnSync('script', ['--version'], { encoding: 'utf8' }).stdout?.includes('util-linux');
 
-const KEY = { right: '\x1b[C', left: '\x1b[D', enter: '\r', esc: '\x1b' };
+const KEY = { right: '\x1b[C', left: '\x1b[D', enter: '\r', esc: '\x1b', tab: '\t', backTab: '\x1b[Z' };
 
 // 화면 하나를 기다리는 최대 시간. 기다림 7번을 다 써도 테스트 제한 시간 안에 끝나야 finally 의 정리가 돈다.
 const WAIT_MS = 8_000;
@@ -45,12 +45,19 @@ test('f → ←/→ → Enter → Esc 로 오가고, Esc 로는 끝나지 않고
   };
 
   try {
-    // 140x45 는 Overview 대시보드 크기라 시작 화면이 대시보드다 (#480). 1 로 세션 표를 연다.
-    await waitFor(/Overview › 대시보드/, '대시보드');
-    await press('1');
     await waitFor(/── 변경 파일 /, '첫');
+    // 머리줄 아래 메뉴 탭 줄 (#489). 시작은 세션 탭.
+    await waitFor(/\[1 세션\] {2}2 진행 상황/, '메뉴 탭 줄');
     await press('f');
     await waitFor(/파일 선택/, '목록 포커스');
+    // Tab·Shift-Tab·숫자로 탭을 옮기고, 세션 탭으로 돌아오면 목록 자리 그대로다 (#489).
+    await press(KEY.tab);
+    await waitFor(/\[2 진행 상황\][\s\S]*사람 손이 필요한 세션/, 'Tab 으로 진행 상황 탭');
+    await press('3');
+    await waitFor(/\[3 비용\]/, '3 으로 비용 탭');
+    await press(KEY.backTab);
+    await press(KEY.backTab);
+    await waitFor(/\[1 세션\][\s\S]*파일 선택/, 'Shift-Tab 으로 세션 탭 (목록 그대로)');
     await press(KEY.right);
     await waitFor(/‹전체›/, '전체 탭');
     await press(KEY.left);
@@ -64,13 +71,9 @@ test('f → ←/→ → Enter → Esc 로 오가고, Esc 로는 끝나지 않고
     await waitFor(/Esc +표로/, '목록에서 Esc');
     await press(KEY.esc);
     await waitFor(/n +다음/, '상세에서 Esc');
-    // 대시보드에서 연 세션 표의 Esc 는 대시보드로 돌아간다 (#480). 대시보드에서 Esc 를 한 번 더 눌러도 끝나지 않는다.
-    await press(KEY.esc);
-    await waitFor(/Overview › 대시보드/, '표에서 Esc');
     await press(KEY.esc);
     await sleep(1_500);
     assert.equal(child.exitCode, null, 'Esc 로는 끝나지 않는다');
-    // 옛 키 y 는 대시보드에서도 바로 동작한다 (고른 세션의 이어 여는 명령).
     // y: 이어 여는 명령을 OSC 52 로 쓰고 키 줄에 복사 알림을 보인다 (#214).
     await press('y');
     await waitFor(/이어 여는 명령을 클립보드로 보냄/, '복사 알림');
@@ -198,10 +201,7 @@ test('p 로 세션을 맨 위에 고정·해제하고, s 로 정렬을 바꿔도
     await sleep(200);
   };
   try {
-    // 140x30 은 대시보드 크기다 (#480). 1 로 세션 표를 연 뒤 표에서 고정·정렬을 본다.
-    await waitFor(() => screen().includes('Overview › 대시보드') && screen().includes('e2e 세션'), '대시보드');
-    await press('1');
-    await waitFor(() => !screen().includes('Overview ›') && order().every((i) => i >= 0), '첫');
+    await waitFor(() => order().every((i) => i >= 0), '첫');
     // 처음에 아래에 있는 세션으로 내려가 고정한다.
     const [a, b] = order();
     const lower = a > b ? NAMES[0] : NAMES[1];
@@ -288,10 +288,6 @@ test('로딩 중에는 숫자 자리에 … 를 두고, q 로 바로 끝난다',
   const screen = () => out.split('\x1b[H').at(-1).replace(/\x1b\[[0-9;?]*[A-Za-z]/g, '');
   const row = () => screen().split(/\r?\n/).find((l) => l.includes('e2e 세션')) ?? '';
   try {
-    // 100x30 은 대시보드 크기다 (#480). 1 로 세션 표를 연다 (로딩 중에도 키를 받는다).
-    const ready = Date.now() + WAIT_MS;
-    while (!screen().includes('Overview ›') && Date.now() < ready) await sleep(50);
-    child.stdin.write('1');
     const end = Date.now() + WAIT_MS;
     while (!row().includes('…') && Date.now() < end) await sleep(50);
     assert.match(row(), /…/, `로딩 중 화면이 나오지 않음\n${screen()}`);

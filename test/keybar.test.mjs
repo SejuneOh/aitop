@@ -86,16 +86,17 @@ test('140칸 ko 표 키 줄: ⏎ 상세는 ↑↓ 다음 제자리, ⊘ 읽기�
   assert.match(line, /⊘ 읽기전용$/);
 });
 
-test('상세(깊이 1): ⏎ 는 고친 파일이나 아티팩트가 있을 때만, Tab 은 다른 구획도 있을 때만', () => {
+test('상세(깊이 1): ⏎ 는 고친 파일이나 아티팩트가 있을 때만, [ ] 는 다른 구획도 있을 때만 (#489 전에는 Tab)', () => {
   setLang('ko');
   const d = (s) => bar({ focus: 'detail' }, 140, s);
   const none = { ...sel, files: [], artifacts: [] };
-  assert.doesNotMatch(d(none), /⏎|Tab/);
+  assert.doesNotMatch(d(none), /⏎|\[ \]|Tab/);
   assert.match(d({ ...sel, artifacts: [] }), /⏎\s+목록/);
-  assert.doesNotMatch(d({ ...sel, artifacts: [] }), /Tab/);
+  assert.doesNotMatch(d({ ...sel, artifacts: [] }), /\[ \]/);
   assert.match(d({ ...sel, files: [] }), /⏎\s+목록/);
-  assert.doesNotMatch(d({ ...sel, files: [] }), /Tab/);
-  assert.match(d(sel), /⏎\s+목록\s+Tab\s+구획/);
+  assert.doesNotMatch(d({ ...sel, files: [] }), /\[ \]/);
+  assert.match(d(sel), /⏎\s+목록\s+\[ \]\s+구획/);
+  assert.doesNotMatch(d(sel), /Tab/);
 });
 
 test('도움말 상세 화면에 PgUp/PgDn·Home/End·p 가 있다 (#374 리뷰)', () => {

@@ -124,10 +124,6 @@ test('실시간 화면: 원격 구분 줄이 보이고, q 로 끝내면 돌고 �
   const exited = new Promise((resolve) => child.on('exit', resolve));
   const screen = () => out.split('\x1b[H').at(-1).replace(/\x1b\[[0-9;?]*[A-Za-z]/g, '');
   try {
-    // 120x40 은 대시보드 크기다 (#480). 1 로 세션 표를 연다.
-    const ready = Date.now() + 15_000;
-    while (!screen().includes('Overview ›') && Date.now() < ready) await sleep(50);
-    child.stdin.write('1');
     const end = Date.now() + 15_000;
     while (Date.now() < end && !(/── dev · 2 세션/.test(screen()) && /── slow · 연결 중…/.test(screen()))) await sleep(100);
     assert.match(screen(), /── dev · 2 세션/);

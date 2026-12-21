@@ -55,8 +55,10 @@ export function detailOpen(view, W, H) {
 }
 
 // 키 처리 쪽에서 지금 배치를 알 때. view.cols·view.rows 는 마지막으로 그린 화면 크기다.
-export const viewLayout = (view) => layoutOf(view.cols ?? Infinity, view.rows ?? Infinity);
-export const viewDetailOpen = (view) => detailOpen(view, view.cols ?? Infinity, view.rows ?? Infinity);
+// 실시간 화면(view.tabs)은 메뉴 탭 줄(#489) 한 줄을 뺀 높이로 그리므로 배치도 그 높이로 본다 (ui.mjs render 와 같다).
+const bodyRows = (view) => (view.rows ?? Infinity) - (view.tabs === true ? 1 : 0);
+export const viewLayout = (view) => layoutOf(view.cols ?? Infinity, bodyRows(view));
+export const viewDetailOpen = (view) => detailOpen(view, view.cols ?? Infinity, bodyRows(view));
 
 // 사람이 손대야 하는 세션: 응답 대기 또는 오류로 멈춤.
 export const needsYou = (s) => callsYou(s) || isStopped(s);
