@@ -1,5 +1,5 @@
 // 화면 그리기: 상단 요약 바 → 세션 표(팀원 트리 포함) → 선택한 세션 상세 → 단축키 바.
-// 실시간 화면이 dashboard 크기면 시작 화면은 Overview 대시보드다 (#480, ui/overview/dashboard.mjs).
+// 실시간 화면은 머리줄 아래에 메뉴 탭 줄을 둔다 (#489, ui/tabs.mjs). 탭 1 세션이 이 화면이고, 탭 2~5 는 기능 패널 화면이다.
 import { width } from './text.mjs';
 import { BRAND } from './brand.mjs';
 import { PALETTE } from './ui/theme.mjs';
@@ -13,8 +13,8 @@ import { footer, help } from './ui/chrome.mjs';
 import { periodScreen } from './ui/period.mjs';
 import { monitorScreen, monitorSessions } from './ui/monitor.mjs';
 import { DETAIL_ROWS, detailOpen, layoutOf, tableWindow, wideSplit } from './ui/layout.mjs';
-import { atOverview, screenOf } from './ui/route.mjs';
-import { dashboardScreen } from './ui/overview/dashboard.mjs';
+import { screenOf } from './ui/route.mjs';
+import { sectionScreen, tabLine, tabsOn } from './ui/tabs.mjs';
 import { arrange } from './order.mjs';
 import { callsYou, isStopped, markUnseen } from './attention.mjs';
 import { t } from './i18n.mjs';
@@ -93,12 +93,21 @@ function screenData(view) {
 // now: 그리는 시각(ms). 경과 시간·남은 시간을 이 시각에 맞춰 센다. 주지 않으면 지금 (#394).
 // 그리는 동안만 view.data 를 화면용 데이터로 바꿔 끼운다. 그리기가 view 의 다른 칸(tablePage·helpScroll 등)을 적으므로
 // view 를 복사하지 않고 그 자리에서 바꿨다가 돌려놓는다. 수집 결과는 바뀌지 않는다.
+// 실시간 화면(view.tabs, #489)은 한 줄 작은 화면을 그리고 머리줄 바로 아래에 메뉴 탭 줄을 끼운다 (덮이는 화면 위에서도).
+// 데이터를 받기 전(로딩 화면)과 두 줄도 안 되는 화면은 끼우지 않는다.
 export function render(view, W, H, now = Date.now()) {
   const data = view.data;
-  if (!data) return drawScreen(view, W, H, now);
+  const tabs = tabsOn(view) && Boolean(data) && H >= 3;
+  const draw = () => {
+    if (!tabs) return drawScreen(view, W, H, now);
+    const lines = drawScreen(view, W, H - 1, now);
+    lines.splice(1, 0, tabLine(view, W));
+    return lines;
+  };
+  if (!data) return draw();
   view.data = screenData(view);
   try {
-    return drawScreen(view, W, H, now);
+    return draw();
   } finally {
     view.data = data;
   }
@@ -118,8 +127,8 @@ function drawScreen(view, W, H, now) {
   const remotes = view.data.remotes ?? [];
   const { sessions, groups, hosts } = arrange(filterSessions(view.data.sessions, view.filter), { ...view, remotes });
   const boxed = H >= TABLE_BOX_H && W >= 60;
-  // 그릴 화면은 맨 위 경로가 정한다 (#453): help · monitor · period · diff · artifact, dashboard 크기의 대시보드는 Overview (#480),
-  // 그 밖(작은 화면의 dashboard · table · detail · files · artifacts)은 표와 상세.
+  // 그릴 화면은 맨 위 경로가 정한다 (#453): help · monitor · period · diff · artifact, 메뉴 탭 2~5 는 section (#489),
+  // 그 밖(dashboard · detail · files · artifacts)은 표와 상세.
   const at = screenOf(view);
   if (at === 'help') {
     lines.push(header(view, W), ...help(W, Math.max(3, H - 2), view, detailOpen(view, W, H)));
@@ -141,8 +150,8 @@ function drawScreen(view, W, H, now) {
     lines.push(footer(view, W, sessions.length));
     return lines;
   }
-  // Overview 대시보드 (#480): 맨 위가 대시보드이고 화면이 dashboard 크기일 때. 그보다 작으면 아래 표를 그린다 (M3 전까지).
-  if (atOverview(view, W, H)) return dashboardScreen(view, W, H, NOW);
+  // 메뉴 탭 2~5 (#489): 패널 하나를 탭 본문 전체 크기로.
+  if (at === 'section') return sectionScreen(view, W, H, NOW);
   // 본문(diff·아티팩트 원본, #374)은 머리 줄과 키 줄 사이 전체를 쓴다. 보던 것을 못 찾으면 표를 그리고 다음 fixFocus 가 깊이를 맞춘다.
   const body = bodyFor(view, at, W, Math.max(3, H - 2));
   if (body) {

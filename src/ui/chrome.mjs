@@ -55,7 +55,9 @@ export const legend = () => LEGEND_IDS.map(([k, d]) => [/^(help|legend|member|se
 // 넓으면(100칸 이상) 키는 왼쪽, 옵션·기호·열은 오른쪽 칸에 둔다.
 export function helpSections(view = {}, open = false) {
   const ctx = helpContext(view);
-  const here = ctx === 'table' ? ['table', ...(view.filter ? ['filtered'] : []), ...(open ? ['detail'] : [])] : [ctx];
+  const base = ctx === 'table' ? ['table', ...(view.filter ? ['filtered'] : []), ...(open ? ['detail'] : [])] : [ctx];
+  // 실시간 화면(#489)은 세션 탭의 어느 깊이에서나 메뉴 탭 키도 듣는다. 모니터·기간 보기 위에서는 듣지 않아 넣지 않는다.
+  const here = view.tabs && !['tabs', 'period', 'monitor'].includes(ctx) ? [...base, 'tabs'] : base;
   const keys = [...here.map((n) => VIEWS[n]), COMMON].map((v) => viewText(v)).flatMap((v, i) => [...(i ? [['', '']] : []), [`${v.title}${i ? '' : t('help.here')}`, null], ...v.keys]);
   const others = Object.keys(VIEWS).filter((n) => !here.includes(n));
   const rest = [['', ''], [t('help.others'), null], ...others.map((n) => [viewText(VIEWS[n]).title, keysLine(n), 'dim'])];
@@ -240,6 +242,8 @@ export function tableChips(view, sel) {
     theme: typeof view.theme === 'string',
     // 모니터 칩(#441)도 bin 이 실시간 화면에서만 view.monitorKey 를 둔다 (--once 출력과 스냅숏에는 없다). 폭이 모자라면 가장 먼저 빠진다.
     monitor: view.monitorKey === true,
+    // 메뉴 탭 이동 칩(#489)도 bin 이 실시간 화면에서만 view.tabs 를 둔다 (--once 출력과 스냅숏에는 없다).
+    tabs: view.tabs === true,
     help: true,
     quit: true,
   };
@@ -260,14 +264,15 @@ export function tableChips(view, sel) {
   return BAR.filter((c) => show[c.id]).map((c) => ({ id: c.id, k: c.key, t: label[c.id] ?? t(c.label), prio: c.prio, ...(c.prio === 0 ? { keep: true } : {}), ...(c.id === 'enter' ? { keepDrop: 3 } : {}), ...(short[c.id] ? { short: short[c.id] } : {}) }));
 }
 
-// 상세(깊이 1)에서 Enter·Tab 이 실제로 할 일이 있을 때만 안내한다. Enter 는 고친 파일이나 아티팩트가 있을 때, Tab 은 다른 구획도 비어 있지 않을 때.
+// 상세(깊이 1)에서 Enter·[ ] 가 실제로 할 일이 있을 때만 안내한다. Enter 는 고친 파일이나 아티팩트가 있을 때, [ ] 는 다른 구획도 비어 있지 않을 때.
+// 구획 바꾸기는 #489 부터 [ ] 다 (Tab 은 메뉴 탭 이동).
 function detailChips(view, sel) {
   const sec = sectionOf(view, sel);
   const other = sec === 'files' ? 'artifacts' : 'files';
   return [
     { k: '↑↓', t: t('key.switchSession') },
     ...(sel?.[sec]?.length ? [{ k: '⏎', t: t('foot.toList') }] : []),
-    ...(sel?.[sec]?.length && sel?.[other]?.length ? [{ k: 'Tab', t: t('foot.section') }] : []),
+    ...(sel?.[sec]?.length && sel?.[other]?.length ? [{ k: '[ ]', t: t('foot.section') }] : []),
     ...(resumeCmd(sel) ? [{ k: 'y', t: t('key.copy') }] : []),
     { k: 'Esc', t: t('foot.toTable'), keep: true },
   ];
@@ -309,8 +314,5 @@ export function footer(view, W, matched, sel) {
   // 첫 실행 토스트가 떠 있는 동안은 그 글이 말하는 ⏎ 칩을 뺀다 (80칸에 ? q 가 온전히 남게).
   const chips = tableChips(view, sel).filter((c) => !(firstRunOn(view) && c.id === 'enter'));
   // ⊘ 읽기전용은 덜 쓰는 칩(r e c y a)보다 먼저 남긴다. 140칸에서도 보이게.
-  // Overview 에서 연 세션 표(#480)는 Esc 로 대시보드로 돌아간다. 검색어가 걸려 있으면 Esc 는 먼저 검색어를 지운다 (검색어 묶음이 안내한다).
-  // 고정(p, 7) 보다 먼저, 끝남 보기(e, 8) 다음에 빠진다.
-  const back = at === 'table' && !view.filter ? [{ k: 'Esc', t: t('foot.toDashboard'), prio: 7.5 }] : [];
-  return hintBar([...toast, ...search, ...back, ...chips], W, RO, 7);
+  return hintBar([...toast, ...search, ...chips], W, RO, 7);
 }

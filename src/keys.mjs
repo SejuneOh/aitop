@@ -4,14 +4,14 @@
 // view.section: 상세에서 고른 구획 ('files' | 'artifacts'). view.detailPeek: 들어가려고 잠깐 연 상세 패널 (표로 돌아오면 끈다).
 // view.artifactId: 고른 아티팩트, view.artDoc: 연 원본 (Enter 때만 artifact-source.mjs 가 찾는다), view.artScroll: 원본 스크롤 위치.
 // view.tab: 변경 파일을 보는 지시 탭 ('now' 이번 지시, 지시 번호, 'all' 전체). turns.mjs 참고.
+// view.menu: 실시간 화면의 메뉴 탭 (#489, ui/tabs.mjs). Tab·Shift-Tab 다음·이전(끝에서 돈다), 1~5 바로. 세션 탭의 깊이는 탭을 떠나도 그대로 남는다.
 import { turnTabs, visibleFiles } from './turns.mjs';
 import { sectionOf, viewDetailOpen, viewLayout } from './ui/layout.mjs';
 import { nextGroup, nextSort, togglePin } from './order.mjs';
 import { openArtifactSource } from './sources/artifact-source.mjs';
 import { filterSessions } from './ui/table.mjs';
-import { screenOf } from './ui/route.mjs';
-import { overviewOn } from './ui/stage.mjs';
-import { PANELS, pickIds } from './ui/overview/dashboard.mjs';
+import { MENU_IDS, screenOf } from './ui/route.mjs';
+import { pickIds } from './ui/overview/progress.mjs';
 import { markUnseen } from './attention.mjs';
 import { NOW } from './ui/draw.mjs';
 
@@ -225,7 +225,7 @@ function bodyKey(view, key, act) {
       if (view.artifactId !== before) openArtifact(view, act);
     }
   } else if (isBack(key)) back();
-  // ←·f·Tab 은 본문에서 아무 일도 하지 않는다 (#378). 뒤로는 Esc·h 만.
+  // ←·f 는 본문에서 아무 일도 하지 않는다 (#378). 뒤로는 Esc·h 만. Tab·1~5 는 dispatch 가 먼저 받는 메뉴 탭 이동이다 (#489).
 }
 
 // 목록(깊이 2): 변경 파일·아티팩트 공통 이동, 그리고 각자 키. 받은 키면 true.
@@ -246,15 +246,15 @@ function listKey(view, key, act) {
   }
   // f·v 는 들어온 키라 한 번 더 누르면 표로 바로 나간다.
   else if (key === (files ? 'f' : 'v')) toTable(view);
-  // Tab: 다른 구획의 목록으로 (있을 때).
-  else if (key === KEY.tab) {
+  // [ ]: 다른 구획의 목록으로 (있을 때). Tab 은 메뉴 탭 이동이다 (#489).
+  else if (key === '[' || key === ']') {
     if (files) enterArtifacts(view, act);
     else enterFiles(view, act);
   } else return false;
   return true;
 }
 
-// 상세(깊이 1): Enter 는 고른 구획의 목록으로, Tab 은 구획 바꾸기, Esc 는 표로. 나머지는 표 키로 넘긴다(↑↓ 는 세션 바꾸기).
+// 상세(깊이 1): Enter 는 고른 구획의 목록으로, [ ] 는 구획 바꾸기(#489 전에는 Tab), Esc 는 표로. 나머지는 표 키로 넘긴다(↑↓ 는 세션 바꾸기).
 function detailKey(view, key, act) {
   const s = selectedSession(view);
   const sec = sectionOf(view, s);
@@ -262,7 +262,7 @@ function detailKey(view, key, act) {
     if (sec === 'files') enterFiles(view, act);
     else enterArtifacts(view, act);
   } else if (isBack(key)) toTable(view);
-  else if (key === KEY.tab) {
+  else if (key === '[' || key === ']') {
     const other = sec === 'files' ? 'artifacts' : 'files';
     if (s?.[other]?.length) view.section = other;
   } else return false;
@@ -280,15 +280,9 @@ function tableKey(view, key, act) {
   }
   if (isEnter(key)) return enterDetail(view, act);
   if (key === 'f') return enterFiles(view, act);
-  // Tab 은 칸 이동 (#378): 상세 패널이 보이면 상세로 들어간다. 접혔거나 최소 배치면 아무 일 없다 (패널을 새로 열지 않는다).
-  if (key === KEY.tab) {
-    if (viewDetailOpen(view)) enterDetail(view, act);
-    return;
-  }
+  // 표의 Tab(상세로 들어가기, #378)은 없앴다: ⏎ 가 같은 일을 하고, Tab 은 메뉴 탭 이동이다 (#489).
   if (key === 'v') return enterArtifacts(view, act);
   if (key === '/') {
-    // 검색은 세션 표에서 한다. 대시보드 크기에서 상세·목록(표를 켜지 않고 대시보드에서 연 것)이면 표를 켠다 (#480).
-    if (overviewOn(view)) view.table = true;
     view.searching = true;
     view.filter = '';
     toTable(view);
@@ -364,6 +358,8 @@ function monitorKey(view, key, act) {
     closeMonitor(view, act);
     if (act?.select) act.select(id);
     else view.selectedId = id;
+    // 메뉴 탭 2~5 위에서 연 모니터면 세션 탭으로 옮겨 상세를 보인다 (#489).
+    if (view.tabs) view.menu = 'sessions';
     toTable(view);
     enterDetail(view, act);
   }
@@ -401,41 +397,34 @@ function periodKey(view, key) {
   }
 }
 
-// Overview 대시보드 (#480). 섹션 전체 화면(M2) 전까지 1-4·⏎ 는 지금 화면으로 잇는다:
-//   1 진행 상황 → 세션 표, 2 비용 → 기간 보기(r), 3 컴퓨터 리소스 → 모니터(m), 4 한도·컨텍스트 → 세션 표(CONTEXT 칸).
-//   진행 상황 패널에서 고른 세션(↑↓ · n)이 있으면 ⏎ 는 그 세션 상세. 연 화면에서 Esc 로 대시보드로 돌아온다.
-// 옛 키: 뜻이 같은 것(n y o a c e r m t ? q)은 대시보드에서 바로, 표를 전제로 한 것(s g d p /)은 세션 표를 열고 그 위에서,
-// f·v 는 상세의 목록으로 바로 들어간다. 할 일이 없으면 토스트로 알린다 (조용히 버리지 않는다).
-const SECTION_OPEN = {
-  progress: (view) => (view.table = true),
-  cost: (view, act) => tableKey(view, 'r', act),
-  resources: (view, act) => openMonitor(view, act),
-  limits: (view) => (view.table = true),
-};
-const TO_TABLE = new Set(['s', 'g', 'd', 'p', '/']);
-
-function openSection(view, i, act) {
-  view.panel = i;
-  SECTION_OPEN[PANELS[i]](view, act);
+// 메뉴 탭 (#489). 실시간 화면(view.tabs)에서 Tab·Shift-Tab 은 다음·이전 탭(끝에서 돈다), 1~5 는 그 탭으로 바로.
+// 탭을 바꿔도 세션 탭의 깊이(view.focus 등)는 그대로 두어, 돌아오면 그 자리다.
+// 받은 키면 true. 도움말·검색 입력·모니터·기간 보기 위에서는 부르지 않는다 (dispatch).
+function menuKey(view, key) {
+  if (!view.tabs) return false;
+  const i = Math.max(0, MENU_IDS.indexOf(view.menu ?? 'sessions'));
+  const n = MENU_IDS.length;
+  if (key === KEY.tab || key === KEY.backTab) view.menu = MENU_IDS[(i + (key === KEY.tab ? 1 : n - 1)) % n];
+  else if (/^[1-9]$/.test(key) && Number(key) <= n) view.menu = MENU_IDS[Number(key) - 1];
+  else return false;
+  return true;
 }
 
-// 진행 상황 패널에서 고를 수 있는 세션 (그린 순서). 확인 전 표시를 덧씌운 세션으로 센다 (그리는 쪽과 같게).
+// 진행 상황 탭에서 고를 수 있는 세션 (그린 순서). 확인 전 표시를 덧씌운 세션으로 센다 (그리는 쪽과 같게).
 const pickable = (view) => pickIds(markUnseen(view.data?.sessions ?? [], view.unseen ?? new Set()), NOW);
 
-function overviewKey(view, key, act) {
-  const panel = Math.min(PANELS.length - 1, Math.max(0, view.panel ?? 0));
-  if (key === KEY.tab || key === KEY.backTab) {
-    view.panel = (panel + (key === KEY.tab ? 1 : PANELS.length - 1)) % PANELS.length;
-    return;
-  }
-  if (/^[1-4]$/.test(key)) return openSection(view, Number(key) - 1, act);
-  if (isEnter(key)) {
-    if (panel === 0 && view.selectedId != null && pickable(view).includes(view.selectedId)) return enterDetail(view, act);
-    return openSection(view, panel, act);
-  }
+// 세션 표를 전제로 한 옛 키: 메뉴 탭 2~5 에서 누르면 세션 탭으로 옮긴 뒤 표 키 그대로 (검색 / , 정렬 s, 묶기 g, 칸 d, 고정 p).
+const TO_SESSIONS = new Set(['/', 's', 'g', 'd', 'p']);
+
+// 메뉴 탭 2~5 (경로 section). 진행 상황은 ↑↓ 로 사람 손이 필요한·작업 중 세션을 고르고 ⏎ 로 세션 탭의 그 세션 상세로 간다.
+// 다른 탭은 고를 행이 없어 ↑↓·⏎ 에 토스트로 알린다 (조용히 버리지 않는다).
+// 옛 키: 같은 뜻인 것(n y o a c e r m Esc)은 이 탭에서 바로, 표를 전제로 한 것은 세션 탭으로 옮겨서,
+// f·v 는 세션 탭으로 옮겨 상세의 목록으로 바로 들어간다 (고친 파일·아티팩트가 없으면 알리고 지금 탭에 남는다).
+function sectionKey(view, key, act) {
+  const progress = view.menu === 'progress';
   const step = stepOf(key, 10);
   if (step) {
-    if (panel !== 0) return act.notice?.('foot.ovNoRows');
+    if (!progress) return act.notice?.('foot.tabNoRows');
     const ids = pickable(view);
     if (!ids.length) return act.notice?.('foot.ovNoPick');
     const i = ids.indexOf(view.selectedId);
@@ -444,34 +433,25 @@ function overviewKey(view, key, act) {
     else view.selectedId = id;
     return;
   }
-  if (key === ':') return act.notice?.('foot.noCommand');
-  // n: 다음 볼 세션을 고르고 진행 상황 패널로 포커스를 옮긴다 (고른 세션이 그 패널에 보인다).
-  if (key === 'n') {
-    view.panel = 0;
-    return act.next();
+  if (isEnter(key)) {
+    if (!progress) return act.notice?.('foot.tabNoRows');
+    if (view.selectedId == null || !selectedSession(view)) return act.notice?.('foot.ovNoPick');
+    view.menu = 'sessions';
+    toTable(view);
+    return enterDetail(view, act);
   }
   if (key === 'f' || key === 'v') {
-    tableKey(view, key, act);
-    if (!view.focus) act.notice?.(key === 'f' ? 'foot.noFiles' : 'foot.noArtifacts');
-    return;
+    if (key === 'f' ? !hasFiles(view) : !artsOf(view).length) return act.notice?.(key === 'f' ? 'foot.noFiles' : 'foot.noArtifacts');
+    view.menu = 'sessions';
+    toTable(view);
+    return tableKey(view, key, act);
   }
-  if (TO_TABLE.has(key)) view.table = true;
-  // Tab 은 위에서 받았다. 나머지(Esc 검색어 지우기, y o a c e r m 등)는 표와 같은 뜻으로 바로.
-  return tableKey(view, key, act);
-}
-
-// Overview 에서 연 세션 표 (#480): Esc·h 는 검색어가 있으면 지우고, 없으면 대시보드로 돌아간다. 나머지는 표 그대로.
-// 창이 대시보드 크기보다 작으면 돌아갈 대시보드가 없어 표 상태를 그대로 둔다 (다시 키우면 표가 남아 있다).
-function sessionsKey(view, key, act) {
-  if (isBack(key) && !view.filter && overviewOn(view)) {
-    view.table = false;
-    return;
-  }
+  if (TO_SESSIONS.has(key)) view.menu = 'sessions';
   return tableKey(view, key, act);
 }
 
 // 키를 받을 화면은 맨 위 경로가 정한다 (#453, src/ui/route.mjs). 검색 입력은 경로가 아니라 표 위의 입력 상태다.
-// 상세·목록에서 받지 않은 키는 표(대시보드)로 넘긴다.
+// 상세·목록에서 받지 않은 키는 표로 넘긴다.
 const ROUTE_KEYS = {
   period: (view, key) => periodKey(view, key),
   monitor: monitorKey,
@@ -480,9 +460,8 @@ const ROUTE_KEYS = {
   files: (view, key, act) => listKey(view, key, act) || tableKey(view, key, act),
   artifacts: (view, key, act) => listKey(view, key, act) || tableKey(view, key, act),
   detail: (view, key, act) => detailKey(view, key, act) || tableKey(view, key, act),
-  table: sessionsKey,
-  // 대시보드는 Overview 크기(마지막으로 그린 크기 기준)면 Overview, 아니면 지금 표.
-  dashboard: (view, key, act) => (overviewOn(view) ? overviewKey(view, key, act) : tableKey(view, key, act)),
+  section: sectionKey,
+  dashboard: tableKey,
 };
 
 function dispatch(view, key, act) {
@@ -498,6 +477,8 @@ function dispatch(view, key, act) {
   if (key === 'q') return act.quit();
   // t: 테마를 돌린다 (#389). 표·상세·목록·본문(diff·원본) 어디서나 듣는다. 이번 실행에만, 설정 파일은 바꾸지 않는다.
   if (key === 't') return act.cycleTheme?.();
+  // 메뉴 탭 이동 (#489): 세션 탭의 어느 깊이(표·상세·목록·본문)에서나, 탭 2~5 에서. 모니터·기간 보기는 덮인 모달이라 먼저 닫는다.
+  if (at !== 'monitor' && at !== 'period' && menuKey(view, key)) return;
   return ROUTE_KEYS[at](view, key, act);
 }
 

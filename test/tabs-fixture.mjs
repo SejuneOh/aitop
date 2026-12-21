@@ -1,4 +1,4 @@
-// Overview 대시보드(#480) 시험용 고정 데이터. 패널 4개가 모두 내용을 갖게 진행 상황·비용·리소스·한도 픽스처를 하나로 모았다.
+// 메뉴 탭(#489) 시험용 고정 데이터 (#480 대시보드 픽스처에서 옮김). 탭 2~5 패널이 모두 내용을 갖게 진행 상황·비용·리소스·한도 픽스처를 하나로 모았다.
 // 시각은 AT 하나로 고정하고, 시각 글(15:08 등)이 지역 시간대에 따라 바뀌지 않게 부르는 쪽이 TZ=UTC 로 돌린다.
 import { hourStart, dayKey, lastDays } from '../src/sources/common.mjs';
 
@@ -66,11 +66,11 @@ export const RES = {
 
 export const data = (extra = {}) => ({ sessions: SESSIONS, usage: usage(), errors: [], at: AT, limits: LIMITS, ...extra });
 
-// 실시간 화면의 view (bin 이 켜는 overview·panel 과 표 상태 칸).
-export const dashView = (extra = {}) => ({
+// 실시간 화면의 view (bin 이 켜는 tabs·menu 와 표 상태 칸).
+export const tabsView = (extra = {}) => ({
   data: data(),
-  overview: true,
-  panel: 0,
+  tabs: true,
+  menu: 'sessions',
   res: RES,
   selectedId: 'a',
   showDetail: 'auto',

@@ -1,4 +1,4 @@
-// Overview 진행 상황 패널 (#476). 순수 함수만 있고 아직 화면에 붙지 않는다 (붙이기는 #480).
+// Overview 진행 상황 패널 (#476). 순수 함수만 있다. 실시간 화면의 메뉴 탭 2 진행 상황이 탭 본문 전체 크기로 그린다 (#489, ui/tabs.mjs).
 //   ◆ 1 응답  ⠿ 2 작업 중  ○ 3 쉼  ! 0 멈춤  · 4 끝남
 //   ── 사람 손이 필요한 세션 ─────────────
 //   ◆ fix-login     claude 도구 허락                2m
@@ -221,4 +221,10 @@ export function progressPanel(data, w, h, opts = {}) {
   if (show.recentHead) rows.push(head('ov.progress.recent', t('ov.progress.all'), w));
   for (const e of recent.slice(0, show.recent)) rows.push(eventRow(e, w));
   return rows.slice(0, h).map((r) => line(r.segs, w, r.bg));
+}
+
+// 진행 상황 탭에서 ↑↓ 로 고를 수 있는 세션 id (보이는 순서: 사람 손이 필요한 세션 → 작업 중). keys.mjs 가 쓴다.
+export function pickIds(sessions = [], now = Date.now()) {
+  const ids = [...needList(sessions, now), ...workingList(sessions)].map((x) => x.s.id).filter((id) => id != null);
+  return [...new Set(ids)];
 }
